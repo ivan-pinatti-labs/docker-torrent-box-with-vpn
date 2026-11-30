@@ -134,9 +134,10 @@ from two different vendors, and then CodeRabbit's once it is marked ready:
    the user running it can, so where that matters, run it as a user or in a
    container holding nothing private.
 3. **Answer every finding.** Fix it and commit, or decline it with the
-   reason in `.cross-review/<branch>/declined.md` (by default in the main
-   checkout, shared by every worktree, gitignored). Run `make cross-review` again, and
-   repeat until a round ends `VERDICT: CLEAN`. Later rounds see
+   reason in `.cross-review/<branch>/declined.md` (gitignored; by default
+   in the main checkout, shared by every worktree, but through the review
+   broker in the checkout the run starts from). Run `make cross-review`
+   again, and repeat until a round ends `VERDICT: CLEAN`. Later rounds see
    `declined.md`, reasons included. After `REVIEW_MAX_ROUNDS` rounds
    (default 3), clean or not, it stops, and whatever is still open goes to a
    person.
