@@ -137,10 +137,10 @@ from two different vendors, and then CodeRabbit's once it is marked ready:
    reason in `.cross-review/<branch>/declined.md` (gitignored; by default
    in the main checkout, shared by every worktree, but through the review
    broker in the checkout the run starts from). Run `make cross-review`
-   again, and repeat until a round ends `VERDICT: CLEAN`. Later rounds see
-   `declined.md`, reasons included. After `REVIEW_MAX_ROUNDS` rounds
-   (default 3), clean or not, it stops, and whatever is still open goes to a
-   person.
+   again with the same `REVIEWER`, and repeat until a round ends
+   `VERDICT: CLEAN`. Later rounds see `declined.md`, reasons included.
+   After `REVIEW_MAX_ROUNDS` rounds (default 3), clean or not, it stops,
+   and whatever is still open goes to a person.
 4. **Record it in the pull request**: a short "Review" section listing the
    rounds, what was fixed, and what was declined and why.
 
