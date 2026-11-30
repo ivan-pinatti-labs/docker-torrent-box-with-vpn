@@ -140,7 +140,7 @@ STOP_COMPOSE_FILES := --file docker-compose.yml $(foreach route_file,$(STOP_ROUT
 .PHONY: stop stop_all update update_containers update-schedule update_pre_commit migrate_versions test test_ci test_nested test_extended test_prerequisites
 .PHONY: test_bootstrap test_no_rotate_passwords nested_only suite_ci suite_full suite_no_rotate_passwords suite_prerequisites suite_rinse
 .PHONY: suite_marker test_marker
-.PHONY: coverage print-shell-scripts
+.PHONY: coverage print-shell-scripts cross-review
 
 BACKUP_DIR ?= backup
 # Simply expanded, not ?=. The three archive names below each expand this,
@@ -1505,3 +1505,11 @@ workbench-help:
 		'  Clone ivan-pinatti-labs/devcontainer-airlock there, or set WORKBENCH_HOME,' \
 		'  for make claude, make codex, make unlock and the rest (.devcontainer/README.md).'
 endif
+
+# The cross-review hook from pre-commit-checklists, which the manual stage
+# alone runs. It runs where the reviewer CLIs and their logins are, or in L2
+# through the airlock's review broker (`l2 --review -- make cross-review`).
+# --all-files keeps pre-commit from setting unstaged changes aside, so the
+# hook can refuse a dirty tree.
+cross-review:
+	pre-commit run cross-review --hook-stage manual --all-files

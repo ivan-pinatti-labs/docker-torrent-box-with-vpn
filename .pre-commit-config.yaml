@@ -600,7 +600,7 @@ repos:
   # every pull request. The `no-commit-to-branch` hook above is the one place
   # `stages: [pre-commit]` is correct, and its own comment says why.
   - repo: https://github.com/ivan-pinatti-labs/pre-commit-checklists
-    rev: v3.3.0
+    rev: v3.8.0
     hooks:
       - id: checklist-dev-make
       # Conventional Commits, and no AI attribution (AGENTS.md), at the
@@ -612,3 +612,8 @@ repos:
         args: ["--no-ai-attribution"]
         stages: [commit-msg]
         files: COMMIT_EDITMSG$
+
+      # The blind cross review (AGENTS.md, "Review before a pull request"):
+      # `make cross-review`. Its manifest pins it to the manual stage, so no
+      # commit runs it.
+      - id: cross-review
