@@ -166,20 +166,24 @@ deletes the old one. The book stays in the catalogue with only `metadata.opf`
 on disk. LazyLibrarian and Calibre-Web make such changes routinely when they
 tidy up metadata.
 
-`make storage_mount` checks this on a freshly mounted share and warns when the
-share folds case. To check a share before trusting it:
+`make storage_mount` checks this, on a share it mounts and on one already
+mounted, and warns when the share folds case. To check a share before
+trusting it:
 
 ```shell
-d="$(mktemp -d /mnt/probe/.case.XXXXXX)" && touch "$d/a"
-ls "$d/A"                   # want "No such file or directory"
-rm -rf "$d"
+d="$(mktemp -d /mnt/probe/.case.XXXXXX)" &&
+  touch "$d/a" &&
+  ls "$d/A"                 # want "No such file or directory" from ls
+rm -rf "${d:?}"
 ```
 
 The fix is on the server, and only at creation: ZFS sets `casesensitivity`
 when a dataset is made, and a clone or `zfs receive` keeps the source's value
 without an error. Moving an existing library means a new case-sensitive
 dataset and a file-level copy (`rsync -aH`), then a rename so every path stays
-the same.
+the same. Make the copy, or at least a last pass of it, with the stack stopped
+(`make stop_all`): a book imported or renamed while `rsync` runs can be in
+Calibre's database and missing from the new dataset.
 
 A case-sensitive dataset is not enough on its own: tested over a plain SMB
 mount, it still lost the book. Mount it with the SMB3 POSIX extensions,
@@ -191,6 +195,11 @@ Without it the mount fails with `EIO`, so it fails closed. The options in
 ```shell
 STORAGE_CIFS_EXTRA_OPTIONS=posix,forceuid,forcegid,noperm,mfsymlinks,serverino,cache=strict,actimeo=120
 ```
+
+The fstab entry keeps the options it was installed with, so a share that
+mounts at boot needs `make storage_uninstall_boot` and `make
+storage_install_boot` after the change, or the next reboot brings back the
+plain SMB mount.
 
 `posix` makes the client ignore `uid=` and `gid=` and show the server's owners,
 which inside the containers is usually `nobody`; `forceuid` and `forcegid`

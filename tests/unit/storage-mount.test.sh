@@ -178,6 +178,9 @@ fresh_repo
 touch "${__state}/mounted"
 run mount
 check "mount leaves a mounted share alone" 0 out "already mounted: //server/share -> ${__repo}/data"
+refute "mount does not mount a mounted share again" "${__state}/log" "mount -t cifs"
+# A share mounted at boot only meets the probes here.
+check "mount still probes a mounted share" 0 out "case sensitivity: OK"
 
 fresh_repo
 touch "${__repo}/data/local-file"
@@ -281,6 +284,19 @@ probe_dir_done
 check "mount skips the case check it cannot run" 0 out \
   "WARNING: could not create a file in the probe directory; skipping the case sensitivity check."
 refute "a case probe that could not run is not a warning about case" "${__scratch}/out" "the share is case-insensitive"
+
+# A share that stops answering after the probe file is made fails every
+# lookup, the other spelling included, which is not a share that keeps case.
+fresh_repo
+mv "${__bin}/ls" "${__scratch}/ls.real"
+stub ls "case \"\$*\" in *case-a*) exit 2 ;; esac
+exec $(printf '%q' "${__scratch}/ls.real") \"\$@\""
+run mount
+rm "${__bin}/ls"
+mv "${__scratch}/ls.real" "${__bin}/ls"
+check "mount skips the case check when the share stops answering" 0 out \
+  "WARNING: the share stopped answering during the case sensitivity check; skipping it."
+refute "a share that stopped answering is not reported as keeping case" "${__scratch}/out" "case sensitivity: OK"
 
 # nobrl keeps the locks on the client, where the probe cannot see a refusal.
 fresh_repo
