@@ -171,3 +171,8 @@ CLAUDE.local.md
 # data file, for a run outside the container.
 /coverage/
 .coverage
+
+# Rounds of `make cross-review` (the cross-review hook): by default in the
+# main checkout, shared by its worktrees, and through the review broker in
+# the checkout the run starts from
+.cross-review/
