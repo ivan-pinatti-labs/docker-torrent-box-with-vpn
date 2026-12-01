@@ -167,8 +167,9 @@ on disk. LazyLibrarian and Calibre-Web make such changes routinely when they
 tidy up metadata.
 
 `make storage_mount` checks this, on a share it mounts and on one already
-mounted, and warns when the share folds case. To check a share before
-trusting it:
+mounted, and warns when the share folds case. It probes the root of the
+share, so a Calibre library served from a dataset of its own needs the check
+below run inside the library as well. To check a share before trusting it:
 
 ```shell
 d="$(mktemp -d /mnt/probe/.case.XXXXXX)" &&
@@ -223,7 +224,8 @@ Three side effects of moving an existing library onto such a mount:
   in the *arr apps, and set `aclmode=passthrough` (with `restricted`, every
   `chmod` fails, and so does Python's `shutil.copy2`).
 - The same applies to the copy itself: `rsync` calls `chmod` on every file it
-  creates, even with `--no-perms`, so re-apply the folder ACLs afterwards.
+  creates, even with `--no-perms`, so re-apply the folder ACLs afterwards,
+  and any ACL set on a single file as well, since `-aH` copies none of them.
 
 NFS avoids the case problem too, but measured 10 to 15% slower on writes in
 the same test and listed `.zfs` snapshot folders as empty.
