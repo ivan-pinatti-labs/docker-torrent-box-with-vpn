@@ -253,7 +253,8 @@ def _strip_comment(line: str) -> str:
     """The line up to its comment: an unquoted # that starts a word.
 
     A # inside a word (${#arr}, $#) or inside quotes stays, so header text
-    there is still scanned.
+    there is still scanned. $'...' (ANSI-C quoting) is tracked apart from
+    '...', since a backslash escapes a quote inside it.
     """
     quote = None
     escaped = False
@@ -263,8 +264,10 @@ def _strip_comment(line: str) -> str:
         elif char == "\\" and quote != "'":
             escaped = True
         elif quote:
-            if char == quote:
+            if char == quote[-1]:
                 quote = None
+        elif char == "'" and index > 0 and line[index - 1] == "$":
+            quote = "$'"
         elif char in "'\"":
             quote = char
         elif char == "#" and (index == 0 or line[index - 1].isspace()):
@@ -288,6 +291,8 @@ def _sends_legacy_jellyfin_header(line: str) -> bool:
         ('  # replaces "X-Emby-Token".', False),
         ("""echo "${#items}" -H 'X-Emby-Token: x'""", True),
         ("""curl -H 'Authorization: MediaBrowser x' u""", False),
+        ("""printf '%s' $'a\\' # b'; curl -H 'X-Emby-Token: x' u""", True),
+        ("""printf '%s' $'a\\n' # was X-Emby-Token""", False),
     ],
 )
 def test_legacy_jellyfin_header_matcher(line, sends):
