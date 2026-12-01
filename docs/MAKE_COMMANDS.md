@@ -177,7 +177,7 @@ the test targets.
 | Target | What it does |
 | --- | --- |
 | `make disk_status` | Prints a disk usage report. |
-| `make storage_mount` | Mounts the external storage share at `DATA_FOLDER`. Refuses if the mountpoint is not empty, so a failed mount cannot leave the apps writing underneath it. |
+| `make storage_mount` | Mounts the external storage share at `DATA_FOLDER`. Refuses if the mountpoint is not empty, so a failed mount cannot leave the apps writing underneath it. Then probes the share for hardlinks, case sensitivity and SQLite lock upgrades, and warns about any that fail ([STORAGE.md](STORAGE.md)). |
 | `make storage_unmount` | Unmounts the share. Refuses while stack containers are running. |
 | `make storage_status` | Reports the share, mountpoint, live mount options, free space and whether the boot entry is installed. Exits non-zero when configured but not mounted. |
 | `make storage_install_boot` | Adds the `/etc/fstab` entry so the share returns after a reboot. Prints the exact line, requires typing `yes`, and backs up `/etc/fstab` first. |
