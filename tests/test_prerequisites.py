@@ -249,18 +249,23 @@ def test_no_legacy_jellyfin_auth_headers():
     forms, so a legacy header works on the pinned image and breaks on the
     first 12.x bump (#537).
     """
-    result = run(["git", "-C", str(REPO_ROOT), "ls-files", "scripts", "Makefile"])
+    # -z keeps paths exactly as they are; without it git quotes unusual ones.
+    result = run(["git", "-C", str(REPO_ROOT), "ls-files", "-z", "scripts", "Makefile"])
     assert result.returncode == 0
-    legacy = re.compile(r"X-Emby-(Authorization|Token)", re.IGNORECASE)
+    # The header as code sends it: a curl -H or --header argument, or a quoted
+    # name (a Python headers dict). A comment that only names it is fine.
+    legacy = re.compile(
+        r"""(-H\s*|--header[\s=]\s*|["'])X-Emby-(Authorization|Token)""",
+        re.IGNORECASE,
+    )
     offenders = [
         f"{path}:{number}"
-        for path in result.stdout.splitlines()
-        if (REPO_ROOT / path).is_file()
+        for path in result.stdout.split("\0")
+        if path and (REPO_ROOT / path).is_file()
         for number, line in enumerate(
             (REPO_ROOT / path).read_text(errors="replace").splitlines(), start=1
         )
-        # A comment may name the legacy header; only code sends it.
-        if legacy.search(line) and not line.lstrip().startswith("#")
+        if legacy.search(line)
     ]
     assert not offenders, f"legacy Jellyfin auth header in: {offenders}"
 
