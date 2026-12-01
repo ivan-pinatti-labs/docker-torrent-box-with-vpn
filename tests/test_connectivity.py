@@ -16,8 +16,10 @@ import requests
 import urllib3
 
 from conftest import (
+    ENV,
     REPO_ROOT,
     SERVICES,
+    container_http,
     container_name,
     env,
     is_enabled,
@@ -161,6 +163,38 @@ def test_jellyfin_proxy_domain_reachable(running_containers):
     assert resp.status_code not in (502, 503, 504), (
         f"jellyfin domain backend unreachable via nginx proxy {proxy_domain}: "
         f"HTTP {resp.status_code}"
+    )
+
+
+def test_jellyfin_serves_its_web_root(running_containers):
+    """The API docs stylesheet comes from the web root ASPNETCORE_WEBROOT names.
+
+    It returns 404 when Jellyfin looks for its web root under the s6 service
+    directory instead (#538).
+    """
+    if not is_enabled("jellyfin"):
+        pytest.skip("jellyfin profile is disabled")
+    skip_if_not_running("jellyfin", running_containers)
+
+    # The BaseUrl Jellyfin serves under is the one persisted in its
+    # network.xml, which can differ from .env in either direction (an empty
+    # one from before JELLYFIN_BASE_URL existed survives a restart, and so
+    # does /jellyfin after .env moves to root access without
+    # `make configure_jellyfin_network`), so try the configured prefix, the
+    # default and the root. Under the wrong prefix the stylesheet answers 404
+    # or 302, never 200.
+    # ENV rather than env(): an empty JELLYFIN_BASE_URL (root access, see
+    # .env.example) is a real setting, and env() would replace it.
+    configured = ENV.get("JELLYFIN_BASE_URL", "/jellyfin")
+    statuses = {}
+    for base in dict.fromkeys([configured, "/jellyfin", ""]):
+        status, _ = container_http(
+            container_name("jellyfin"),
+            f"http://127.0.0.1:8096{base}/api-docs/swagger/custom.css",
+        )
+        statuses[base or "/"] = status
+    assert 200 in statuses.values(), (
+        f"Jellyfin API docs stylesheet not served, HTTP status by prefix: {statuses}"
     )
 
 

@@ -47,6 +47,21 @@ def test_calibre_database_is_kept_off_data(service):
     assert "${CONFIG_FOLDER}/calibre/library-db:/calibre-db:z" in definition["volumes"]
 
 
+def test_jellyfin_finds_its_web_root():
+    """Jellyfin is pointed at the web root the image ships.
+
+    Without it ASP.NET looks under the s6 service directory, warns about a
+    missing WebRootPath at every start, and the API docs stylesheet returns
+    404 (#538).
+    """
+    compose = yaml.safe_load(
+        (REPO_ROOT / "docker-compose-media-library.yml").read_text()
+    )
+    environment = compose["services"]["jellyfin"]["environment"]
+
+    assert environment["ASPNETCORE_WEBROOT"] == "/usr/lib/jellyfin/bin/wwwroot"
+
+
 # These read services.yaml.template, not the runtime-generated
 # services.yaml: the generated file is filtered down to whatever profiles
 # are actually enabled (scripts/generate-homepage-services.py), and
