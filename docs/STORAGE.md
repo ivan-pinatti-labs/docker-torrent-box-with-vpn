@@ -183,7 +183,9 @@ without an error. Moving an existing library means a new case-sensitive
 dataset and a file-level copy (`rsync -aH`), then a rename so every path stays
 the same. Make the copy, or at least a last pass of it, with the stack stopped
 (`make stop_all`): a book imported or renamed while `rsync` runs can be in
-Calibre's database and missing from the new dataset.
+Calibre's database and missing from the new dataset. Give that last pass
+`--delete`, so a folder renamed or removed since the first one does not stay
+behind as a duplicate.
 
 A case-sensitive dataset is not enough on its own: tested over a plain SMB
 mount, it still lost the book. Mount it with the SMB3 POSIX extensions,
@@ -196,10 +198,12 @@ Without it the mount fails with `EIO`, so it fails closed. The options in
 STORAGE_CIFS_EXTRA_OPTIONS=posix,forceuid,forcegid,noperm,mfsymlinks,serverino,cache=strict,actimeo=120
 ```
 
-The fstab entry keeps the options it was installed with, so a share that
-mounts at boot needs `make storage_uninstall_boot` and `make
-storage_install_boot` after the change, or the next reboot brings back the
-plain SMB mount.
+A share that is already mounted keeps its old options, since `make
+storage_mount` leaves a mounted share as it is. Remount it with the stack
+stopped: `make stop_all`, `make storage_unmount`, `make storage_mount`. The
+fstab entry keeps the options it was installed with too, so a share that
+mounts at boot also needs `make storage_uninstall_boot` and `make
+storage_install_boot`, or the next reboot brings back the plain SMB mount.
 
 `posix` makes the client ignore `uid=` and `gid=` and show the server's owners,
 which inside the containers is usually `nobody`; `forceuid` and `forcegid`
