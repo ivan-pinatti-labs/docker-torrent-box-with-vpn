@@ -18,6 +18,7 @@ import urllib3
 from conftest import (
     REPO_ROOT,
     SERVICES,
+    container_http,
     container_name,
     env,
     is_enabled,
@@ -162,6 +163,24 @@ def test_jellyfin_proxy_domain_reachable(running_containers):
         f"jellyfin domain backend unreachable via nginx proxy {proxy_domain}: "
         f"HTTP {resp.status_code}"
     )
+
+
+def test_jellyfin_serves_its_web_root(running_containers):
+    """The API docs stylesheet comes from the web root ASPNETCORE_WEBROOT names.
+
+    It returns 404 when Jellyfin looks for its web root under the s6 service
+    directory instead (#538).
+    """
+    if not is_enabled("jellyfin"):
+        pytest.skip("jellyfin profile is disabled")
+    skip_if_not_running("jellyfin", running_containers)
+
+    base = env("JELLYFIN_BASE_URL", "/jellyfin")
+    status, _ = container_http(
+        container_name("jellyfin"),
+        f"http://127.0.0.1:8096{base}/api-docs/swagger/custom.css",
+    )
+    assert status == 200, f"Jellyfin API docs stylesheet returned HTTP {status}"
 
 
 # The Servarr apps behind nginx, each trusting nginx's addresses through

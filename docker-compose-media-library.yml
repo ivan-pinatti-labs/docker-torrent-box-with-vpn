@@ -108,6 +108,13 @@ services:
       # unable to connect to the selected server right now" on every load,
       # confirmed live.
       JELLYFIN_PublishedServerUrl: "http://${LAN_IP}:${JELLYFIN_HTTP_PORT}${JELLYFIN_BASE_URL}"
+      # ASP.NET looks for its web root under the working directory, which in
+      # this image is the s6 service directory, so Jellyfin warned about a
+      # missing WebRootPath at every start and served the API docs without
+      # their stylesheet (/api-docs/swagger/custom.css returned 404). The
+      # image ships the real web root here (#538). The web client is served
+      # from --webdir and is not affected either way.
+      ASPNETCORE_WEBROOT: /usr/lib/jellyfin/bin/wwwroot
     volumes:
       - /etc/localtime:/etc/localtime:ro
       - ${CERTIFICATES_FOLDER}:/certs:ro,z
