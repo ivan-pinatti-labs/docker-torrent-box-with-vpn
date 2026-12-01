@@ -408,7 +408,11 @@ ensure_jellyfin_homepage_wiring() {
   # `|| true`: a rejected login (a 401, which --fail turns into an error) has
   # to reach the skip below. Without it `set -e` ended this background job
   # right here, so the note below never printed.
-  token=$(container_curl jellyfin -sS --fail -X POST -H "Content-Type: application/json" -H 'X-Emby-Authorization: MediaBrowser Client="wire-connections", Device="bootstrap", DeviceId="bootstrap", Version="1.0.0"' -d '{"Username":"jellyfin","Pw":"jellyfin"}' "${base_url}/Users/AuthenticateByName" 2>/dev/null | jq -r '.AccessToken // empty') || true
+  # The Authorization header, not the legacy X-Emby one: Jellyfin 12 turns
+  # EnableLegacyAuthorization off and answers the legacy header with 400,
+  # while 10.11 accepts either (#537). tests/test_prerequisites.py keeps the
+  # legacy headers out of scripts/.
+  token=$(container_curl jellyfin -sS --fail -X POST -H "Content-Type: application/json" -H 'Authorization: MediaBrowser Client="wire-connections", Device="bootstrap", DeviceId="bootstrap", Version="1.0.0"' -d '{"Username":"jellyfin","Pw":"jellyfin"}' "${base_url}/Users/AuthenticateByName" 2>/dev/null | jq -r '.AccessToken // empty') || true
   if [[ -z "$token" ]]; then
     echo "[Jellyfin] Could not authenticate as the placeholder user, skipping API key/BaseUrl check."
     return 0

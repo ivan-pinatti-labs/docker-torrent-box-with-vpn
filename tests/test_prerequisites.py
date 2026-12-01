@@ -241,6 +241,29 @@ def test_no_databases_tracked():
     assert not tracked_dbs, f"tracked database files: {tracked_dbs}"
 
 
+def test_no_legacy_jellyfin_auth_headers():
+    """Scripts authenticate to Jellyfin with the Authorization header.
+
+    Jellyfin 12 turns EnableLegacyAuthorization off and refuses the legacy
+    X-Emby-Authorization and X-Emby-Token headers, while 10.11 accepts both
+    forms, so a legacy header works on the pinned image and breaks on the
+    first 12.x bump (#537).
+    """
+    result = run(["git", "-C", str(REPO_ROOT), "ls-files", "scripts", "Makefile"])
+    assert result.returncode == 0
+    legacy = re.compile(r"X-Emby-(Authorization|Token)", re.IGNORECASE)
+    offenders = [
+        f"{path}:{number}"
+        for path in result.stdout.splitlines()
+        if (REPO_ROOT / path).is_file()
+        for number, line in enumerate(
+            (REPO_ROOT / path).read_text(errors="replace").splitlines(), start=1
+        )
+        if legacy.search(line)
+    ]
+    assert not offenders, f"legacy Jellyfin auth header in: {offenders}"
+
+
 def _seeded_configs() -> list[str]:
     """Live paths that `make bootstrap` seeds via scripts/seed-configs.sh."""
     makefile = (REPO_ROOT / "Makefile").read_text()
