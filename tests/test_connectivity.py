@@ -177,15 +177,17 @@ def test_jellyfin_serves_its_web_root(running_containers):
     skip_if_not_running("jellyfin", running_containers)
 
     # The BaseUrl Jellyfin serves under is the one persisted in its
-    # network.xml, which can differ from .env (an empty one from before
-    # JELLYFIN_BASE_URL existed survives a restart), so try the configured
-    # prefix and the root, the way scripts/wire-connections.sh detects it.
-    # Under the wrong prefix the stylesheet answers 404 or 302, never 200.
+    # network.xml, which can differ from .env in either direction (an empty
+    # one from before JELLYFIN_BASE_URL existed survives a restart, and so
+    # does /jellyfin after .env moves to root access without
+    # `make configure_jellyfin_network`), so try the configured prefix, the
+    # default and the root. Under the wrong prefix the stylesheet answers 404
+    # or 302, never 200.
     # ENV rather than env(): an empty JELLYFIN_BASE_URL (root access, see
     # .env.example) is a real setting, and env() would replace it.
     configured = ENV.get("JELLYFIN_BASE_URL", "/jellyfin")
     statuses = {}
-    for base in dict.fromkeys([configured, ""]):
+    for base in dict.fromkeys([configured, "/jellyfin", ""]):
         status, _ = container_http(
             container_name("jellyfin"),
             f"http://127.0.0.1:8096{base}/api-docs/swagger/custom.css",
