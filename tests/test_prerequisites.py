@@ -252,10 +252,11 @@ def test_no_legacy_jellyfin_auth_headers():
     # -z keeps paths exactly as they are; without it git quotes unusual ones.
     result = run(["git", "-C", str(REPO_ROOT), "ls-files", "-z", "scripts", "Makefile"])
     assert result.returncode == 0
-    # The header as code sends it: a curl -H or --header argument, or a quoted
-    # name (a Python headers dict). A comment that only names it is fine.
+    # The header as code sends it: a curl -H (grouped flags too, -fsSH) or
+    # --header argument, or a quoted name (a Python headers dict). A comment
+    # that names it unquoted is fine.
     legacy = re.compile(
-        r"""(-H\s*|--header[\s=]\s*|["'])X-Emby-(Authorization|Token)""",
+        r"""(-[A-Za-z]*H\s*|--header[\s=]\s*|["'])X-Emby-(Authorization|Token)""",
         re.IGNORECASE,
     )
     offenders = [
