@@ -16,6 +16,7 @@ import requests
 import urllib3
 
 from conftest import (
+    ENV,
     REPO_ROOT,
     SERVICES,
     container_http,
@@ -175,7 +176,10 @@ def test_jellyfin_serves_its_web_root(running_containers):
         pytest.skip("jellyfin profile is disabled")
     skip_if_not_running("jellyfin", running_containers)
 
-    base = env("JELLYFIN_BASE_URL", "/jellyfin")
+    # ENV rather than env(): an empty JELLYFIN_BASE_URL (root access, see
+    # .env.example) is a real setting, and env() would replace it with the
+    # default.
+    base = ENV.get("JELLYFIN_BASE_URL", "/jellyfin")
     status, _ = container_http(
         container_name("jellyfin"),
         f"http://127.0.0.1:8096{base}/api-docs/swagger/custom.css",
