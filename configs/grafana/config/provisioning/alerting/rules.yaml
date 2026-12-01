@@ -563,7 +563,10 @@ groups:
               to: 0
             datasourceUid: prometheus
             model:
-              expr: qbittorrent_torrent_last_activity{job="qbittorrent",state=~"stalled.*"} < time() - 604800
+              # stalledDL only: a download with nobody to download from.
+              # stalledUP is a finished torrent with nobody to upload to,
+              # normal for anything seeding on a quiet swarm (#519).
+              expr: qbittorrent_torrent_last_activity{job="qbittorrent",state="stalledDL"} < time() - 604800
               refId: A
               instant: true
               range: false

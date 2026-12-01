@@ -129,6 +129,13 @@ def _rule(title: str) -> dict:
     return next(rule for rule in _rules() if rule["title"] == title)
 
 
+def test_stalled_week_alerts_only_on_downloads():
+    """stalledUP is a finished torrent seeding to nobody, which is normal (#519)."""
+    (expr,) = _exprs(_rule("Torrent Stalled > 1 Week"))
+    states = re.findall(r"\bstate\s*(=~|!~|!=|=)\s*\"([^\"]*)\"", expr)
+    assert states == [("=", "stalledDL")]
+
+
 def test_import_failed_watches_the_arr_queues():
     """Finished downloads stuck before import, per app, from exportarr (#556)."""
     (expr,) = _exprs(_rule("Import Failed > 6 Hours"))
