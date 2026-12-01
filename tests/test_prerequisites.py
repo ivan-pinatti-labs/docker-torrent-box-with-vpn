@@ -259,7 +259,8 @@ def test_no_legacy_jellyfin_auth_headers():
         for number, line in enumerate(
             (REPO_ROOT / path).read_text(errors="replace").splitlines(), start=1
         )
-        if legacy.search(line)
+        # A comment may name the legacy header; only code sends it.
+        if legacy.search(line) and not line.lstrip().startswith("#")
     ]
     assert not offenders, f"legacy Jellyfin auth header in: {offenders}"
 
