@@ -22,7 +22,7 @@ conditions that only change over hours/days), Gluetun Alerts (1m), and Arr Impor
 | SABnzbd Queue Stalled | Queue has items but download rate stays below 1 KB/s | 15 m | warning |
 | qBittorrent Down | qBittorrent exporter cannot reach the WebUI | 5 m | critical |
 | qBittorrent Firewalled | qBittorrent reports it cannot accept incoming peer connections | 10 m | warning |
-| Torrent Stalled > 1 Week | A download has been stalled (`stalledDL`) with no activity for over 7 days; a finished torrent seeding with nobody to upload to (`stalledUP`) does not count | 0 s (checked hourly) | warning |
+| Torrent Stalled > 1 Week | A download is stalled now (`stalledDL`) and its last activity was over 7 days ago; a finished torrent seeding with nobody to upload to (`stalledUP`) does not count | 0 s (checked hourly) | warning |
 | qBittorrent DHT Nodes Low | DHT node count drops below 200 | 0 s (checked hourly) | warning |
 | Gluetun Container Down | Gluetun container state is not `running`, or no state is reported for it | 2 m | critical |
 | Gluetun VPN Disconnected | qBittorrent reports no BitTorrent network connectivity | 5 m | critical |
