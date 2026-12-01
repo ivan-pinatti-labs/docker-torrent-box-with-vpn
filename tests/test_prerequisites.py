@@ -270,7 +270,8 @@ def _strip_comment(line: str) -> str:
             quote = "$'"
         elif char in "'\"":
             quote = char
-        elif char == "#" and (index == 0 or line[index - 1].isspace()):
+        # A word starts after whitespace or a shell operator (true;# ...).
+        elif char == "#" and (index == 0 or line[index - 1] in " \t;&|()<>"):
             return line[:index]
     return line
 
@@ -288,6 +289,8 @@ def _sends_legacy_jellyfin_header(line: str) -> bool:
         ('headers = {"X-Emby-Token": key}', True),
         ("""curl -H 'Authorization: MediaBrowser x' u  # was X-Emby-Token""", False),
         ("# curl -H X-Emby-Authorization: retired", False),
+        ("true;# curl -H X-Emby-Authorization: retired", False),
+        ("""curl -H 'X-Emby-Token: x' u|#""", True),
         ('  # replaces "X-Emby-Token".', False),
         ("""echo "${#items}" -H 'X-Emby-Token: x'""", True),
         ("""curl -H 'Authorization: MediaBrowser x' u""", False),
