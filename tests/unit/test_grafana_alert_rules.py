@@ -132,8 +132,13 @@ def _rule(title: str) -> dict:
 def test_stalled_week_alerts_only_on_downloads():
     """stalledUP is a finished torrent seeding to nobody, which is normal (#519)."""
     (expr,) = _exprs(_rule("Torrent Stalled > 1 Week"))
-    states = re.findall(r"\bstate\s*(=~|!~|!=|=)\s*\"([^\"]*)\"", expr)
-    assert states == [("=", "stalledDL")]
+    # Every selector of the metric, so an added `or` branch without the
+    # state matcher cannot bring the seeders back.
+    selectors = re.findall(r"qbittorrent_torrent_last_activity\s*(\{[^}]*\})?", expr)
+    assert selectors
+    for selector in selectors:
+        states = re.findall(r"\bstate\s*(=~|!~|!=|=)\s*\"([^\"]*)\"", selector)
+        assert states == [("=", "stalledDL")], selector or "(no selector)"
 
 
 def test_import_failed_watches_the_arr_queues():
