@@ -241,24 +241,70 @@ def test_no_databases_tracked():
     assert not tracked_dbs, f"tracked database files: {tracked_dbs}"
 
 
+# The legacy Jellyfin header as code sends it: a curl -H (grouped flags too,
+# -fsSH) or --header argument, or a quoted name (a Python headers dict).
+_LEGACY_JELLYFIN_HEADER = re.compile(
+    r"""(-[A-Za-z]*H\s*|--header[\s=]\s*|["'])X-Emby-(Authorization|Token)""",
+    re.IGNORECASE,
+)
+
+
+def _strip_comment(line: str) -> str:
+    """The line up to its comment: an unquoted # that starts a word.
+
+    A # inside a word (${#arr}, $#) or inside quotes stays, so header text
+    there is still scanned.
+    """
+    quote = None
+    escaped = False
+    for index, char in enumerate(line):
+        if escaped:
+            escaped = False
+        elif char == "\\" and quote != "'":
+            escaped = True
+        elif quote:
+            if char == quote:
+                quote = None
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and (index == 0 or line[index - 1].isspace()):
+            return line[:index]
+    return line
+
+
+def _sends_legacy_jellyfin_header(line: str) -> bool:
+    return bool(_LEGACY_JELLYFIN_HEADER.search(_strip_comment(line)))
+
+
+@pytest.mark.parametrize(
+    ("line", "sends"),
+    [
+        ("""curl -H 'X-Emby-Authorization: MediaBrowser x' u""", True),
+        ('curl -fsSH "X-Emby-Authorization: MediaBrowser x" "$url"', True),
+        ("curl --header=X-Emby-Token:abc u", True),
+        ('headers = {"X-Emby-Token": key}', True),
+        ("""curl -H 'Authorization: MediaBrowser x' u  # was X-Emby-Token""", False),
+        ("# curl -H X-Emby-Authorization: retired", False),
+        ('  # replaces "X-Emby-Token".', False),
+        ("""echo "${#items}" -H 'X-Emby-Token: x'""", True),
+        ("""curl -H 'Authorization: MediaBrowser x' u""", False),
+    ],
+)
+def test_legacy_jellyfin_header_matcher(line, sends):
+    assert _sends_legacy_jellyfin_header(line) is sends
+
+
 def test_no_legacy_jellyfin_auth_headers():
     """Scripts authenticate to Jellyfin with the Authorization header.
 
     Jellyfin 12 turns EnableLegacyAuthorization off and refuses the legacy
     X-Emby-Authorization and X-Emby-Token headers, while 10.11 accepts both
     forms, so a legacy header works on the pinned image and breaks on the
-    first 12.x bump (#537).
+    first 12.x bump (#537). A comment may name them.
     """
     # -z keeps paths exactly as they are; without it git quotes unusual ones.
     result = run(["git", "-C", str(REPO_ROOT), "ls-files", "-z", "scripts", "Makefile"])
     assert result.returncode == 0
-    # The header as code sends it: a curl -H (grouped flags too, -fsSH) or
-    # --header argument, or a quoted name (a Python headers dict). A comment
-    # that names it unquoted is fine.
-    legacy = re.compile(
-        r"""(-[A-Za-z]*H\s*|--header[\s=]\s*|["'])X-Emby-(Authorization|Token)""",
-        re.IGNORECASE,
-    )
     offenders = [
         f"{path}:{number}"
         for path in result.stdout.split("\0")
@@ -266,7 +312,7 @@ def test_no_legacy_jellyfin_auth_headers():
         for number, line in enumerate(
             (REPO_ROOT / path).read_text(errors="replace").splitlines(), start=1
         )
-        if legacy.search(line)
+        if _sends_legacy_jellyfin_header(line)
     ]
     assert not offenders, f"legacy Jellyfin auth header in: {offenders}"
 
