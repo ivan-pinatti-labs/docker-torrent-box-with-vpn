@@ -176,15 +176,24 @@ def test_jellyfin_serves_its_web_root(running_containers):
         pytest.skip("jellyfin profile is disabled")
     skip_if_not_running("jellyfin", running_containers)
 
+    # The BaseUrl Jellyfin serves under is the one persisted in its
+    # network.xml, which can differ from .env (an empty one from before
+    # JELLYFIN_BASE_URL existed survives a restart), so try the configured
+    # prefix and the root, the way scripts/wire-connections.sh detects it.
+    # Under the wrong prefix the stylesheet answers 404 or 302, never 200.
     # ENV rather than env(): an empty JELLYFIN_BASE_URL (root access, see
-    # .env.example) is a real setting, and env() would replace it with the
-    # default.
-    base = ENV.get("JELLYFIN_BASE_URL", "/jellyfin")
-    status, _ = container_http(
-        container_name("jellyfin"),
-        f"http://127.0.0.1:8096{base}/api-docs/swagger/custom.css",
+    # .env.example) is a real setting, and env() would replace it.
+    configured = ENV.get("JELLYFIN_BASE_URL", "/jellyfin")
+    statuses = {}
+    for base in dict.fromkeys([configured, ""]):
+        status, _ = container_http(
+            container_name("jellyfin"),
+            f"http://127.0.0.1:8096{base}/api-docs/swagger/custom.css",
+        )
+        statuses[base or "/"] = status
+    assert 200 in statuses.values(), (
+        f"Jellyfin API docs stylesheet not served, HTTP status by prefix: {statuses}"
     )
-    assert status == 200, f"Jellyfin API docs stylesheet returned HTTP {status}"
 
 
 # The Servarr apps behind nginx, each trusting nginx's addresses through
