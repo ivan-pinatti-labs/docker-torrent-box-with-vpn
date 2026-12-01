@@ -187,7 +187,7 @@ verify_mount() {
   # would take somebody else's data with it.
   probe="$(mktemp -d "$mountpoint_abs/.storage-probe.XXXXXX" 2>/dev/null || true)"
   if [[ -z "$probe" ]]; then
-    log "WARNING: could not create a probe directory on the share; skipping the hardlink and SQLite locking checks."
+    log "WARNING: could not create a probe directory on the share; skipping the hardlink, case sensitivity and SQLite locking checks."
     return 0
   fi
   if mkdir -p "$probe/a" "$probe/b" 2>/dev/null &&
@@ -197,6 +197,21 @@ verify_mount() {
     log "hardlinks: OK (link count 2 across subdirectories)"
   else
     log "WARNING: hardlink probe failed; imports will copy instead of link."
+  fi
+  # A case-insensitive share loses Calibre books: a rename that only changes
+  # case makes Calibre copy a folder onto itself and then delete it (#585).
+  # The probe directory is new, so another spelling of a file just created
+  # can only exist if the share folds case. A missing other spelling only
+  # means the share keeps case while the file itself is still there: a
+  # session that died in between fails every lookup the same way.
+  if ! : >"$probe/case-a" 2>/dev/null; then
+    log "WARNING: could not create a file in the probe directory; skipping the case sensitivity check."
+  elif [[ -e "$probe/case-A" ]]; then
+    log "WARNING: the share is case-insensitive, so Calibre can delete a book when only the case of its title or author changes. See docs/STORAGE.md, Case Sensitivity."
+  elif ! ls "$probe/case-a" >/dev/null 2>&1; then
+    log "WARNING: the share stopped answering during the case sensitivity check; skipping it."
+  else
+    log "case sensitivity: OK (names differing only in case are distinct)"
   fi
   local lock=0
   if ! command -v python3 >/dev/null 2>&1; then
@@ -216,6 +231,9 @@ cmd_mount() {
   require_configured
   if is_mounted; then
     log "already mounted: $STORAGE_REMOTE -> $mountpoint_abs"
+    # Still probed: a share mounted at boot never comes through here
+    # otherwise, so its warnings would never be seen.
+    verify_mount
     return 0
   fi
   mkdir -p "$mountpoint_abs"

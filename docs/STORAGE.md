@@ -143,8 +143,92 @@ still creating the directories and still running the hardlink smoke test. Paths
 under `configs/`, `certs/`, `logs/` and `storage/` stay on local disk and keep
 the full ownership model.
 
+A mount with the SMB3 POSIX extensions (`posix`, see Case Sensitivity below)
+is the exception: it shows the server's modes, and `chmod` reaches the server.
+
 Without that detection `make start` would fail before starting anything, since
 it depends on `permissions_repair`.
+
+### Case Sensitivity
+
+<!-- cspell:ignore Lanterna Vidro Torto -->
+
+A share whose filesystem is case-insensitive loses books in Calibre. That
+includes the default for SMB datasets on TrueNAS, ZFS
+`casesensitivity=insensitive`.
+
+The trigger is a title or author change that only alters case, for example
+"A Lanterna De Vidro Torto" to "A Lanterna de Vidro Torto". Over a CIFS mount,
+each case spelling of a path reports its own inode number. Calibre asks
+`os.path.samefile()` whether the old and new folders are the same, gets "no",
+copies the files into the "new" folder (which is the same folder), and then
+deletes the old one. The book stays in the catalogue with only `metadata.opf`
+on disk. LazyLibrarian and Calibre-Web make such changes routinely when they
+tidy up metadata.
+
+`make storage_mount` checks this, on a share it mounts and on one already
+mounted, and warns when the share folds case. It probes the root of the
+share, so a Calibre library served from a dataset of its own needs the check
+below run inside the library as well. To check a share before trusting it:
+
+```shell
+d="$(mktemp -d /mnt/probe/.case.XXXXXX)" &&
+  touch "$d/a" &&
+  ls "$d/A"                 # want "No such file or directory" from ls
+rm -rf "${d:?}"
+```
+
+The fix is on the server, and only at creation: ZFS sets `casesensitivity`
+when a dataset is made, and a clone or `zfs receive` keeps the source's value
+without an error. Moving an existing library means a new case-sensitive
+dataset and a file-level copy (`rsync -aH`), then a rename so every path stays
+the same. Make the copy, or at least a last pass of it, with the stack stopped
+(`make stop_all`): a book imported or renamed while `rsync` runs can be in
+Calibre's database and missing from the new dataset. Give that last pass
+`--delete`, so a folder renamed or removed since the first one does not stay
+behind as a duplicate.
+
+A case-sensitive dataset is not enough on its own: tested over a plain SMB
+mount, it still lost the book. Mount it with the SMB3 POSIX extensions,
+which needs `smb3 unix extensions = yes` in the server's Samba configuration
+(on TrueNAS 25.10 an unsupported `smb_options` setting, set through the API).
+Without it the mount fails with `EIO`, so it fails closed. The options in
+`.env`:
+
+```shell
+STORAGE_CIFS_EXTRA_OPTIONS=posix,forceuid,forcegid,noperm,mfsymlinks,serverino,cache=strict,actimeo=120
+```
+
+A share that is already mounted keeps its old options, since `make
+storage_mount` leaves a mounted share as it is. Remount it with the stack
+stopped: `make stop_all`, `make storage_unmount`, `make storage_mount`. The
+fstab entry keeps the options it was installed with too, so a share that
+mounts at boot also needs `make storage_uninstall_boot` and `make
+storage_install_boot`, or the next reboot brings back the plain SMB mount.
+
+`posix` makes the client ignore `uid=` and `gid=` and show the server's owners,
+which inside the containers is usually `nobody`; `forceuid` and `forcegid`
+bring the configured ones back. The modes come from the server too, so
+`STORAGE_CIFS_FILE_MODE` and `STORAGE_CIFS_DIR_MODE` no longer apply.
+
+Three side effects of moving an existing library onto such a mount:
+
+- Names with characters Windows does not allow (`?`, `:`, a trailing dot) were
+  stored by the old mount as private-use code points (U+F025, U+F029 and so
+  on), which the default `mapposix` translated back. `posix` shows them as they
+  are stored, and Samba still mangles such names in directory listings (a name
+  like `AU0KI9~U`). Rename them before the switch, and keep Replace Illegal
+  Characters on in every *arr app so no new ones appear.
+- `chmod` now reaches the server. On a ZFS dataset with NFSv4 ACLs it rewrites
+  the `owner@`, `group@` and `everyone@` entries, so turn off Set Permissions
+  in the *arr apps, and set `aclmode=passthrough` (with `restricted`, every
+  `chmod` fails, and so does Python's `shutil.copy2`).
+- The same applies to the copy itself: `rsync` calls `chmod` on every file it
+  creates, even with `--no-perms`, so re-apply the folder ACLs afterwards,
+  and any ACL set on a single file as well, since `-aH` copies none of them.
+
+NFS avoids the case problem too, but measured 10 to 15% slower on writes in
+the same test and listed `.zfs` snapshot folders as empty.
 
 ### Never Mount External Storage Directly Under /config
 

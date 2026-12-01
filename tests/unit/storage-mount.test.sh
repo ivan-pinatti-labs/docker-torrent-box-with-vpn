@@ -178,6 +178,9 @@ fresh_repo
 touch "${__state}/mounted"
 run mount
 check "mount leaves a mounted share alone" 0 out "already mounted: //server/share -> ${__repo}/data"
+refute "mount does not mount a mounted share again" "${__state}/log" "mount -t cifs"
+# A share mounted at boot only meets the probes here.
+check "mount still probes a mounted share" 0 out "case sensitivity: OK"
 
 fresh_repo
 touch "${__repo}/data/local-file"
@@ -191,6 +194,8 @@ check "mount builds the options from .env" 0 log "sudo mount -t cifs -o credenti
 check "mount warns about noserverino" 0 out "WARNING: mounted with noserverino"
 check "mount proves hardlinks work" 0 out "hardlinks: OK"
 check "mount proves a lock upgrades" 0 out "SQLite locking: OK"
+check "mount proves the share keeps case" 0 out "case sensitivity: OK"
+refute "a case-sensitive share is not warned about" "${__scratch}/out" "the share is case-insensitive"
 refute "the hardlink probe cleans up after itself" <(ls -A "${__repo}/data") ".storage-probe"
 
 # A share that refuses the lock upgrade, as SMB does (#402): the probe exits 3.
@@ -259,6 +264,40 @@ probe_dir_done
 check "the real probe reports a file it cannot open" 0 out \
   "WARNING: the SQLite locking probe could not run on the share (exit 2); skipping that check."
 
+# A case-insensitive share answers for every spelling of a name. The scratch
+# filesystem keeps case, so the other spelling is put there beforehand.
+fresh_repo
+probe_dir
+: >"${__state}/probe/case-A"
+run mount
+probe_dir_done
+check "mount warns about a case-insensitive share" 0 out \
+  "WARNING: the share is case-insensitive, so Calibre can delete a book when only the case of its title or author changes. See docs/STORAGE.md, Case Sensitivity."
+refute "a case-insensitive share is not reported as OK" "${__scratch}/out" "case sensitivity: OK"
+
+# A probe file it cannot create, here a directory, skips the check.
+fresh_repo
+probe_dir
+mkdir "${__state}/probe/case-a"
+run mount
+probe_dir_done
+check "mount skips the case check it cannot run" 0 out \
+  "WARNING: could not create a file in the probe directory; skipping the case sensitivity check."
+refute "a case probe that could not run is not a warning about case" "${__scratch}/out" "the share is case-insensitive"
+
+# A share that stops answering after the probe file is made fails every
+# lookup, the other spelling included, which is not a share that keeps case.
+fresh_repo
+mv "${__bin}/ls" "${__scratch}/ls.real"
+stub ls "case \"\$*\" in *case-a*) exit 2 ;; esac
+exec $(printf '%q' "${__scratch}/ls.real") \"\$@\""
+run mount
+rm "${__bin}/ls"
+mv "${__scratch}/ls.real" "${__bin}/ls"
+check "mount skips the case check when the share stops answering" 0 out \
+  "WARNING: the share stopped answering during the case sensitivity check; skipping it."
+refute "a share that stopped answering is not reported as keeping case" "${__scratch}/out" "case sensitivity: OK"
+
 # nobrl keeps the locks on the client, where the probe cannot see a refusal.
 fresh_repo
 echo "rw,nobrl" >"${__state}/options"
@@ -293,7 +332,8 @@ mv "${__bin}/mktemp" "${__scratch}/mktemp.real"
 mv "${__bin}/mktemp.fail" "${__bin}/mktemp"
 run mount
 mv "${__scratch}/mktemp.real" "${__bin}/mktemp"
-check "mount skips the probe it cannot create" 0 out "could not create a probe directory"
+check "mount skips the probe it cannot create" 0 out \
+  "could not create a probe directory on the share; skipping the hardlink, case sensitivity and SQLite locking checks."
 
 # unmount
 fresh_repo
