@@ -240,15 +240,18 @@ host_writable_db() {
 retry() {
   local timeout="$1" label="$2"
   shift 2
-  local elapsed=0
+  # Counted in wall clock time ($SECONDS), not in sleeps, so a command that
+  # itself takes long cannot stretch the timeout.
+  local start=$SECONDS elapsed=0 beat=30
   until "$@" >/dev/null 2>&1; do
     sleep 5
-    elapsed=$((elapsed + 5))
+    elapsed=$((SECONDS - start))
     if [[ $elapsed -ge $timeout ]]; then
       return 1
     fi
-    if ((elapsed % 30 == 0)); then
+    if [[ $elapsed -ge $beat ]]; then
       echo "${label} ...still waiting (${elapsed}s/${timeout}s)"
+      beat=$((beat + 30))
     fi
   done
 }
@@ -325,12 +328,12 @@ detect_jellyfin_base_url() {
   # against a perfectly reachable, freshly booted Jellyfin, so first-run
   # setup (and the BaseUrl fix) never even started. `has(...)` only checks
   # the key is present, regardless of its value.
-  info=$(container_curl jellyfin -s "${host_url}/System/Info/Public" 2>/dev/null)
+  info=$(container_curl jellyfin -s --max-time 10 "${host_url}/System/Info/Public" 2>/dev/null)
   if echo "$info" | jq -e 'has("StartupWizardCompleted")' >/dev/null 2>&1; then
     JELLYFIN_DETECTED_BASE_URL="$host_url"
     return 0
   fi
-  info=$(container_curl jellyfin -s "${host_url}${JELLYFIN_BASE_URL}/System/Info/Public" 2>/dev/null)
+  info=$(container_curl jellyfin -s --max-time 10 "${host_url}${JELLYFIN_BASE_URL}/System/Info/Public" 2>/dev/null)
   if echo "$info" | jq -e 'has("StartupWizardCompleted")' >/dev/null 2>&1; then
     JELLYFIN_DETECTED_BASE_URL="${host_url}${JELLYFIN_BASE_URL}"
     return 0

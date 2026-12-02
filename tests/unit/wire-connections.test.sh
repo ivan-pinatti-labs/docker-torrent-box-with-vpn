@@ -956,7 +956,7 @@ deployment
 calibre_web_db ""
 # Audiobookshelf refuses the placeholder login: wget exits 8 on a 401.
 rule '/login$' 8 ""
-rule 'jellyfin curl -s http://127.0.0.1:8096/System/Info/Public$' 0 '<html>redirect</html>'
+rule 'jellyfin curl -s --max-time 10 http://127.0.0.1:8096/System/Info/Public$' 0 '<html>redirect</html>'
 rule 'exec jellyfin curl .*/jellyfin/System/Info/Public$' 0 '{"StartupWizardCompleted": false}'
 rule 'jellyfin curl -s --fail -X POST .*/Startup/User$' 22 ""
 rule 'exec radarr curl -sk --fail -H X-Api-Key: \S+ \S+/downloadclient$' 0 '[
@@ -1464,6 +1464,14 @@ check "an unaccepted key skips the plugins" 0 out \
   "[Jellyfin] It did not accept the API key in configs/jellyfin/secrets/api_key.txt, skipping plugins." \
   "[Jellyfin] Save a key from Dashboard > API Keys there, then re-run 'make wire_connections'."
 refute "without failing the job" out "[setup]   - jellyfin"
+
+deployment
+rule "${JELLYFIN_REPOSITORIES}" 0 $'\n403'
+run
+check "forbidden Jellyfin key skips plugins" 0 out \
+  "[Jellyfin] It did not accept the API key in configs/jellyfin/secrets/api_key.txt, skipping plugins." \
+  "[Jellyfin] Save a key from Dashboard > API Keys there, then re-run 'make wire_connections'."
+refute "and does not fail the job either" out "[setup]   - jellyfin"
 
 # Jellyfin stops answering between its setup and the plugins.
 deployment
