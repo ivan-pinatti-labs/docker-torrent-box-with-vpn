@@ -482,6 +482,57 @@ paths:
     owner: calibre_web
     mode: "0750"
     chown_files: true
+  # The app log folders Alloy mounts read only (#540). Made here, before
+  # anything starts, so each app owns its own even when Alloy starts first: a
+  # folder podman makes for a missing mount source belongs to the host user.
+  - path: configs/sonarr/config/logs
+    owner: sonarr
+    mode: "0750"
+    chown_files: true
+  - path: configs/radarr/config/logs
+    owner: radarr
+    mode: "0750"
+    chown_files: true
+  - path: configs/lidarr/config/logs
+    owner: lidarr
+    mode: "0750"
+    chown_files: true
+  - path: configs/whisparr/config/logs
+    owner: whisparr
+    mode: "0750"
+    chown_files: true
+  - path: configs/prowlarr/config/logs
+    owner: prowlarr
+    mode: "0750"
+    chown_files: true
+  - path: configs/bazarr/config/log
+    owner: bazarr
+    mode: "0750"
+    chown_files: true
+  - path: configs/lazylibrarian/config/log
+    owner: lazylibrarian
+    mode: "0750"
+    chown_files: true
+  - path: configs/mylar/config/mylar
+    owner: mylar
+    mode: "0750"
+    chown_files: true
+  - path: configs/mylar/config/mylar/logs
+    owner: mylar
+    mode: "0750"
+    chown_files: true
+  - path: configs/nzbhydra2/config/logs
+    owner: nzbhydra2
+    mode: "0750"
+    chown_files: true
+  - path: configs/jellyfin/config/log
+    owner: jellyfin
+    mode: "0750"
+    chown_files: true
+  - path: configs/audiobookshelf/metadata/logs
+    owner: audiobookshelf
+    mode: "0750"
+    chown_files: true
   - path: configs/korsync/data
     owner: korsync
     mode: "0750"
