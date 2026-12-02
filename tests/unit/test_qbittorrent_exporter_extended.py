@@ -73,8 +73,14 @@ def _formatter_main_builds(module, monkeypatch) -> logging.Formatter:
     )
     root = logging.getLogger()
     before = list(root.handlers)
-    with pytest.raises(SystemExit):
-        module.main()
+    # main() sets the root logger's level; later tests expect the default.
+    # setLevel, not the attribute, so the loggers' level cache is cleared too.
+    level = root.level
+    try:
+        with pytest.raises(SystemExit):
+            module.main()
+    finally:
+        root.setLevel(level)
     added = [h for h in root.handlers if h not in before]
     for handler in added:
         root.removeHandler(handler)
