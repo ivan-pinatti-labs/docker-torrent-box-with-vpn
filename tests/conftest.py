@@ -740,6 +740,20 @@ QBITTORRENT_QUEUE_CAPS = [
 ]
 
 
+def queue_caps_leave_room(downloads: int, uploads: int, total: int) -> bool:
+    """Whether the total cap leaves room above the download and upload caps.
+
+    qBittorrent takes -1 (any negative) for no limit. An unlimited total
+    always leaves room; a finite total cannot sit above an unlimited download
+    or upload cap.
+    """
+    if total < 0:
+        return True
+    if downloads < 0 or uploads < 0:
+        return False
+    return total > downloads + uploads
+
+
 # TrackersList's qBittorrent feed, which qBittorrent.conf.example turns on
 # (#515): qBittorrent fetches the list and appends its trackers to torrents
 # added afterwards, except those it already knows are private (a private

@@ -15,6 +15,7 @@ from conftest import (
     is_download_client_unreachable,
     is_enabled,
     qbittorrent_preferences,
+    queue_caps_leave_room,
     read_api_key,
     service_base_url,
     skip_if_not_running,
@@ -294,8 +295,10 @@ def test_qbittorrent_queue_caps_leave_room(running_containers):
 
     preferences = qbittorrent_preferences()
     caps = {name: preferences.get(name) for _, name, _ in QBITTORRENT_QUEUE_CAPS}
-    assert caps["max_active_torrents"] > (
-        caps["max_active_downloads"] + caps["max_active_uploads"]
+    assert queue_caps_leave_room(
+        caps["max_active_downloads"],
+        caps["max_active_uploads"],
+        caps["max_active_torrents"],
     ), f"qBittorrent's total queue cap leaves no room for slow torrents: {caps}"
 
 
