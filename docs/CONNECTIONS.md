@@ -252,7 +252,12 @@ in its own database, so `wire_cleanuparr` makes them through its API, at
 - **Certificates**: self-signed certificates are accepted on local addresses
   only (`httpCertificateValidation: DisabledForLocalAddresses`), as the arr
   apps already are, since qBittorrent and the arr apps serve this stack's
-  own.
+  own. Cleanuparr runs as a user with no passwd entry, and once a chain ends
+  at a publicly trusted root (qBittorrent behind a Let's Encrypt certificate,
+  say) .NET looks for its certificate store under the home directory, so
+  `HOME` is set to `/config`, its writable volume. Without it every HTTPS
+  call failed with "The home directory of the current user could not be
+  determined" while its health check passed (#513).
 - **qBittorrent**: its WebUI on gluetun's services address, logged in as
   `qbittorrent`, since qBittorrent lets nothing in without a login.
 - **Arr apps**: one instance per enabled app (Sonarr, Radarr, Lidarr,
