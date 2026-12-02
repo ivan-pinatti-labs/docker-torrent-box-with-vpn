@@ -30,24 +30,26 @@ policies:
         group_interval: 24h
         repeat_interval: 24h
       # Downloads that stop moving with nothing else noticing (#514): each
-      # takes hours to fix by hand, so once a day is enough.
+      # takes hours to fix by hand, so a reminder once a day is enough. The
+      # group itself updates every 5 minutes as usual, so a new outage, or a
+      # second torrent joining, is emailed at once rather than up to a day later.
       - matchers:
           - alertname = "Torrent Not Started > 3 Days"
         receiver: Email
-        group_interval: 24h
+        group_interval: 5m
         repeat_interval: 24h
       - matchers:
           - alertname = "Cleanuparr Cannot Reach Apps"
         receiver: Email
-        group_interval: 24h
+        group_interval: 5m
         repeat_interval: 24h
       - matchers:
           - alertname = "qBittorrent API Slow"
         receiver: Email
-        group_interval: 24h
+        group_interval: 5m
         repeat_interval: 24h
       - matchers:
           - alertname = "Arr Cannot Reach Download Client"
         receiver: Email
-        group_interval: 24h
+        group_interval: 5m
         repeat_interval: 24h

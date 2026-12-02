@@ -327,5 +327,6 @@ def test_stuck_download_rules_notify_daily(title):
     policy = yaml.safe_load((RULES.parent / "notification-policy.yaml").read_text())
     routes = policy["policies"][0]["routes"]
     route = next(r for r in routes if f'alertname = "{title}"' in r.get("matchers", []))
-    assert route["group_interval"] == "24h"
+    # Short updates, so a new outage is emailed at once; daily reminders.
+    assert route["group_interval"] == "5m"
     assert route["repeat_interval"] == "24h"

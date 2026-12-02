@@ -169,8 +169,10 @@ via a child route with `continue: true`, so both channels always fire. Policy is
 Default timing: `group_wait=30s`, `group_interval=5m`, `repeat_interval=4h`. The
 "Torrent Stalled > 1 Week" alert overrides this with `group_interval=24h` and
 `repeat_interval=24h`, since re-notifying every 4 hours for a condition that only changes
-over days would just be noise. "Import Failed > 6 Hours" and the four rules under
-[Downloads that stop moving](#downloads-that-stop-moving) have the same daily route.
+over days would just be noise. "Import Failed > 6 Hours" has the same daily route. The four
+rules under [Downloads that stop moving](#downloads-that-stop-moving) repeat daily too
+(`repeat_interval=24h`) but keep the default `group_interval=5m`, so a new outage, or a
+second torrent joining, is emailed at once rather than at the group's next daily update.
 
 ## Internet Access
 
