@@ -39,7 +39,7 @@ ENV_FILE = REPO_ROOT / ".env"
 VERSIONS_FILE = REPO_ROOT / "versions.env"
 
 PIN_LINE = re.compile(r"^(?P<name>[A-Z0-9_]+_VERSION)=(?P<value>.*)$")
-SETTING_LINE = re.compile(r"^(?:export\s+)?(?P<name>[A-Z0-9_]+)\s*=\s*(?P<value>.*)$")
+SETTING_LINE = re.compile(r"^\s*(?:export\s+)?(?P<name>[A-Z0-9_]+)\s*=\s*(?P<value>.*)$")
 HOLD_LINE = re.compile(r"^#\s*hold\b", re.IGNORECASE)
 ANNOTATION_LINE = re.compile(r"^#\s*renovate:")
 

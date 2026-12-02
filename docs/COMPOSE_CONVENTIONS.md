@@ -269,7 +269,8 @@ pattern:
   `x-limit-cron-<job>` anchor;
 - `no-new-privileges` and `cap_drop: [ALL]`;
 - a shell sleep loop for its schedule, with a `trap` on `TERM` and `INT` that
-  kills the sleep and exits, so a stop does not wait out the stop timeout.
+  kills the sleep and exits, so a stop that arrives while it sleeps does not
+  wait out the stop timeout (one during a run waits for the run to finish).
 
 Settings that describe the job rather than the service keep their own names
 (`LOG_ROTATION_INTERVAL_SECONDS`).

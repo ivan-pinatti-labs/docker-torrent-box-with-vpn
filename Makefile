@@ -55,15 +55,22 @@ APP_PROXY_DOMAIN ?= $(call env_example_default,APP_PROXY_DOMAIN)
 # `make migrate_versions` (run by `make update`) moves an older .env's values
 # across, the new names take the old name's value, then .env.example's, so a
 # rotator turned off under the old name stays off.
+unquote = $(patsubst "%",%,$(patsubst '%',%,$(strip $(1))))
 CRON_LOG_ROTATOR_UID ?= $(or $(LOG_ROTATOR_UID),$(call env_example_default,CRON_LOG_ROTATOR_UID))
 CRON_LOG_ROTATOR_GID ?= $(or $(LOG_ROTATOR_GID),$(call env_example_default,CRON_LOG_ROTATOR_GID))
 CRON_LOG_ROTATOR_PROFILE ?= $(or $(LOG_ROTATOR_PROFILE),$(call env_example_default,CRON_LOG_ROTATOR_PROFILE))
 CRON_LOG_ROTATOR_CPUS ?= $(or $(LOG_ROTATOR_CPUS),$(call env_example_default,CRON_LOG_ROTATOR_CPUS))
 CRON_LOG_ROTATOR_MEMORY ?= $(or $(LOG_ROTATOR_MEMORY),$(call env_example_default,CRON_LOG_ROTATOR_MEMORY))
+# Exported, so compose takes these over .env and does not strip quotes from
+# them the way it does when it reads .env itself: strip them here.
+$(foreach v,UID GID PROFILE CPUS MEMORY,$(eval CRON_LOG_ROTATOR_$(v) := $$(call unquote,$$(CRON_LOG_ROTATOR_$(v)))))
 # A pin .env still sets under the old name wins over versions.env, as any pin
-# in .env does until migrate_versions clears or keeps it.
+# in .env does until migrate_versions clears or keeps it, unless .env also
+# sets the new name, which then wins as it will after the migration.
 ifneq ($(LOG_ROTATOR_VERSION),)
+ifeq ($(shell grep -qE '^[[:space:]]*(export[[:space:]]+)?CRON_LOG_ROTATOR_VERSION[[:space:]]*=' .env 2>/dev/null && echo set),)
 CRON_LOG_ROTATOR_VERSION := $(LOG_ROTATOR_VERSION)
+endif
 endif
 export APPS_SUBNET APPS_DYNAMIC_IP_RANGE NGINX_APPS_IP NGINX_SERVICES_IP \
 	CLEANUPARR_UID CLEANUPARR_GID CLEANUPARR_PROFILE CLEANUPARR_HTTP_PORT APP_PROXY_DOMAIN \
@@ -1073,16 +1080,21 @@ nginx_disabled_apps:
 			|| echo "WARNING: nginx refused to reload and kept its previous configuration; see '$(RUNTIME) logs $(CONTAINER_PREFIX)nginx'."; \
 	fi
 
-start: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_library permissions_repair nginx_disabled_apps
+# log_rotator was renamed cron_log_rotator (#577). Compose no longer knows the
+# old container, so it would keep rotating the same logs beside the new one.
+# Only this project's: matched by its compose project label as well as by name.
+.PHONY: remove_legacy_log_rotator
+remove_legacy_log_rotator:
+	@legacy="$$($(RUNTIME) ps -a -q --filter label=com.docker.compose.project=$(COMPOSE_PROJECT_NAME) --filter 'name=^$(CONTAINER_PREFIX)log_rotator$$' 2>/dev/null)"; \
+	if [ -n "$$legacy" ]; then \
+		echo "Removing $(CONTAINER_PREFIX)log_rotator, now cron_log_rotator..."; \
+		$(RUNTIME) rm -f $$legacy >/dev/null; \
+	fi
+
+start: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_library permissions_repair nginx_disabled_apps remove_legacy_log_rotator
 	@# Says so when .env still carries pins that override versions.env, the
 	@# reason a deployment that pulled would otherwise keep its old images.
 	@./scripts/migrate-versions.py --check
-	@# log_rotator was renamed cron_log_rotator (#577); compose no longer knows
-	@# the old container, so it would keep rotating the same logs beside the new one.
-	@if $(RUNTIME) container inspect $(CONTAINER_PREFIX)log_rotator >/dev/null 2>&1; then \
-		echo "Removing $(CONTAINER_PREFIX)log_rotator, now cron_log_rotator..."; \
-		$(RUNTIME) rm -f $(CONTAINER_PREFIX)log_rotator >/dev/null; \
-	fi
 	@echo "Generating Homepage's services.yaml for the currently enabled profiles..."
 	@./scripts/generate-homepage-services.py
 	@if [ "$(RUNTIME)" = "podman" ]; then \
@@ -1136,7 +1148,7 @@ start_library: storage_guard calibre_library permissions_repair nginx_disabled_a
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_media || $(RUNTIME) network create --subnet ${MEDIA_SUBNET} --ip-range ${MEDIA_DYNAMIC_IP_RANGE} $(COMPOSE_PROJECT_NAME)_media
 	@$(COMPOSE) --file docker-compose.yml --file docker-compose-media-library.yml --profile enabled up --detach --no-recreate
 
-start_observability: storage_guard podman_userns_guard permissions_repair nginx_disabled_apps
+start_observability: storage_guard podman_userns_guard permissions_repair nginx_disabled_apps remove_legacy_log_rotator
 	@echo "Starting Observability containers..."
 	@./scripts/check-network-subnets.sh
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_apps || $(RUNTIME) network create --subnet ${APPS_SUBNET} --ip-range ${APPS_DYNAMIC_IP_RANGE} $(COMPOSE_PROJECT_NAME)_apps

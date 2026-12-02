@@ -279,3 +279,12 @@ def test_a_dropped_old_pin_takes_its_hold_comment_along(migrate, tmp_path, capsy
     assert env.read_text() == ""
     out = capsys.readouterr().out
     assert "SONARR_VERSION: 4.0.19, removed" in out
+
+
+def test_an_indented_old_name_counts_as_its_last_assignment(migrate, tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("LOG_ROTATOR_PROFILE=enabled\n  LOG_ROTATOR_PROFILE=disabled\n")
+
+    assert migrate.main([]) == 0
+
+    assert env.read_text() == "CRON_LOG_ROTATOR_PROFILE=disabled\n"
