@@ -104,6 +104,23 @@ def _read_droppable(directory: Path) -> int | None:
     return max(droppable - sum(int(values[key]) for key in _UNWRITTEN), 0)
 
 
+def read_swapcached(directory: Path | None) -> int:
+    """memory.stat's swapcached: pages back in RAM whose swap copy is still
+    held, so memory.current and memory.swap.current both count them. 0 when
+    the line is missing (kernels before it existed) or unreadable."""
+    if directory is None:
+        return 0
+    try:
+        stat = (directory / "memory.stat").read_text()
+    except OSError:
+        return 0
+    for line in stat.splitlines():
+        key, _, value = line.partition(" ")
+        if key == "swapcached" and value.strip().isdigit():
+            return int(value.strip())
+    return 0
+
+
 def read_unreclaimable(directory: Path | None) -> int | None:
     """The memory the kernel cannot reclaim without swap: memory.current less
     the page cache and slab it can drop. That leaves anonymous, shared and
@@ -191,9 +208,11 @@ def build_metrics() -> tuple[bytes, bool]:
         if unreclaimable is not None:
             # Swap counts too: under pressure the kernel swaps memory out rather
             # than dropping it, so a leak can sit below the limit in RAM all the
-            # way to an OOM kill. When memory.swap.current cannot be read
-            # there is no swap figure to add.
-            footprint = unreclaimable + (used or 0)
+            # way to an OOM kill. Swap cache is already in the RAM figure, so
+            # only the rest of the swap is added. When memory.swap.current
+            # cannot be read there is no swap figure to add.
+            swapped_out = max((used or 0) - read_swapcached(directory), 0)
+            footprint = unreclaimable + swapped_out
             footprint_lines.append(
                 f'podman_container_mem_footprint_bytes{{name="{name}"}} {footprint}'
             )

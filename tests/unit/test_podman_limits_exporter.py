@@ -360,6 +360,22 @@ def test_read_unreclaimable_is_none_when_the_cgroup_goes_between_reads(
     assert exporter.read_unreclaimable(_cgroup(tmp_path)) is None
 
 
+@pytest.mark.parametrize(
+    "stat, expected",
+    [
+        ("\n".join(["anon 1", f"swapcached {4 * MIB}", ""]), 4 * MIB),
+        ("anon 1\n", 0),  # a kernel without the line
+        ("swapcached x\n", 0),
+        (None, 0),  # no memory.stat
+    ],
+)
+def test_read_swapcached(exporter, tmp_path, stat, expected):
+    if stat is not None:
+        (tmp_path / "memory.stat").write_text(stat)
+    assert exporter.read_swapcached(tmp_path) == expected
+    assert exporter.read_swapcached(None) == 0
+
+
 def test_build_metrics_reports_the_memory_footprint(
     exporter, podman_api, tmp_path, monkeypatch
 ):
@@ -372,13 +388,24 @@ def test_build_metrics_reports_the_memory_footprint(
         f"{10 * MIB}\n"
     )
     _cgroup(tmp_path / "user" / "dddd")  # no memory.swap.current
+    # 4 MiB of the swap is swap cache, already counted in RAM: 6 MiB is added.
+    cached = MEMORY_STAT + f"swapcached {4 * MIB}\n"
+    (_cgroup(tmp_path / "user" / "eeee", cached) / "memory.swap.current").write_text(
+        f"{10 * MIB}\n"
+    )
+    # Swap cache read a moment after a smaller swap figure adds nothing.
+    (_cgroup(tmp_path / "user" / "ffff", cached) / "memory.swap.current").write_text(
+        f"{2 * MIB}\n"
+    )
     podman_api["/v4.0.0/libpod/containers/json?all=false"] = [
         {"Id": "aaaa", "Names": ["prometheus"]},
         {"Id": "bbbb", "Names": ["gone"]},
         {"Id": "cccc", "Names": ["pathless"]},
         {"Id": "dddd", "Names": ["nginx"]},
+        {"Id": "eeee", "Names": ["jellyfin"]},
+        {"Id": "ffff", "Names": ["radarr"]},
     ]
-    for cid in ("aaaa", "bbbb", "dddd"):
+    for cid in ("aaaa", "bbbb", "dddd", "eeee", "ffff"):
         podman_api[f"/v4.0.0/libpod/containers/{cid}/json"] = {
             "State": {"CgroupPath": f"/user/{cid}"}
         }
@@ -389,6 +416,8 @@ def test_build_metrics_reports_the_memory_footprint(
     assert footprint == [
         f'podman_container_mem_footprint_bytes{{name="prometheus"}} {52 * MIB}',
         f'podman_container_mem_footprint_bytes{{name="nginx"}} {UNRECLAIMABLE}',
+        f'podman_container_mem_footprint_bytes{{name="jellyfin"}} {48 * MIB}',
+        f'podman_container_mem_footprint_bytes{{name="radarr"}} {UNRECLAIMABLE}',
     ]
     assert "# TYPE podman_container_mem_footprint_bytes gauge" in lines
     # An unreadable cgroup is not a failed Podman lookup.
