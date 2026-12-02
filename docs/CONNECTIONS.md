@@ -173,8 +173,8 @@ TMDb and IMDb URLs Radarr appends after `</movie>` (Jellyfin logs
 edits included, in its database and serves it over its API, so nothing needs the
 files it would write (#528).
 
-On every run, so libraries added in the dashboard after bootstrap are covered
-too, and as the API key the script saved: `GET /Library/VirtualFolders`, then
+On every run, as the API key the script saved: `GET /Library/VirtualFolders`,
+then
 for each library whose `MetadataSavers` is not `[]` or whose `SaveLocalMetadata`
 is not `false`, its own `LibraryOptions` are posted back to
 `POST /Library/VirtualFolders/LibraryOptions` with only those two changed, and
@@ -182,6 +182,12 @@ the library is named in the output. In the dashboard that is Libraries >
 (library): no metadata saver ticked, and "Save artwork into media folders" off.
 The NFO reader is untouched, so Jellyfin still reads the Servarr NFOs for
 titles and provider IDs. No restart is needed.
+
+A library added in the dashboard starts with Jellyfin's defaults, the Nfo saver
+on, so run `make wire_connections` again after adding one, before its first
+scan writes over the Servarr NFOs, or clear the savers while creating it. A
+library Jellyfin lists without its options is left alone, since posting only
+the two fields would reset all its other options.
 
 A library that cannot be saved, or a library list Jellyfin fails to return,
 fails the Jellyfin job, which the run's summary names. A key Jellyfin does not

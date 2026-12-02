@@ -459,14 +459,22 @@ ensure_jellyfin_homepage_wiring() {
   fi
 }
 
-# Each library that has a metadata saver on, or no saver list at all (which
-# falls back to Jellyfin's defaults, the Nfo saver among them), or saves
-# artwork into the media folders, as "<name><TAB><options to post>": its own
-# LibraryOptions with only those two changed.
+# The ids of the libraries that have a metadata saver on, or no saver list at
+# all (which falls back to Jellyfin's defaults, the Nfo saver among them), or
+# save artwork into the media folders. One without an options object is left
+# out: posting just the two fields would reset all its other options.
 jellyfin_metadata_savers_jq() {
   cat <<'JQ'
-.[] | select(.LibraryOptions.MetadataSavers != [] or .LibraryOptions.SaveLocalMetadata != false) |
-"\(.Name)\t\({Id: .ItemId, LibraryOptions: (.LibraryOptions | .MetadataSavers = [] | .SaveLocalMetadata = false)} | tojson)"
+.[] | select(.LibraryOptions | type == "object") |
+select(.LibraryOptions.MetadataSavers != [] or .LibraryOptions.SaveLocalMetadata != false) | .ItemId
+JQ
+}
+
+# One library's own LibraryOptions with only those two changed, as posted.
+jellyfin_library_options_jq() {
+  cat <<'JQ'
+.[] | select(.ItemId == $id) |
+{Id: .ItemId, LibraryOptions: (.LibraryOptions | .MetadataSavers = [] | .SaveLocalMetadata = false)}
 JQ
 }
 
@@ -478,7 +486,7 @@ JQ
 # Runs on every run, since libraries are added in the dashboard after
 # bootstrap, as the API key ensure_jellyfin_homepage_wiring saves. No restart.
 ensure_jellyfin_metadata_savers() {
-  local key auth base_url response code libraries program change name options failed=0
+  local key auth base_url response code libraries program ids id name options failed=0
   key=$(cat "$JELLYFIN_API_KEY_FILE" 2>/dev/null || true)
   auth="Authorization: MediaBrowser Token=\"${key}\""
   # The wiring above can have just restarted Jellyfin onto its BaseUrl.
@@ -501,12 +509,16 @@ ensure_jellyfin_metadata_savers() {
     echo "[Jellyfin] ERROR: could not list its libraries (HTTP ${code})."
     return 1
   fi
+  # By id, which is a GUID: a library's name can hold anything.
   program=$(jellyfin_metadata_savers_jq)
-  local -a changes
-  mapfile -t changes < <(jq -r "$program" <<<"$libraries")
-  for change in "${changes[@]}"; do
-    name="${change%%$'\t'*}"
-    options="${change#*$'\t'}"
+  if ! ids=$(jq -r "$program" <<<"$libraries" 2>/dev/null); then
+    echo "[Jellyfin] ERROR: could not read its library list."
+    return 1
+  fi
+  program=$(jellyfin_library_options_jq)
+  for id in $ids; do
+    name=$(jq -r --arg id "$id" '.[] | select(.ItemId == $id) | .Name' <<<"$libraries")
+    options=$(jq -c --arg id "$id" "$program" <<<"$libraries")
     echo "[Jellyfin] Turning off the metadata savers of library '${name}'..."
     if ! container_curl jellyfin -sS --fail --max-time 60 -X POST -H "$auth" -H "Content-Type: application/json" \
       -d "$options" "${base_url}/Library/VirtualFolders/LibraryOptions" >/dev/null; then

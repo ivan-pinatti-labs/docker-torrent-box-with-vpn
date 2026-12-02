@@ -244,26 +244,30 @@ def cleanuparr_queue_cleaner(doc: dict, a: dict) -> list:
 
 
 def jellyfin_metadata_savers(doc: list, _a: dict) -> list:
-    """ "<name>\\t<options>" for each library whose savers are not all off."""
-    lines = []
-    for library in doc:
-        options = library["LibraryOptions"]
-        if (
-            options.get("MetadataSavers") != []
-            or options.get("SaveLocalMetadata") is not False
-        ):
-            body = {
-                "Id": library["ItemId"],
-                "LibraryOptions": set_keys(
-                    options, MetadataSavers=[], SaveLocalMetadata=False
-                ),
-            }
-            lines.append(
-                library["Name"]
-                + "\t"
-                + json.dumps(body, separators=(",", ":"), ensure_ascii=False)
-            )
-    return lines
+    """The ids of the libraries whose savers are not all off."""
+    return [
+        library["ItemId"]
+        for library in doc
+        if isinstance(library.get("LibraryOptions"), dict)
+        and (
+            library["LibraryOptions"].get("MetadataSavers") != []
+            or library["LibraryOptions"].get("SaveLocalMetadata") is not False
+        )
+    ]
+
+
+def jellyfin_library_options(doc: list, a: dict) -> list:
+    """One library's options with its savers off, as posted."""
+    return [
+        {
+            "Id": library["ItemId"],
+            "LibraryOptions": set_keys(
+                library["LibraryOptions"], MetadataSavers=[], SaveLocalMetadata=False
+            ),
+        }
+        for library in doc
+        if library["ItemId"] == a["id"]
+    ]
 
 
 def index_of(doc: dict, a: dict) -> list:
@@ -537,9 +541,15 @@ FILTERS = {
     "([.failedImport.maxStrikes, 3] | max) | .failedImport.patterns += ($patterns - .failedImport.patterns)": (
         cleanuparr_queue_cleaner
     ),
-    ".[] | select(.LibraryOptions.MetadataSavers != [] or .LibraryOptions.SaveLocalMetadata != false) | "
-    '"\\(.Name)\\t\\({Id: .ItemId, LibraryOptions: (.LibraryOptions | .MetadataSavers = [] | '
-    '.SaveLocalMetadata = false)} | tojson)"': jellyfin_metadata_savers,
+    '.[] | select(.LibraryOptions | type == "object") | '
+    "select(.LibraryOptions.MetadataSavers != [] or .LibraryOptions.SaveLocalMetadata != false) | .ItemId": (
+        jellyfin_metadata_savers
+    ),
+    ".[] | select(.ItemId == $id) | .Name": lambda d, a: [
+        lib["Name"] for lib in d if lib["ItemId"] == a["id"]
+    ],
+    ".[] | select(.ItemId == $id) | {Id: .ItemId, LibraryOptions: (.LibraryOptions | "
+    ".MetadataSavers = [] | .SaveLocalMetadata = false)}": jellyfin_library_options,
 }
 
 

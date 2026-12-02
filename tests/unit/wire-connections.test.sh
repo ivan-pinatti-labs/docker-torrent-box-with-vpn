@@ -1341,6 +1341,23 @@ refute "a library already off is left alone" log '"Id":"lib-music"'
 refute "and the job succeeds" out "[setup]   - jellyfin"
 refute "with no restart" log "podman restart jellyfin"
 
+# A library without an options object is left out (posting two fields would
+# reset its others), and a name with a tab does not cut the body short.
+deployment
+rule "${JELLYFIN_LIBRARIES}" 0 \
+  "[{\"Name\": \"Broken\", \"ItemId\": \"lib-broken\", \"LibraryOptions\": null}, $(jellyfin_library 'Kids\tTV' lib-kids null false)]"$'\n200'
+run
+check "a name with a tab is posted whole, by id" 0 log \
+  '-d {"Id":"lib-kids","LibraryOptions":{"EnableRealtimeMonitor":true,"MetadataSavers":[],"SaveLocalMetadata":false}}'
+refute "a library without options is not posted" log '"Id":"lib-broken"'
+
+# A 200 that is not a library list fails the job rather than passing as empty.
+deployment
+rule "${JELLYFIN_LIBRARIES}" 0 $'<html>\n200'
+run
+check "a library list that cannot be read fails the job" 0 out \
+  "[Jellyfin] ERROR: could not read its library list." "[setup]   - jellyfin (exit 1)"
+
 deployment
 rule "${JELLYFIN_LIBRARIES}" 0 "[$(jellyfin_library 'TV Shows' lib-tv '["Nfo"]' true)]"$'\n200'
 rule 'exec jellyfin curl -sS --fail --max-time 60 -X POST .*/Library/VirtualFolders/LibraryOptions$' 22 ""
