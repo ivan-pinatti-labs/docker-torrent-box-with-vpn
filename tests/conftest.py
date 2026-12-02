@@ -719,16 +719,21 @@ def container_http(
 #
 # The slow torrent exemption covers the download and upload caps only. The
 # total cap is libtorrent's active_limit, which counts slow torrents too, so
-# with it at or near the download cap a few dead downloads (no seeders, or
-# stuck fetching metadata) held every slot: healthy downloads stayed queued
-# and nothing seeded (#516). The total cap leaves room above the other two
-# together, which test_qbittorrent_seed_queue_caps_leave_room holds.
+# with it no higher than the other two together (10 against 5 and 5) a few
+# dead downloads (no seeders, or stuck fetching metadata) and the seeds held
+# every slot: healthy downloads stayed queued and nothing seeded (#516).
 QBITTORRENT_QUEUEING = [
     ("Session\\QueueingSystemEnabled", "queueing_enabled", True),
     ("Session\\IgnoreSlowTorrentsForQueueing", "dont_count_slow_torrents", True),
     ("Session\\SlowTorrentsDownloadRate", "slow_torrent_dl_rate_threshold", 2),
     ("Session\\SlowTorrentsUploadRate", "slow_torrent_ul_rate_threshold", 2),
     ("Session\\SlowTorrentsInactivityTimer", "slow_torrent_inactive_timer", 60),
+]
+
+# The caps, same shape. The seed holds these values exactly; a running
+# qBittorrent only has to keep the total above the other two together, since
+# the README tells an install to tune them in the WebUI.
+QBITTORRENT_QUEUE_CAPS = [
     ("Session\\MaxActiveDownloads", "max_active_downloads", 5),
     ("Session\\MaxActiveUploads", "max_active_uploads", 10),
     ("Session\\MaxActiveTorrents", "max_active_torrents", 25),

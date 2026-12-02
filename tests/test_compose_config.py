@@ -10,6 +10,7 @@ from conftest import (
     NGINX_TEMPLATE,
     NOT_IN_SERVICES,
     QBITTORRENT_EXCLUDED_FILE_NAMES,
+    QBITTORRENT_QUEUE_CAPS,
     QBITTORRENT_QUEUEING,
     SERVICES,
     cleanuparr_failed_import_patterns,
@@ -198,7 +199,17 @@ def test_qbittorrent_seed_queue_caps_leave_room():
     """The total cap counts slow torrents, so it sits above the download and
     upload caps together: a few dead downloads no longer hold every slot,
     though enough of them at once still can (#516)."""
-    caps = {key: value for key, _, value in QBITTORRENT_QUEUEING}
+    parser = configparser.ConfigParser(strict=False, interpolation=None)
+    parser.read_string(
+        (
+            REPO_ROOT
+            / "configs/qbittorrent/config/qBittorrent/qBittorrent.conf.example"
+        ).read_text()
+    )
+    caps = {
+        key: parser.getint("BitTorrent", key) for key, _, _ in QBITTORRENT_QUEUE_CAPS
+    }
+    assert caps == {key: value for key, _, value in QBITTORRENT_QUEUE_CAPS}
     assert caps["Session\\MaxActiveTorrents"] > (
         caps["Session\\MaxActiveDownloads"] + caps["Session\\MaxActiveUploads"]
     )
