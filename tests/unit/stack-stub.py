@@ -243,6 +243,36 @@ def cleanuparr_queue_cleaner(doc: dict, a: dict) -> list:
     return [set_keys(doc, enabled=True, failedImport=failed)]
 
 
+def jellyfin_repositories(doc: list, a: dict) -> list:
+    """Every URL trimmed, the legacy official one moved, the official one on."""
+    repositories = []
+    for repository in doc:
+        url = (repository.get("Url") or "").strip()
+        repositories.append(
+            set_keys(repository, Url=a["url"] if url == a["legacy"] else url)
+        )
+    if any(r["Url"] == a["url"] for r in repositories):
+        return [
+            [
+                set_keys(r, Enabled=True) if r["Url"] == a["url"] else r
+                for r in repositories
+            ]
+        ]
+    return [repositories + [{"Name": a["name"], "Url": a["url"], "Enabled": True}]]
+
+
+def jellyfin_plugin(doc: list, a: dict) -> list:
+    """ "<Status> <Version>" of the entry for a GUID, Active or Restart first."""
+    mine = [p for p in doc if p["Id"].lower().replace("-", "") == a["id"]]
+    ordered = (
+        [p for p in mine if p.get("Status") in ("Active", "Restart")]
+        + [p for p in mine if p.get("Status") not in ("Superseded", "Deleted")]
+        + mine
+    )
+    plugin = ordered[0] if ordered else {}
+    return [f"{plugin.get('Status') or ''} {plugin.get('Version') or ''}"]
+
+
 def index_of(doc: dict, a: dict) -> list:
     tags = doc["tags"]
     return [tags.index(a["t"]) if a["t"] in tags else None]
@@ -514,6 +544,13 @@ FILTERS = {
     "([.failedImport.maxStrikes, 3] | max) | .failedImport.patterns += ($patterns - .failedImport.patterns)": (
         cleanuparr_queue_cleaner
     ),
+    'map(.Url |= ((. // "") | gsub("^\\\\s+|\\\\s+$"; "") | if . == $legacy then $url else . end)) | '
+    "if any(.[]; .Url == $url) then map(if .Url == $url then .Enabled = true else . end) "
+    "else . + [{Name: $name, Url: $url, Enabled: true}] end": jellyfin_repositories,
+    '[.[] | select((.Id | ascii_downcase | gsub("-"; "")) == $id)] | '
+    '(map(select(.Status == "Active" or .Status == "Restart")) + '
+    'map(select(.Status != "Superseded" and .Status != "Deleted")) + .) | '
+    '(.[0] // {}) | "\\(.Status // "") \\(.Version // "")"': jellyfin_plugin,
 }
 
 

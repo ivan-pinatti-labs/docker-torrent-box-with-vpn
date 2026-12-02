@@ -468,17 +468,20 @@ ensure_jellyfin_homepage_wiring() {
 # than shipped, so each Jellyfin version gets the build for its own ABI.
 readonly JELLYFIN_PLUGIN_REPOSITORY_NAME="Jellyfin Stable"
 readonly JELLYFIN_PLUGIN_REPOSITORY_URL="https://repo.jellyfin.org/files/plugin/manifest.json"
+# Where the official repository used to be; an instance from before the move
+# still lists it, and is moved to the URL above rather than given a second
+# copy of every package.
+readonly JELLYFIN_PLUGIN_REPOSITORY_LEGACY_URL="https://repo.jellyfin.org/releases/plugin/manifest-stable.json"
 # <name>|<GUID>, as the repository's manifest lists them.
-readonly JELLYFIN_PLUGINS=(
-  "Kodi Sync Queue|771e19d6-5385-4caf-b35c-28a0e865cf63"
-)
+readonly JELLYFIN_PLUGINS=("Kodi Sync Queue|771e19d6-5385-4caf-b35c-28a0e865cf63")
 
 # The repository list with every URL trimmed (one pasted into the dashboard
-# keeps a leading space) and the official repository present and enabled.
-# Other repositories are left as they are.
+# keeps a leading space), the legacy official URL moved to the current one,
+# and the official repository present and enabled. Other repositories are
+# left as they are.
 jellyfin_repositories_jq() {
   cat <<'JQ'
-map(.Url |= ((. // "") | gsub("^\\s+|\\s+$"; ""))) |
+map(.Url |= ((. // "") | gsub("^\\s+|\\s+$"; "") | if . == $legacy then $url else . end)) |
 if any(.[]; .Url == $url) then
   map(if .Url == $url then .Enabled = true else . end)
 else
@@ -487,25 +490,35 @@ end
 JQ
 }
 
-# The /Plugins entry for a GUID, or nothing. Jellyfin writes GUIDs without
-# dashes, and after an update it lists the old version as Superseded next to
-# the new one, so an Active or Restart entry wins over the rest.
+# The state of the /Plugins entry for a GUID, as "<Status> <Version>", or a
+# blank line when there is none. Jellyfin writes GUIDs without dashes. After
+# an update it lists the old version as Superseded next to the new one, so an
+# Active or Restart entry wins, then any but Superseded and Deleted.
 jellyfin_plugin_jq() {
   cat <<'JQ'
 [.[] | select((.Id | ascii_downcase | gsub("-"; "")) == $id)] |
-(map(select(.Status == "Active" or .Status == "Restart")) + .) | .[0] // empty
+(map(select(.Status == "Active" or .Status == "Restart"))
+  + map(select(.Status != "Superseded" and .Status != "Deleted")) + .) |
+(.[0] // {}) | "\(.Status // "") \(.Version // "")"
 JQ
+}
+
+# jellyfin_plugin_state <plugins JSON> <id without dashes>
+jellyfin_plugin_state() {
+  jq -r --arg id "$2" "$(jellyfin_plugin_jq)" <<<"$1"
 }
 
 # Runs after ensure_jellyfin_homepage_wiring, as the API key it saves: an API
 # key carries admin rights, and unlike the placeholder login it survives a
 # password rotation. Restarts Jellyfin only when a plugin was installed or
-# enabled, since it loads plugins at start only, and fails the job when a
-# plugin is Malfunctioned or NotSupported, or still not Active afterwards.
+# enabled, since it loads plugins at start only, and fails the job (named in
+# the summary at the end) when a plugin is Malfunctioned or NotSupported, or
+# still not Active afterwards.
 ensure_jellyfin_plugins() {
-  local key repositories wanted plugins plugin status version name guid id
-  local base_url restart=0 failed=0 entry
+  local key auth base_url repositories wanted plugins status version name guid id entry
+  local restart=0 failed=0
   key=$(cat "$JELLYFIN_API_KEY_FILE" 2>/dev/null || true)
+  auth="Authorization: MediaBrowser Token=\"${key}\""
   # The wiring above can have just restarted Jellyfin onto its BaseUrl.
   local JELLYFIN_DETECTED_BASE_URL=""
   if ! retry 180 "[Jellyfin]" detect_jellyfin_base_url; then
@@ -513,34 +526,43 @@ ensure_jellyfin_plugins() {
     return 0
   fi
   base_url="$JELLYFIN_DETECTED_BASE_URL"
-  local auth="Authorization: MediaBrowser Token=\"${key}\""
   if ! repositories=$(container_curl jellyfin -sS --fail -H "$auth" "${base_url}/Repositories" 2>/dev/null); then
-    echo "[Jellyfin] The saved API key was not accepted, skipping plugins."
+    echo "[Jellyfin] It did not accept the API key in ${JELLYFIN_API_KEY_FILE}, skipping plugins."
+    echo "[Jellyfin] Save a key from Dashboard > API Keys there, then re-run 'make wire_connections'."
     return 0
   fi
 
-  wanted=$(jq -c --arg name "$JELLYFIN_PLUGIN_REPOSITORY_NAME" --arg url "$JELLYFIN_PLUGIN_REPOSITORY_URL" \
-    "$(jellyfin_repositories_jq)" <<<"$repositories")
-  if [[ "$(jq -cS . <<<"$repositories")" != "$(jq -cS . <<<"$wanted")" ]]; then
+  local program
+  program=$(jellyfin_repositories_jq)
+  wanted=$(jq -c --arg name "$JELLYFIN_PLUGIN_REPOSITORY_NAME" --arg url "$JELLYFIN_PLUGIN_REPOSITORY_URL" --arg legacy "$JELLYFIN_PLUGIN_REPOSITORY_LEGACY_URL" "$program" <<<"$repositories")
+  if [[ "$(jq -c . <<<"$repositories")" != "$wanted" ]]; then
     echo "[Jellyfin] Setting the plugin repositories (${JELLYFIN_PLUGIN_REPOSITORY_NAME} added or enabled, URLs trimmed)..."
-    container_curl jellyfin -sS --fail -X POST -H "$auth" -H "Content-Type: application/json" \
-      -d "$wanted" "${base_url}/Repositories" >/dev/null
+    if ! container_curl jellyfin -sS --fail -X POST -H "$auth" -H "Content-Type: application/json" \
+      -d "$wanted" "${base_url}/Repositories" >/dev/null; then
+      echo "[Jellyfin] ERROR: could not save the plugin repositories."
+      return 1
+    fi
   fi
 
-  plugins=$(container_curl jellyfin -sS --fail -H "$auth" "${base_url}/Plugins")
+  if ! plugins=$(container_curl jellyfin -sS --fail -H "$auth" "${base_url}/Plugins"); then
+    echo "[Jellyfin] ERROR: could not list its plugins."
+    return 1
+  fi
   for entry in "${JELLYFIN_PLUGINS[@]}"; do
     name="${entry%%|*}"
     guid="${entry#*|}"
     id="${guid//-/}"
-    plugin=$(jq -c --arg id "$id" "$(jellyfin_plugin_jq)" <<<"$plugins")
-    status=$(jq -r '.Status // empty' <<<"$plugin")
-    version=$(jq -r '.Version // empty' <<<"$plugin")
+    read -r status version <<<"$(jellyfin_plugin_state "$plugins" "$id")"
     case "$status" in
-    Active) ;;
+    Active) continue ;;
     Restart) restart=1 ;;
     Disabled)
       echo "[Jellyfin] Enabling ${name}..."
-      container_curl jellyfin -sS --fail -X POST -H "$auth" "${base_url}/Plugins/${id}/${version}/Enable" >/dev/null
+      if ! container_curl jellyfin -sS --fail -X POST -H "$auth" "${base_url}/Plugins/${id}/${version}/Enable" >/dev/null; then
+        echo "[Jellyfin] ERROR: could not enable ${name} ${version}."
+        failed=1
+        continue
+      fi
       restart=1
       ;;
     Malfunctioned | NotSupported)
@@ -549,8 +571,14 @@ ensure_jellyfin_plugins() {
       ;;
     *)
       echo "[Jellyfin] Installing ${name} from ${JELLYFIN_PLUGIN_REPOSITORY_NAME}..."
-      container_curl jellyfin -sS --fail -X POST -H "$auth" \
-        "${base_url}/Packages/Installed/$(jq -rn --arg s "$name" '$s | @uri')?assemblyGuid=${guid}&repositoryUrl=$(jq -rn --arg s "$JELLYFIN_PLUGIN_REPOSITORY_URL" '$s | @uri')" >/dev/null
+      # Jellyfin answers 404 when the repository has no build of it for this
+      # version, or could not be reached (no internet).
+      if ! container_curl jellyfin -sS --fail -X POST -H "$auth" \
+        "${base_url}/Packages/Installed/${name// /%20}?assemblyGuid=${guid}&repositoryUrl=${JELLYFIN_PLUGIN_REPOSITORY_URL}" >/dev/null; then
+        echo "[Jellyfin] ERROR: ${JELLYFIN_PLUGIN_REPOSITORY_NAME} offers no ${name} build for this Jellyfin, or could not be reached."
+        failed=1
+        continue
+      fi
       # The install downloads in the background; restarting before it
       # lands would lose it.
       if ! retry 120 "[Jellyfin]" jellyfin_plugin_downloaded "$base_url" "$auth" "$id"; then
@@ -562,36 +590,41 @@ ensure_jellyfin_plugins() {
       ;;
     esac
   done
-
-  if [[ "$restart" -eq 1 ]]; then
-    echo "[Jellyfin] Restarting to load the new plugins..."
-    podman restart "$(cname jellyfin)" >/dev/null
-    JELLYFIN_DETECTED_BASE_URL=""
-    if ! retry 180 "[Jellyfin]" detect_jellyfin_base_url; then
-      echo "[Jellyfin] ERROR: not reachable after the restart, plugins unchecked."
-      return 1
-    fi
-    base_url="$JELLYFIN_DETECTED_BASE_URL"
-    plugins=$(container_curl jellyfin -sS --fail -H "$auth" "${base_url}/Plugins")
-    for entry in "${JELLYFIN_PLUGINS[@]}"; do
-      name="${entry%%|*}"
-      id="${entry#*|}"
-      id="${id//-/}"
-      status=$(jq -r --arg id "$id" "$(jellyfin_plugin_jq) | .Status" <<<"$plugins")
-      if [[ "$status" != "Active" ]]; then
-        echo "[Jellyfin] ERROR: ${name} is ${status:-missing} after the restart, not Active."
-        failed=1
-      fi
-    done
+  if [[ "$restart" -eq 0 ]]; then
+    return "$failed"
   fi
+
+  echo "[Jellyfin] Restarting to load the new plugins..."
+  podman restart "$(cname jellyfin)" >/dev/null
+  JELLYFIN_DETECTED_BASE_URL=""
+  if ! retry 180 "[Jellyfin]" detect_jellyfin_base_url; then
+    echo "[Jellyfin] ERROR: not reachable after the restart, plugins unchecked."
+    return 1
+  fi
+  base_url="$JELLYFIN_DETECTED_BASE_URL"
+  if ! plugins=$(container_curl jellyfin -sS --fail -H "$auth" "${base_url}/Plugins"); then
+    echo "[Jellyfin] ERROR: could not list its plugins after the restart."
+    return 1
+  fi
+  for entry in "${JELLYFIN_PLUGINS[@]}"; do
+    name="${entry%%|*}"
+    id="${entry#*|}"
+    read -r status version <<<"$(jellyfin_plugin_state "$plugins" "${id//-/}")"
+    if [[ "$status" != "Active" ]]; then
+      echo "[Jellyfin] ERROR: ${name} is ${status:-missing} after the restart, not Active."
+      failed=1
+    fi
+  done
   return "$failed"
 }
 
-# True once /Plugins lists the plugin, which is when its download landed.
+# True once /Plugins lists the plugin as Restart (or Active), which is when
+# its download landed. An old Superseded entry does not count.
 jellyfin_plugin_downloaded() {
-  local base_url="$1" auth="$2" id="$3"
-  container_curl jellyfin -sS --fail -H "$auth" "${base_url}/Plugins" |
-    jq -e --arg id "$id" "$(jellyfin_plugin_jq)" >/dev/null
+  local plugins status version
+  plugins=$(container_curl jellyfin -sS --fail -H "$2" "${1}/Plugins") || return 1
+  read -r status version <<<"$(jellyfin_plugin_state "$plugins" "$3")"
+  [[ "$status" == "Restart" || "$status" == "Active" ]]
 }
 
 # Audiobookshelf's own image ships no curl, only wget (verified directly),

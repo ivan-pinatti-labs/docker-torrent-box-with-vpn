@@ -996,8 +996,21 @@ def test_jellyfin_has_the_official_plugin_repository(running_containers):
 
 @pytest.mark.wiring_readonly
 def test_jellyfin_kodi_sync_queue_is_active(running_containers):
-    """The Jellyfin for Kodi add-on asks it at start for what changed."""
+    """The Jellyfin for Kodi add-on asks it at start for what changed.
+
+    Installing it needs the official repository, so a stack whose Jellyfin
+    cannot reach it is skipped rather than failed; the shell tests cover the
+    install itself.
+    """
     plugins = _jellyfin_api("Plugins", running_containers)
+    reach, _ = container_http(
+        container_name("jellyfin"),
+        JELLYFIN_PLUGIN_REPOSITORY,
+        extra_args=["-o", "/dev/null"],
+        timeout=TIMEOUT,
+    )
+    if reach != 200:
+        pytest.skip(f"Jellyfin cannot reach {JELLYFIN_PLUGIN_REPOSITORY} ({reach})")
     statuses = [
         p["Status"]
         for p in plugins
