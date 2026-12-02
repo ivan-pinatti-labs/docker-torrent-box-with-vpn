@@ -707,8 +707,9 @@ def container_http(
 # qBittorrent's torrent queue, as qBittorrent.conf.example seeds it: each
 # setting's [BitTorrent] key in qBittorrent.conf, its name in the WebUI API's
 # app/preferences, and the value both should hold. Slow torrents do not count
-# toward the active limits, so a stalled torrent does not hold a slot that a
-# live one could use, and that only applies with the queue itself on.
+# toward the download and upload limits, so a stalled torrent does not hold a
+# download or upload slot that a live one could use, and that only applies
+# with the queue itself on. They still count toward the total (below).
 #
 # The three thresholds that decide what counts as slow are pinned rather than
 # left to qBittorrent's defaults (#126). They are pinned at those defaults
