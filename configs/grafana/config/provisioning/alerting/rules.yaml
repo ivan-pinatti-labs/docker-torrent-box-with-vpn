@@ -704,8 +704,9 @@ groups:
               # other state in the same 15 minutes, which the window would
               # otherwise still count as queued; over the same window, so one
               # more timed-out scrape cannot hide that it started. ignoring
-              # (state) matches the same torrent only, not another one that
-              # shares its name.
+              # (state) matches on every other label (name, category, tags):
+              # the exporter has no hash, so only a torrent identical in all
+              # three can stand in for another.
               expr: >-
                 last_over_time(qbittorrent_torrent_last_activity{job="qbittorrent",
                 state=~"queuedDL|metaDL|forcedMetaDL"}[15m]) < time() - 259200
@@ -1168,8 +1169,8 @@ groups:
           summary: "An arr app cannot reach its download client"
           description: >-
             {{ $labels.url }} has kept reporting {{ $labels.source }} for over 30 minutes:
-            "{{ $labels.message }}". Nothing it grabs through that client is sent or imported
-            until it can reach it again.
+            "{{ $labels.message }}". Grabs sent to that client, and imports from it, can fail
+            until the app reaches it reliably again.
         labels:
           severity: warning
         isPaused: false
