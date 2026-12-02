@@ -283,7 +283,7 @@ EMITTED_PODMAN_SERIES = {
     "podman_container_pids_limit",
     "podman_container_swap_usage_bytes",
     "podman_container_swap_limit_bytes",
-    "podman_container_mem_anon_bytes",
+    "podman_container_mem_footprint_bytes",
 }
 
 
@@ -307,6 +307,6 @@ def test_the_limits_exporter_emits_what_it_is_listed_for():
         "podman_container_pids_limit",
         "podman_container_swap_usage_bytes",
         "podman_container_swap_limit_bytes",
-        "podman_container_mem_anon_bytes",
+        "podman_container_mem_footprint_bytes",
     }
     assert written <= EMITTED_PODMAN_SERIES

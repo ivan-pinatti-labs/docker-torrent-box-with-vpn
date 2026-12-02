@@ -215,71 +215,112 @@ def test_build_metrics_reads_swap_from_the_cgroup(
     assert "# TYPE podman_container_swap_usage_bytes gauge" in lines
 
 
-MEMORY_STAT = """\
-anon 33554432
-file 201326592
-kernel 4194304
-shmem 0
-active_anon 30000000
-inactive_anon 3554432
-active_file 180000000
-inactive_file 21326592
+MIB = 1024 * 1024
+
+# A Prometheus-like cgroup: 32 MiB anonymous, 8 MiB in /dev/shm, 196 MiB of
+# page cache in all (shmem included), 6 MiB of kernel memory of which 4 MiB
+# reclaimable slab. memory.current is their sum.
+MEMORY_STAT = f"""\
+anon {32 * MIB}
+file {196 * MIB}
+kernel {6 * MIB}
+shmem {8 * MIB}
+slab_reclaimable {4 * MIB}
+slab_unreclaimable {1 * MIB}
+active_anon {30 * MIB}
+active_file {170 * MIB}
+inactive_file {26 * MIB}
 """
+MEMORY_CURRENT = f"{234 * MIB}\n"
+# 234 less the droppable cache (196 - 8) less 4 of reclaimable slab.
+UNRECLAIMABLE = 42 * MIB
 
 
-def test_read_anon(exporter, tmp_path):
-    """The anon line only, not active_anon or the page cache in file (#482)."""
-    (tmp_path / "memory.stat").write_text(MEMORY_STAT)
-    assert exporter.read_anon(tmp_path) == 33554432
+def _cgroup(directory, stat=MEMORY_STAT, current=MEMORY_CURRENT):
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "memory.stat").write_text(stat)
+    (directory / "memory.current").write_text(current)
+    return directory
+
+
+def test_read_unreclaimable(exporter, tmp_path):
+    """Anonymous, shared and kernel memory count; the page cache, which fills
+    any limit and is dropped at it, does not (#482)."""
+    assert exporter.read_unreclaimable(_cgroup(tmp_path)) == UNRECLAIMABLE
+
+
+def test_read_unreclaimable_counts_shared_memory(exporter, tmp_path):
+    """tmpfs and /dev/shm are in file, but cannot be dropped, only swapped."""
+    stat = MEMORY_STAT.replace(f"shmem {8 * MIB}", f"shmem {60 * MIB}")
+    assert exporter.read_unreclaimable(_cgroup(tmp_path, stat)) == 94 * MIB
+
+
+def test_read_unreclaimable_is_never_negative(exporter, tmp_path):
+    """The cache can grow between reading memory.current and memory.stat."""
+    current = f"{100 * MIB}\n"
+    assert exporter.read_unreclaimable(_cgroup(tmp_path, current=current)) == 0
+
+
+@pytest.mark.parametrize("missing", ["file", "shmem", "slab_reclaimable"])
+def test_read_unreclaimable_is_none_without_a_line(exporter, tmp_path, missing):
+    stat = "\n".join(
+        line for line in MEMORY_STAT.splitlines() if not line.startswith(missing + " ")
+    )
+    assert exporter.read_unreclaimable(_cgroup(tmp_path, stat)) is None
 
 
 @pytest.mark.parametrize(
-    "stat",
+    "stat, current",
     [
-        "file 201326592\nactive_anon 30000000\n",  # no anon line
-        "anon\n",  # no value
-        "anon x\n",  # not a number
-        "anon -1\n",
-        "",
+        (MEMORY_STAT.replace(f"file {196 * MIB}", "file x"), MEMORY_CURRENT),
+        (MEMORY_STAT.replace(f"shmem {8 * MIB}", "shmem"), MEMORY_CURRENT),
+        (MEMORY_STAT, "max\n"),
+        (MEMORY_STAT, "-1\n"),
+        (MEMORY_STAT, ""),
     ],
 )
-def test_read_anon_is_none_without_a_usable_line(exporter, tmp_path, stat):
-    (tmp_path / "memory.stat").write_text(stat)
-    assert exporter.read_anon(tmp_path) is None
+def test_read_unreclaimable_is_none_without_a_number(exporter, tmp_path, stat, current):
+    assert exporter.read_unreclaimable(_cgroup(tmp_path, stat, current)) is None
 
 
-def test_read_anon_is_none_without_the_file(exporter, tmp_path):
-    assert exporter.read_anon(tmp_path) is None
-    assert exporter.read_anon(None) is None
+@pytest.mark.parametrize("name", ["memory.stat", "memory.current"])
+def test_read_unreclaimable_is_none_without_a_file(exporter, tmp_path, name):
+    (_cgroup(tmp_path) / name).unlink()
+    assert exporter.read_unreclaimable(tmp_path) is None
+    assert exporter.read_unreclaimable(None) is None
 
 
-def test_build_metrics_reads_anon_from_the_cgroup(
+def test_build_metrics_reports_the_memory_footprint(
     exporter, podman_api, tmp_path, monkeypatch
 ):
-    """A container whose memory.stat cannot be read is left out rather than
-    reported as 0, so the memory alert falls back to its total usage."""
+    """Swapped out memory counts, since a leak the kernel swaps out stays below
+    the limit in RAM until the OOM kill. A container whose memory files cannot
+    be read is left out rather than reported as 0, so the memory alert falls
+    back to its total usage."""
     monkeypatch.setattr(exporter, "CGROUP_ROOT", tmp_path)
-    scope = tmp_path / "user" / "aaaa"
-    scope.mkdir(parents=True)
-    (scope / "memory.stat").write_text(MEMORY_STAT)
+    (_cgroup(tmp_path / "user" / "aaaa") / "memory.swap.current").write_text(
+        f"{10 * MIB}\n"
+    )
+    _cgroup(tmp_path / "user" / "dddd")  # no memory.swap.current
     podman_api["/v4.0.0/libpod/containers/json?all=false"] = [
         {"Id": "aaaa", "Names": ["prometheus"]},
         {"Id": "bbbb", "Names": ["gone"]},
         {"Id": "cccc", "Names": ["pathless"]},
+        {"Id": "dddd", "Names": ["nginx"]},
     ]
-    podman_api["/v4.0.0/libpod/containers/aaaa/json"] = {
-        "State": {"CgroupPath": "/user/aaaa"}
-    }
-    podman_api["/v4.0.0/libpod/containers/bbbb/json"] = {
-        "State": {"CgroupPath": "/user/bbbb"}
-    }
+    for cid in ("aaaa", "bbbb", "dddd"):
+        podman_api[f"/v4.0.0/libpod/containers/{cid}/json"] = {
+            "State": {"CgroupPath": f"/user/{cid}"}
+        }
     podman_api["/v4.0.0/libpod/containers/cccc/json"] = {}
     body, complete = exporter.build_metrics()
     lines = body.decode().splitlines()
-    assert 'podman_container_mem_anon_bytes{name="prometheus"} 33554432' in lines
-    assert "# TYPE podman_container_mem_anon_bytes gauge" in lines
-    anon = [line for line in lines if line.startswith("podman_container_mem_anon")]
-    assert len(anon) == 1
+    footprint = [line for line in lines if line.startswith("podman_container_mem_")]
+    assert footprint == [
+        f'podman_container_mem_footprint_bytes{{name="prometheus"}} {52 * MIB}',
+        f'podman_container_mem_footprint_bytes{{name="nginx"}} {UNRECLAIMABLE}',
+    ]
+    assert "# TYPE podman_container_mem_footprint_bytes gauge" in lines
     # An unreadable cgroup is not a failed Podman lookup.
     assert complete is True
 

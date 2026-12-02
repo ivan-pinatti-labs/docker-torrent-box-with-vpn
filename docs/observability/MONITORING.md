@@ -8,7 +8,7 @@ Grafana Alloy to Loki, and surfaces everything in Grafana.
 | Service                | Role                                                                                    | Profile                          |
 | ---------------------- | --------------------------------------------------------------------------------------- | -------------------------------- |
 | podman_exporter        | Per-container metrics from the Podman socket                                            | `PODMAN_EXPORTER_PROFILE`        |
-| podman_limits_exporter | Per-container CPU and PIDs limits, and swap and anonymous memory from each cgroup       | `PODMAN_LIMITS_EXPORTER_PROFILE` |
+| podman_limits_exporter | Per-container CPU and PIDs limits, and swap and memory footprint from each cgroup       | `PODMAN_LIMITS_EXPORTER_PROFILE` |
 | node_exporter          | Host OS and hardware metrics                                                            | `NODE_EXPORTER_PROFILE`          |
 | nginx_exporter         | Nginx stub_status metrics                                                               | `NGINX_EXPORTER_PROFILE`         |
 | qbittorrent_exporter   | qBittorrent metrics (free disk, listen port, etc.) and gluetun's forwarded port         | `QBITTORRENT_EXPORTER_PROFILE`   |
@@ -43,15 +43,19 @@ read-only. The script queries the libpod API and exposes five gauges on port `98
   Podman API nor cAdvisor reports swap per container under rootless Podman. The limit is
   absent when unlimited; this stack sets no `memswap_limit`, so it equals the memory
   limit (see [CONTAINER_LIMITS.md](../CONTAINER_LIMITS.md)).
-- `podman_container_mem_anon_bytes`: anonymous memory, the `anon` line of `memory.stat` in the
-  same cgroup. Unlike `podman_container_mem_usage_bytes` it leaves out page cache, which the
-  kernel can drop, so the Container Memory > 80% alert divides it by the limit (#482). A
-  container whose `memory.stat` cannot be read is left out rather than reported as `0`.
+- `podman_container_mem_footprint_bytes`: the memory the kernel cannot drop, from the same
+  cgroup: `memory.current` less the page cache it can drop (`file` less `shmem`, since tmpfs
+  and `/dev/shm` can only be swapped) and its reclaimable slab (`slab_reclaimable`, both from
+  `memory.stat`), plus the swap in use. That is anonymous and shared memory and the kernel's
+  own, in RAM or swapped out. Unlike `podman_container_mem_usage_bytes` it leaves out the page
+  cache, so the Container Memory > 80% alert divides it by the limit (#482). A container whose
+  `memory.current` or `memory.stat` cannot be read is left out rather than reported as `0`.
 
 The whole cgroup tree is mounted, rather than only the user's own containers, because
 the path differs by cgroup manager: systemd puts containers under the user's
 `user@<uid>.service`, cgroupfs (as in CI's nested runner) under `/user`. The mount is
-read only and the script reads the two swap files and `memory.stat` of the containers Podman lists.
+read only and the script reads the two swap files, `memory.current` and `memory.stat` of the
+containers Podman lists.
 
 Responses are cached for 30 seconds so Prometheus scrapes do not hammer the
 Podman socket. A container whose details Podman fails to return is left out of

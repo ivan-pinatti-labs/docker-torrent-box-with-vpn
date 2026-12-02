@@ -3,11 +3,11 @@
 # Copyright 2022 Ivan Pinatti
 """
 Prometheus exporter for per-container resource limits (CPU, PIDs) from the Podman API,
-and per-container swap (#459) and anonymous memory (#482) from each container's cgroup,
-which the Podman API does not report.
+and per-container swap (#459) and memory the kernel cannot drop (#482) from each
+container's cgroup, which the Podman API does not report.
 Exposes podman_container_cpu_limit_vcpus, podman_container_pids_limit,
 podman_container_swap_usage_bytes, podman_container_swap_limit_bytes and
-podman_container_mem_anon_bytes on :9889/metrics.
+podman_container_mem_footprint_bytes on :9889/metrics.
 Results are cached for 30s to avoid hammering the Podman socket on every scrape.
 """
 
@@ -77,22 +77,37 @@ def read_swap(directory: Path | None) -> tuple[int | None, int | None]:
     return values[0], values[1]
 
 
-def read_anon(directory: Path | None) -> int | None:
-    """The anon line of memory.stat: memory the kernel cannot drop, unlike the
-    page cache that podman_container_mem_usage_bytes also counts (#482). None
-    when the file or the line cannot be read."""
+# The memory.stat lines read_unreclaimable needs.
+_STAT_KEYS = ("file", "shmem", "slab_reclaimable")
+
+
+def read_unreclaimable(directory: Path | None) -> int | None:
+    """The memory the kernel cannot reclaim without swap: memory.current less
+    the file cache it can drop (file, less shmem, which is tmpfs and /dev/shm
+    and has nowhere to go but swap) and its reclaimable slab caches. That
+    leaves anonymous and shared memory and the rest of the kernel's, which is
+    what an OOM kill follows, and leaves out the page cache that
+    podman_container_mem_usage_bytes also counts (#482). None when a file or
+    a line cannot be read."""
     if directory is None:
         return None
     try:
-        text = (directory / "memory.stat").read_text()
+        current = (directory / "memory.current").read_text().strip()
+        stat = (directory / "memory.stat").read_text()
     except OSError:
         return None
-    for line in text.splitlines():
+    values = {}
+    for line in stat.splitlines():
         key, _, value = line.partition(" ")
-        if key == "anon":
-            value = value.strip()
-            return int(value) if value.isdigit() else None
-    return None
+        if key in _STAT_KEYS:
+            values[key] = value.strip()
+    numbers = [current] + [values.get(key, "") for key in _STAT_KEYS]
+    if not all(number.isdigit() for number in numbers):
+        return None
+    total, file, shmem, slab_reclaimable = (int(number) for number in numbers)
+    # The counters are read one after another, so a cache that grew between the
+    # two reads must not take the figure below zero.
+    return max(total - (file - shmem) - slab_reclaimable, 0)
 
 
 def build_metrics() -> tuple[bytes, bool]:
@@ -120,9 +135,9 @@ def build_metrics() -> tuple[bytes, bool]:
         "# HELP podman_container_swap_limit_bytes Swap limit from the container's cgroup (absent when unlimited).",
         "# TYPE podman_container_swap_limit_bytes gauge",
     ]
-    anon_lines = [
-        "# HELP podman_container_mem_anon_bytes Anonymous memory, from the container's cgroup.",
-        "# TYPE podman_container_mem_anon_bytes gauge",
+    footprint_lines = [
+        "# HELP podman_container_mem_footprint_bytes Memory the kernel cannot drop, in RAM or swapped out, from the container's cgroup.",
+        "# TYPE podman_container_mem_footprint_bytes gauge",
     ]
     for c in containers:
         cid = c.get("Id", "")
@@ -150,10 +165,17 @@ def build_metrics() -> tuple[bytes, bool]:
             swap_limit_lines.append(
                 f'podman_container_swap_limit_bytes{{name="{name}"}} {limit}'
             )
-        anon = read_anon(directory)
-        if anon is not None:
-            anon_lines.append(f'podman_container_mem_anon_bytes{{name="{name}"}} {anon}')
-    lines = cpu_lines + pids_lines + swap_lines + swap_limit_lines + anon_lines
+        unreclaimable = read_unreclaimable(directory)
+        if unreclaimable is not None:
+            # Swap counts too: under pressure the kernel swaps memory out rather
+            # than dropping it, so a leak can sit below the limit in RAM all the
+            # way to an OOM kill. When memory.swap.current cannot be read
+            # there is no swap figure to add.
+            footprint = unreclaimable + (used or 0)
+            footprint_lines.append(
+                f'podman_container_mem_footprint_bytes{{name="{name}"}} {footprint}'
+            )
+    lines = cpu_lines + pids_lines + swap_lines + swap_limit_lines + footprint_lines
     return ("\n".join(lines) + "\n").encode(), complete
 
 

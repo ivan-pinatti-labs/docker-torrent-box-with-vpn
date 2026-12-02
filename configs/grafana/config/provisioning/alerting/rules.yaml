@@ -69,18 +69,18 @@ groups:
               to: 0
             datasourceUid: prometheus
             model:
-              # Anonymous memory, which the kernel cannot drop, is what
-              # leads to an OOM kill. mem_usage_bytes also counts active
-              # page cache, which fills any limit (Prometheus mapping its
-              # TSDB, Alloy reading logs) and is dropped at the limit, so
-              # it read 80% with nothing at risk (#482). Where the limits
-              # exporter reports no anonymous memory for a container (not
-              # enabled, restarting, cgroup unreadable) the total usage
-              # stands in, so the rule keeps working with podman_exporter
-              # alone, as it did before.
+              # The memory footprint, what the kernel cannot drop (in RAM or
+              # swapped out), is what leads to an OOM kill. mem_usage_bytes
+              # also counts active page cache, which fills any limit
+              # (Prometheus mapping its TSDB, Alloy reading logs) and is
+              # dropped at the limit, so it read 80% with nothing at risk
+              # (#482). Where the limits exporter reports no footprint for a
+              # container (not enabled, restarting, cgroup unreadable) the
+              # total usage stands in, so the rule keeps working with
+              # podman_exporter alone, as it did before.
               expr: |
                 (
-                  sum by (name) (podman_container_mem_anon_bytes)
+                  sum by (name) (podman_container_mem_footprint_bytes)
                   or sum by (name) (
                     podman_container_mem_usage_bytes
                     * on(id) group_left(name) podman_container_info
@@ -124,7 +124,7 @@ groups:
         for: 5m
         annotations:
           summary: "Container {{ $labels.name }} memory usage is above 80%"
-          description: "Memory usage: {{ $values.B }}% of configured limit (anonymous memory, or total usage where the limits exporter does not report it)"
+          description: "Memory usage: {{ $values.B }}% of configured limit (memory the kernel cannot drop, in RAM or swapped out, or total usage where the limits exporter does not report it)"
         labels: {}
         isPaused: false
 

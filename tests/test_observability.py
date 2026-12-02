@@ -343,12 +343,13 @@ def test_podman_limits_exporter_reports_swap(running_containers, prometheus_url)
     assert float(limit) > 0
 
 
-def test_podman_limits_exporter_reports_anonymous_memory(
+def test_podman_limits_exporter_reports_the_memory_footprint(
     running_containers, prometheus_url
 ):
-    """The memory alert divides anonymous memory, read from memory.stat in each
-    container's cgroup, by the limit, since page cache that the kernel drops
-    at the limit tripped it with nothing at risk (#482)."""
+    """The memory alert divides the footprint, read from memory.current,
+    memory.stat and memory.swap.current in each container's cgroup, by the
+    limit, since page cache that the kernel drops at the limit tripped it
+    with nothing at risk (#482)."""
     if not is_enabled("podman_limits_exporter"):
         pytest.skip("PODMAN_LIMITS_EXPORTER_PROFILE is disabled")
     skip_if_not_running("podman_limits_exporter", running_containers)
@@ -360,10 +361,10 @@ def test_podman_limits_exporter_reports_anonymous_memory(
     data = _prom_get(
         prometheus_url,
         "/query",
-        {"query": 'podman_container_mem_anon_bytes{name=~".*sonarr"}'},
+        {"query": 'podman_container_mem_footprint_bytes{name=~".*sonarr"}'},
     )
     assert data["status"] == "success"
-    assert data["data"]["result"], "No podman_container_mem_anon_bytes for sonarr"
+    assert data["data"]["result"], "No podman_container_mem_footprint_bytes for sonarr"
     # A running .NET process holds heap: never zero.
     assert float(data["data"]["result"][0]["value"][1]) > 0
 
