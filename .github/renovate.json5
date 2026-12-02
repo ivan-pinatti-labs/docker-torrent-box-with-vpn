@@ -598,7 +598,7 @@
     // tests/test_observability.py now asserts that its exporter's own series
     // reach Prometheus and that the values match what .env asked compose for.
     //
-    // docker.io/library/alpine, which log_rotator runs, is deliberately not
+    // docker.io/library/alpine, which cron_log_rotator runs, is deliberately not
     // here. It is the one image in the stack whose profile ships enabled, so it
     // was the only one CI pulled and started before this group was tested at
     // all, and keeping it on its own schedule costs nothing now that the rest
@@ -669,7 +669,7 @@
     //
     // Four more pins stay ungrouped without that blast radius argument
     // applying, simply because there is no group they belong in.
-    // docker.io/library/alpine is log_rotator's, and the reason it is not in
+    // docker.io/library/alpine is cron_log_rotator's, and the reason it is not in
     // the observability group is written there. docker.io/linuxserver/mylar3 is the
     // base of a wrapper this repository builds itself, so a bump rebuilds an
     // image rather than pulling one. docker.io/golift/notifiarr feeds a

@@ -62,7 +62,7 @@ alerts on low free disk space and stalled Usenet queues.
 ## Logs
 
 Nginx writes host-mounted logs under `logs/nginx`. Rotation is automatic when
-`LOG_ROTATOR_PROFILE=enabled`. The `log_rotator` container runs cron inside the
+`CRON_LOG_ROTATOR_PROFILE=enabled`. The `cron_log_rotator` container runs cron inside the
 container, so no host cron or host systemd timer is required.
 
 The default rotation schedule is 03:30 local time:

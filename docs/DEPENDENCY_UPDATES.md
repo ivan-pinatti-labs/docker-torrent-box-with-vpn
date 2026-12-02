@@ -203,8 +203,8 @@ That is what lets the group merge unattended and stay defensible rather than mer
 argument before it was only that the profile ships disabled, so a bad image there breaks nothing
 until someone turns it on.
 
-`docker.io/library/alpine`, which `log_rotator` runs, is the one observability image left out of
-that group. `LOG_ROTATOR_PROFILE` ships enabled, so it was the only one CI pulled and started
+`docker.io/library/alpine`, which `cron_log_rotator` runs, is the one observability image left out of
+that group. `CRON_LOG_ROTATOR_PROFILE` ships enabled, so it was the only one CI pulled and started
 before the rest were covered at all, and keeping it on its own schedule costs nothing now that
 they are.
 
@@ -370,7 +370,7 @@ sat at whatever version was committed. Their build dates, measured with `skopeo 
 | `ALLOY_VERSION` | `docker.io/grafana/alloy` | 2026-04-23 | `v1.18.1` |
 | `JACKETT_VERSION` | `docker.io/linuxserver/jackett` | 2026-04-23 | `0.24.2424` |
 | `MYLAR_VERSION` | `docker.io/linuxserver/mylar3` | 2026-05-01 | `v0.11.0-ls268` |
-| `LOG_ROTATOR_VERSION` | `docker.io/library/alpine` | 2026-06-22 | `3.24` |
+| `CRON_LOG_ROTATOR_VERSION` | `docker.io/library/alpine` | 2026-06-22 | `3.24` |
 | `NOTIFIARR_VERSION` | `ghcr.io/notifiarr/notifiarr` | the tag did not exist | `v0.9.5` |
 
 The three oldest are between 17 and 22 months behind. All twelve are annotated now, and
@@ -451,10 +451,10 @@ One limit remains and is not a bug: `3.13-alpine3.22` only moves in one dimensio
 `docker` versioning requires the compatibility suffix to match exactly, so Renovate can offer
 `3.14-alpine3.22` and will never offer `3.13-alpine3.24`, which exists.
 
-`docker.io/library/alpine` has the same shape and is deliberately left flowing. `log_rotator` runs
-`scripts/rotate-nginx-logs.sh` over a bare Alpine image, so that is our code too, but
-`LOG_ROTATOR_PROFILE` ships enabled so CI does pull and start it, and a shell script against a new
-BusyBox is a far smaller surface than our Python against a new interpreter.
+`docker.io/library/alpine` has the same shape and is deliberately left flowing.
+`cron_log_rotator` runs `scripts/rotate-nginx-logs.sh` over a bare Alpine image, so that is our
+code too, but `CRON_LOG_ROTATOR_PROFILE` ships enabled so CI does pull and start it, and a shell
+script against a new BusyBox is a far smaller surface than our Python against a new interpreter.
 
 `tests/test_renovate_pins.py` closes the loop in the other direction: it derives the patched set
 from the `./patches/` volumes in the compose files rather than from a list, so a service that

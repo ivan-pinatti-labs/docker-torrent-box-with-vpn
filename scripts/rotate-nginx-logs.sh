@@ -8,7 +8,7 @@ repo_root="$(cd -- "${script_dir}/.." && pwd)"
 cd "$repo_root"
 
 # A value from .env, read the way compose reads it, failing when it is unset
-# or empty so the caller's default applies. Inside the log_rotator container
+# or empty so the caller's default applies. Inside the cron_log_rotator container
 # there is no .env: the container's environment carries every value, and the
 # reader is mounted beside this script.
 # shellcheck source=scripts/lib/dotenv.sh

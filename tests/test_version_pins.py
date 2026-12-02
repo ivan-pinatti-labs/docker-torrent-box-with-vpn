@@ -79,7 +79,7 @@ while looking thorough:
     Everything else pinned in `versions.env` (the exporters, cAdvisor,
     node_exporter, Loki, Alloy, nginx_exporter, homepage, flaresolverr,
     notifiarr, nzbhydra2, korsync, calibre, calibre-web, audiobookshelf,
-    gluetun, wireguard/vpn_mock, log_rotator, jdownloader-2) was not
+    gluetun, wireguard/vpn_mock, cron_log_rotator, jdownloader-2) was not
     attempted here. Jellyfin and Bazarr, both covered above, suggest several
     of these likely expose a version too; confirming and wiring each one up
     is follow-on work, not required to close the gap PR #137 and #97

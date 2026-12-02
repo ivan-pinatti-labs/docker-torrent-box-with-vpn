@@ -180,3 +180,61 @@ def test_a_failed_write_leaves_env_and_no_temporary_file(
     assert env.read_text() == OLD_ENV
     leftovers = [name for name in os.listdir(tmp_path) if name.startswith(".env.")]
     assert [name for name in leftovers if not name.startswith(".env.backup.")] == []
+
+
+# log_rotator became cron_log_rotator (#577): an .env seeded before it.
+RENAMED_ENV = """\
+LAN_IP=192.168.1.20
+LOG_ROTATOR_UID=2000
+LOG_ROTATOR_PROFILE=disabled
+LOG_ROTATOR_MEMORY=32mb
+CRON_LOG_ROTATOR_MEMORY=48mb
+"""
+
+
+def test_renames_old_setting_names_keeping_their_values(migrate, tmp_path, capsys):
+    env = tmp_path / ".env"
+    env.write_text(RENAMED_ENV)
+
+    assert migrate.main([]) == 0
+
+    assert env.read_text() == (
+        "LAN_IP=192.168.1.20\n"
+        "CRON_LOG_ROTATOR_UID=2000\n"
+        "CRON_LOG_ROTATOR_PROFILE=disabled\n"
+        # The new name was already set, so the old line is dropped.
+        "CRON_LOG_ROTATOR_MEMORY=48mb\n"
+    )
+    assert len(list(tmp_path.glob(".env.backup.*"))) == 1
+    out = capsys.readouterr().out
+    assert "LOG_ROTATOR_UID: renamed to CRON_LOG_ROTATOR_UID" in out
+    assert "LOG_ROTATOR_MEMORY: renamed to CRON_LOG_ROTATOR_MEMORY" in out
+    assert "Cleared" not in out
+
+
+def test_check_reports_a_rename_and_changes_nothing(migrate, tmp_path, capsys):
+    env = tmp_path / ".env"
+    env.write_text(RENAMED_ENV)
+
+    assert migrate.main(["--check"]) == 0
+
+    assert env.read_text() == RENAMED_ENV
+    assert not list(tmp_path.glob(".env.backup.*"))
+    out = capsys.readouterr().out
+    assert "LOG_ROTATOR_PROFILE: would rename to CRON_LOG_ROTATOR_PROFILE" in out
+    assert "Run 'make migrate_versions' to rename them" in out
+
+
+def test_a_renamed_pin_is_then_cleared_like_any_other(migrate, tmp_path, capsys):
+    (tmp_path / "versions.env").write_text(
+        VERSIONS + "CRON_LOG_ROTATOR_VERSION=3.24@sha256:eeee\n"
+    )
+    env = tmp_path / ".env"
+    env.write_text("LOG_ROTATOR_VERSION=3.22@sha256:ffff\n")
+
+    assert migrate.main([]) == 0
+
+    assert env.read_text() == ""
+    out = capsys.readouterr().out
+    assert "LOG_ROTATOR_VERSION: renamed to CRON_LOG_ROTATOR_VERSION" in out
+    assert "CRON_LOG_ROTATOR_VERSION: 3.22, removed, versions.env has 3.24" in out

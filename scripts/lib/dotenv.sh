@@ -26,7 +26,7 @@
 # the script still gets the most likely meaning.
 #
 # POSIX sh rather than bash, because scripts/rotate-nginx-logs.sh sources it
-# too, inside the log_rotator container. The awk program is a here document
+# too, inside the cron_log_rotator container. The awk program is a here document
 # because kcov counts each line of a multi line quoted argument as a command
 # that never runs. tests/unit/dotenv.test.sh covers every rule above.
 

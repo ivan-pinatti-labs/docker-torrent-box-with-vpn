@@ -20,12 +20,12 @@ x-limit-telemetry: &limit-telemetry
         memory: ${TELEMETRY_MEMORY}
         cpus: "${TELEMETRY_CPUS}"
 
-x-limit-log-rotator: &limit-log-rotator
+x-limit-cron-log-rotator: &limit-cron-log-rotator
   deploy:
     resources:
       limits:
-        memory: ${LOG_ROTATOR_MEMORY}
-        cpus: "${LOG_ROTATOR_CPUS}"
+        memory: ${CRON_LOG_ROTATOR_MEMORY}
+        cpus: "${CRON_LOG_ROTATOR_CPUS}"
 
 secrets:
   # Owned by sabnzbd (docker-compose-nzb.yml) and qbittorrent
@@ -185,13 +185,13 @@ services:
     healthcheck:
       <<: *healthcheck-defaults
       test: ["CMD", "/usr/bin/alloy", "--version"]
-  log_rotator:
-    <<: *limit-log-rotator
-    image: docker.io/alpine:${LOG_ROTATOR_VERSION}
-    container_name: ${CONTAINER_PREFIX}log_rotator
-    profiles: ["${LOG_ROTATOR_PROFILE}"]
+  cron_log_rotator:
+    <<: *limit-cron-log-rotator
+    image: docker.io/alpine:${CRON_LOG_ROTATOR_VERSION}
+    container_name: ${CONTAINER_PREFIX}cron_log_rotator
+    profiles: ["${CRON_LOG_ROTATOR_PROFILE}"]
     restart: unless-stopped
-    user: "${LOG_ROTATOR_UID}:${LOG_ROTATOR_GID}"
+    user: "${CRON_LOG_ROTATOR_UID}:${CRON_LOG_ROTATOR_GID}"
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]

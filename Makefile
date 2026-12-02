@@ -51,8 +51,18 @@ CLEANUPARR_GID ?= $(call env_example_default,CLEANUPARR_GID)
 CLEANUPARR_PROFILE ?= $(call env_example_default,CLEANUPARR_PROFILE)
 CLEANUPARR_HTTP_PORT ?= $(call env_example_default,CLEANUPARR_HTTP_PORT)
 APP_PROXY_DOMAIN ?= $(call env_example_default,APP_PROXY_DOMAIN)
+# log_rotator's settings were renamed CRON_LOG_ROTATOR_* (#577); until
+# `make migrate_versions` (run by `make update`) moves an older .env's values
+# across, the new names fall back to .env.example rather than to nothing.
+CRON_LOG_ROTATOR_UID ?= $(call env_example_default,CRON_LOG_ROTATOR_UID)
+CRON_LOG_ROTATOR_GID ?= $(call env_example_default,CRON_LOG_ROTATOR_GID)
+CRON_LOG_ROTATOR_PROFILE ?= $(call env_example_default,CRON_LOG_ROTATOR_PROFILE)
+CRON_LOG_ROTATOR_CPUS ?= $(call env_example_default,CRON_LOG_ROTATOR_CPUS)
+CRON_LOG_ROTATOR_MEMORY ?= $(call env_example_default,CRON_LOG_ROTATOR_MEMORY)
 export APPS_SUBNET APPS_DYNAMIC_IP_RANGE NGINX_APPS_IP NGINX_SERVICES_IP \
-	CLEANUPARR_UID CLEANUPARR_GID CLEANUPARR_PROFILE CLEANUPARR_HTTP_PORT APP_PROXY_DOMAIN
+	CLEANUPARR_UID CLEANUPARR_GID CLEANUPARR_PROFILE CLEANUPARR_HTTP_PORT APP_PROXY_DOMAIN \
+	CRON_LOG_ROTATOR_UID CRON_LOG_ROTATOR_GID CRON_LOG_ROTATOR_PROFILE CRON_LOG_ROTATOR_CPUS \
+	CRON_LOG_ROTATOR_MEMORY
 
 # CONTAINER_RUNTIME can be set in .env to 'podman' or 'docker'.
 # If not set, auto-detect: Podman takes priority when available.

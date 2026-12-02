@@ -33,7 +33,7 @@ identities:
   korsync: {uid: 1305, gid: 1305}
   homepage: {uid: 1401, gid: 1401}
   nginx: {uid: 101, gid: 101}
-  log_rotator: {uid: 1504, gid: 1504}
+  cron_log_rotator: {uid: 1504, gid: 1504}
   prometheus: {uid: 65534, gid: 65534}
   loki: {uid: 10001, gid: 10001}
   grafana: {uid: 472, gid: 472}
@@ -504,16 +504,16 @@ paths:
   # rotator has to be a named ACL entry (and a default one, for files nginx
   # creates later) to read and truncate the logs it rotates.
   - path: logs/nginx
-    owner: log_rotator
+    owner: cron_log_rotator
     mode: "0750"
     acl:
       - {identity: root, perms: rwx}
       - {identity: nginx, perms: rwx}
-      - {identity: log_rotator, perms: rwx}
+      - {identity: cron_log_rotator, perms: rwx}
     default_acl:
       - {identity: root, perms: rwx}
       - {identity: nginx, perms: rwx}
-      - {identity: log_rotator, perms: rwx}
+      - {identity: cron_log_rotator, perms: rwx}
   - path: storage/alloy/data
     owner: alloy
     mode: "0750"

@@ -39,6 +39,33 @@ ENV_FILE = REPO_ROOT / ".env"
 VERSIONS_FILE = REPO_ROOT / "versions.env"
 
 PIN_LINE = re.compile(r"^(?P<name>[A-Z0-9_]+_VERSION)=(?P<value>.*)$")
+SETTING_LINE = re.compile(r"^(?P<name>[A-Z0-9_]+)=(?P<value>.*)$")
+
+# Settings renamed in .env.example since a .env was seeded from it: the old
+# name's value moves to the new one, so a customized value survives the
+# rename. An old name whose new one is already set is dropped. Scheduled
+# services are named cron_<job> (#577).
+RENAMED = {
+    f"LOG_ROTATOR_{suffix}": f"CRON_LOG_ROTATOR_{suffix}"
+    for suffix in ("UID", "GID", "PROFILE", "CPUS", "MEMORY", "VERSION")
+}
+
+
+def rename(env_lines: list[str]) -> tuple[list[str], list[tuple[str, str]]]:
+    """The .env lines with renamed settings moved, and each (old, new) moved."""
+    present = {m["name"] for line in env_lines if (m := SETTING_LINE.match(line))}
+    lines, moved = [], []
+    for line in env_lines:
+        match = SETTING_LINE.match(line)
+        new = RENAMED.get(match["name"]) if match else None
+        if new is None:
+            lines.append(line)
+            continue
+        moved.append((match["name"], new))
+        if new not in present:
+            lines.append(f"{new}={match['value']}")
+            present.add(new)
+    return lines, moved
 HOLD_LINE = re.compile(r"^#\s*hold\b", re.IGNORECASE)
 ANNOTATION_LINE = re.compile(r"^#\s*renovate:")
 
@@ -123,10 +150,19 @@ def main(argv: list[str]) -> int:
 
     pins = read_pins(VERSIONS_FILE)
     text = ENV_FILE.read_text()
-    kept, found = plan(text.splitlines(), pins)
+    renamed_lines, moved = rename(text.splitlines())
+    kept, found = plan(renamed_lines, pins)
     removed = [entry for entry in found if entry[2] != "held"]
 
-    if not removed:
+    if moved:
+        verb = "would rename" if args.check else "renamed"
+        print(f"{ENV_FILE.name} uses setting names that have changed:")
+        for old, new in moved:
+            print(f"  {old}: {verb} to {new}")
+        if args.check:
+            print("Run 'make migrate_versions' to rename them (it backs .env up first).")
+
+    if not removed and (args.check or not moved):
         if found:
             print(f"{ENV_FILE.name} holds {len(found)} image pin(s) back on purpose:")
             report(found, pins, args.check)
@@ -147,8 +183,9 @@ def main(argv: list[str]) -> int:
     if kept and text.endswith("\n"):
         new_text += "\n"
     write_atomically(ENV_FILE, new_text)
-    print(f"Cleared {len(removed)} image pin(s) from {ENV_FILE.name}; versions.env applies to them now:")
-    report(found, pins, args.check)
+    if removed:
+        print(f"Cleared {len(removed)} image pin(s) from {ENV_FILE.name}; versions.env applies to them now:")
+        report(found, pins, args.check)
     print(f"The previous {ENV_FILE.name} is at {backup.name}.")
     return 0
 
