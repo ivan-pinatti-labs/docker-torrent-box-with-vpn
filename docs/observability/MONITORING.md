@@ -156,7 +156,7 @@ from `configs/sabnzbd/config/logs/`, qBittorrent application logs from
 `configs/jdownloader2/config/log/`, then forwards them to Loki. Configuration:
 `configs/alloy/config/config.alloy`.
 
-It also tails every other app's own log (#540), so the trail of an import or a failed download
+It also tails the other apps' own logs (#540), so the trail of an import or a failed download
 outlives the few megabytes each app keeps on disk (the Servarr apps rotate 1 MB files) and stays
 searchable for `LOKI_RETENTION_PERIOD`:
 

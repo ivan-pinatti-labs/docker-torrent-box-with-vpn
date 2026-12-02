@@ -473,13 +473,13 @@ loki.process "redact" {
 
   // JSON escaped inside a JSON message (Audiobookshelf): \"password\":\"...\".
   stage.replace {
-    expression = `(?i)\\"(?:api[-_]?key|x-api-key|x-emby-token|access_?token|token|passkey|password|secret|cookie|authorization)\\"\s*:\s*\\"((?:[^"\\]|\\[^"])+)\\"`
+    expression = `(?i)\\"(?:api[-_]?key|x-api-key|x-emby-token|access_?token|token|passkey|password|passwd|pass|pwd|secret|cookie|authorization)\\"\s*:\s*\\"((?:\\\\\\"|[^"\\]|\\[^"])+)\\"`
     replace    = "<redacted>"
   }
 
   // JSON and Python dicts: "apiKey": "...", {'X-Api-Key': '...'}.
   stage.replace {
-    expression = `(?i)["'](?:api[-_]?key|x-api-key|x-emby-token|access_?token|token|passkey|password|secret|cookie|authorization)["']\s*:\s*(?:"((?:[^"\\]|\\.)+)"|'([^']+)')`
+    expression = `(?i)["'](?:api[-_]?key|x-api-key|x-emby-token|access_?token|token|passkey|password|passwd|pass|pwd|secret|cookie|authorization)["']\s*:\s*(?:"((?:[^"\\]|\\.)+)"|'((?:[^'\\]|\\.)+)')`
     replace    = "<redacted>"
   }
 
@@ -487,19 +487,19 @@ loki.process "redact" {
   // api-key=, internalApiKey=, token=, passkey=, password=, torrent_pass=.
   // Quoted first, then bare.
   stage.replace {
-    expression = `(?i)(?:api[-_]?key|access_?token|token|passkey|password|passwd|pass|pwd|secret)=(?:"([^"]+)"|'([^']+)')`
+    expression = `(?i)(?:\b|_|internal)(?:api[-_]?key|access_?token|token|passkey|password|passwd|pass|pwd|secret)=(?:"((?:[^"\\]|\\.)+)"|'((?:[^'\\]|\\.)+)')`
     replace    = "<redacted>"
   }
 
   stage.replace {
-    expression = `(?i)(?:api[-_]?key|access_?token|token|passkey|password|passwd|pass|pwd|secret)=([^&\s"'\\]+)`
+    expression = `(?i)(?:\b|_|internal)(?:api[-_]?key|access_?token|token|passkey|password|passwd|pass|pwd|secret)=([^&\s"'\\]+)`
     replace    = "<redacted>"
   }
 
   // Cookie and Set-Cookie headers, every cookie in them: up to the end of the
   // line, or of the JSON string the header sits in.
   stage.replace {
-    expression = `(?i)\b(?:cookie|set-cookie)\s*:\s*([^"\\\r\n]+)`
+    expression = `(?i)\b(?:cookie|set-cookie)\s*:\s*((?:[^"\\\r\n]|\\.|"[^",}\r\n]*")+)`
     replace    = "<redacted>"
   }
 
@@ -536,7 +536,7 @@ loki.process "redact" {
   }
 
   stage.replace {
-    expression = `['"]--password['"],\s*(?:'([^']+)'|"([^"]+)")`
+    expression = `['"]--password['"],\s*(?:'((?:[^'\\]|\\.)+)'|"((?:[^"\\]|\\.)+)")`
     replace    = "<redacted>"
   }
 

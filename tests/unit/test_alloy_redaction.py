@@ -26,8 +26,13 @@ def _block(name: str) -> str:
     text = ALLOY.read_text()
     start = text.index(f'loki.process "{name}" {{')
     depth = 0
+    raw = False  # inside a `...` string, whose braces are regex, not blocks
     for i in range(start, len(text)):
-        if text[i] == "{":
+        if text[i] == "`":
+            raw = not raw
+        elif raw:
+            continue
+        elif text[i] == "{":
             depth += 1
         elif text[i] == "}":
             depth -= 1
@@ -36,29 +41,41 @@ def _block(name: str) -> str:
     raise AssertionError(f"unterminated block {name}")
 
 
-def _rules() -> list[re.Pattern]:
-    return [
-        re.compile(expression)
-        for expression in re.findall(r"expression = `([^`]+)`", _block("redact"))
-    ]
+def _rules() -> list[tuple[re.Pattern, str]]:
+    """Each stage.replace in "redact": its expression and its replace value."""
+    stages = re.findall(
+        r'stage\.replace \{\s*expression = `([^`]+)`[^\n]*\n\s*replace\s*=\s*"([^"]*)"',
+        _block("redact"),
+    )
+    assert stages, "no stage.replace found in loki.process redact"
+    return [(re.compile(expression), replace) for expression, replace in stages]
 
 
 def _redact(line: str) -> str:
-    """stage.replace: each capture group of each match becomes <redacted>."""
-    for rule in _rules():
+    """stage.replace: each capture group of each match becomes its replace value."""
+    for rule, replace in _rules():
 
-        def swap(match: re.Match) -> str:
+        def swap(match: re.Match, replace: str = replace) -> str:
             text = match.group(0)
             offset = match.start(0)
             for group in range(len(match.groups()), 0, -1):
                 if match.group(group) is None:
                     continue
                 start, end = match.start(group) - offset, match.end(group) - offset
-                text = text[:start] + REDACTED + text[end:]
+                text = text[:start] + replace + text[end:]
             return text
 
         line = rule.sub(swap, line)
     return line
+
+
+def test_every_rule_replaces_with_the_marker():
+    """A rule that kept {{ .Value }}, or anything but the marker, would ship
+    the secret while the tests below still saw it replaced."""
+    rules = _rules()
+    assert len(rules) == ALLOY.read_text().count("stage.replace {")
+    for rule, replace in rules:
+        assert replace == REDACTED, rule.pattern
 
 
 # (app, line, the secrets in it)
@@ -316,7 +333,45 @@ MORE = [
     f'calibredb add --password "{SECRET} and more" /b.epub',
     f"password='{SECRET}'",
     f"password={SECRET};x,y&next=1",
+    # Both quote kinds inside the password, escaped by Python's repr.
+    f"['calibredb', '--password', '{SECRET}\\'and\"tail', '/b.epub']",
+    # A quoted cookie before the session one.
+    f'Cookie: theme="dark"; sessionid={SECRET}',
+    # pwd and pass as JSON keys.
+    f'{{"pwd":"{SECRET}"}}',
+    f'{{"pass": "{SECRET}"}}',
+    f"-DinternalApiKey={SECRET}",
+    f"torrent_pass={SECRET}",
 ]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "GET /maps?compass=north&bypass=yes",
+        "2026-12-02 15:28:44|INFO    |root      |Updated the compass=north setting|",
+    ],
+)
+def test_keys_that_only_end_like_a_secret_are_kept(line):
+    assert _redact(line) == line
+
+
+def test_escaped_quote_inside_nested_json_password():
+    """A double quote in a password inside a JSON message is \\\\\\" on disk."""
+    inner = json.dumps({"password": SECRET + '"tail'})
+    line = json.dumps({"message": f"login {inner}", "levelName": "DEBUG"})
+    redacted = _redact(line)
+    assert SECRET not in redacted and "tail" not in redacted, redacted
+    assert json.loads(redacted)["levelName"] == "DEBUG"
+
+
+def test_quoted_cookie_inside_json_message():
+    line = json.dumps(
+        {"message": f'Cookie: theme="dark"; sessionid={SECRET}', "level": 1}
+    )
+    redacted = _redact(line)
+    assert SECRET not in redacted, redacted
+    assert json.loads(redacted)["level"] == 1
 
 
 @pytest.mark.parametrize("line", MORE)
