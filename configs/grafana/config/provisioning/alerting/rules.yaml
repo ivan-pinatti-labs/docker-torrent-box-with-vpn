@@ -562,9 +562,10 @@ groups:
       # Cleanuparr run can hold the WebUI for about a minute, which even at
       # one run every 5 minutes (its default) fails under a fifth of the
       # scrapes, so a quarter only fires when qBittorrent stays slow (#514).
-      # At least one scrape must have worked: an exporter that is down, or
-      # whose profile is off while Prometheus still has its target, never
-      # answers at all, and qBittorrent Down already alerts on that.
+      # At least one scrape in the window must have worked: an exporter whose
+      # profile is off, while Prometheus still has its target, never answers.
+      # An exporter that stops for a while and comes back does count, as up
+      # cannot tell it from a slow WebUI; the description says so.
       - uid: qbittorrent-api-slow
         title: qBittorrent API Slow
         condition: C
@@ -615,7 +616,7 @@ groups:
           description: >-
             Over a quarter of the exporter's scrapes failed in the last 30 minutes. qBittorrent
             is answering too slowly (disk I/O wait, or another client holding the WebUI), or the
-            exporter is down.
+            exporter itself stopped or restarted in that time.
         labels:
           severity: warning
         isPaused: false
@@ -699,14 +700,17 @@ groups:
               # as last_activity, so this counts from when it was added.
               # last_over_time: a timed-out scrape drops the series, and an
               # evaluation that saw no data would resolve the alert and fire
-              # it again on the next. The unless drops a torrent the latest
-              # scrape already shows in another state, which the 15 minutes
-              # would otherwise still count as queued.
+              # it again on the next. The unless drops a torrent seen in any
+              # other state in the same 15 minutes, which the window would
+              # otherwise still count as queued; over the same window, so one
+              # more timed-out scrape cannot hide that it started. ignoring
+              # (state) matches the same torrent only, not another one that
+              # shares its name.
               expr: >-
                 last_over_time(qbittorrent_torrent_last_activity{job="qbittorrent",
                 state=~"queuedDL|metaDL|forcedMetaDL"}[15m]) < time() - 259200
-                unless on (name) qbittorrent_torrent_last_activity{job="qbittorrent",
-                state!~"queuedDL|metaDL|forcedMetaDL"}
+                unless ignoring (state) last_over_time(qbittorrent_torrent_last_activity{job="qbittorrent",
+                state!~"queuedDL|metaDL|forcedMetaDL"}[15m])
               refId: A
               instant: true
               range: false
@@ -1230,9 +1234,10 @@ groups:
         annotations:
           summary: "Cleanuparr cannot reach the apps"
           description: >-
-            Cleanuparr has logged failed health checks or connections for over an hour, so at
-            least one app's queue or download client is not being cleaned. Its container still
-            reports healthy. Search its log in Grafana, Explore, Loki, for {job="cleanuparr"}.
+            Cleanuparr has kept logging failed health checks or connections for over an hour, so
+            it cannot rely on reaching at least one app or download client. Its container still
+            reports healthy. Search its log in Grafana, Explore, Loki, for {job="cleanuparr"} to
+            see which.
         labels:
           severity: warning
         isPaused: false

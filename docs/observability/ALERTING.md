@@ -95,14 +95,15 @@ then resets its `last_activity`.
   never active keeps its `added_on` time there, so it counts from when the torrent was added.
   `last_over_time` over 15 minutes reads the last sample: a timed-out scrape drops the series,
   and an evaluation that saw no data would resolve the alert and fire it again later. A torrent
-  the latest scrape shows in any other state is left out, so one that just started does not
-  count.
+  seen in any other state in the same 15 minutes is left out, so one that just started does not
+  count, even if the scrape after it timed out.
 - **qBittorrent API Slow** fires when over a quarter of the exporter's scrapes failed in 30
   minutes, for 15 minutes. A timed-out scrape is `up` 0 while the exporter itself runs, which
   qBittorrent Down does not see. A Cleanuparr run can hold the WebUI for about a minute, under a
   fifth of the scrapes even at one run every 5 minutes, so the rule only fires when qBittorrent
-  stays slow. At least one scrape in the window must have worked: an exporter that never answers
-  (down, or its profile off while Prometheus keeps its target) is qBittorrent Down's case.
+  stays slow. At least one scrape in the window must have worked, so an exporter whose profile is
+  off (Prometheus keeps its target) never fires it. `up` cannot tell an exporter that stopped
+  for a while from a slow WebUI, so a restart that long counts too.
 - **Arr Cannot Reach Download Client** reads each app's own `DownloadClientCheck` and
   `DownloadClientStatusCheck` health issues from exportarr's `<app>_system_health_issues`
   (#442), with `max_over_time` over 15 minutes since exportarr scrapes every 5. The check covers

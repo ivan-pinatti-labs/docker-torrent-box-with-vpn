@@ -218,8 +218,9 @@ def test_not_started_drops_a_torrent_that_moved_on():
     """The 15 minute window still holds the old queued sample of a torrent the
     latest scrape shows downloading."""
     (expr,) = _exprs(_rule("Torrent Not Started > 3 Days"))
-    assert "unless on (name)" in expr
-    assert 'state!~"queuedDL|metaDL|forcedMetaDL"' in expr
+    # The same torrent only (not another with its name), over the same window.
+    assert "unless ignoring (state) last_over_time(" in expr
+    assert 'state!~"queuedDL|metaDL|forcedMetaDL"}[15m])' in expr
 
 
 def test_api_slow_counts_failed_scrapes():
@@ -284,8 +285,8 @@ def test_cleanuparr_rule_tolerates_grafana_without_loki():
 
 
 def test_cleanuparr_log_folder_exists_before_anything_starts():
-    """Otherwise podman has to create it inside Cleanuparr's 0750 config
-    directory, which the host user cannot write."""
+    """Otherwise, when Alloy starts first, podman creates the mount source as
+    the host user, and Cleanuparr does not own the folder it logs to."""
     root = Path(__file__).resolve().parents[2]
     manifest = yaml.safe_load((root / "permissions.yml").read_text())
     entry = next(
