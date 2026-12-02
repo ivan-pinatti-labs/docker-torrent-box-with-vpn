@@ -563,7 +563,11 @@ groups:
               to: 0
             datasourceUid: prometheus
             model:
-              expr: qbittorrent_torrent_last_activity{job="qbittorrent",state=~"stalled.*"} < time() - 604800
+              # stalledDL only: a download that is receiving no data (no
+              # seeds, or seeds that send nothing). stalledUP is a finished
+              # torrent with nobody to upload to, normal for anything seeding
+              # on a quiet swarm (#519).
+              expr: qbittorrent_torrent_last_activity{job="qbittorrent",state="stalledDL"} < time() - 604800
               refId: A
               instant: true
               range: false
@@ -597,7 +601,7 @@ groups:
         execErrState: Error
         for: 0s
         annotations:
-          summary: "Torrent '{{ $labels.name }}' has been stalled for over 1 week"
+          summary: "Torrent '{{ $labels.name }}' is stalled with no activity for over 1 week"
           description: "Last activity over 7 days ago (state: {{ $labels.state }})"
         labels:
           severity: warning
