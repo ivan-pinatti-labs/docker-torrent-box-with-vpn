@@ -190,6 +190,8 @@ def test_qbittorrent_seed_queueing(key, expected):
         REPO_ROOT / "configs/qbittorrent/config/qBittorrent/qBittorrent.conf.example"
     ).read_text()
     parser = configparser.ConfigParser(strict=False, interpolation=None)
+    # qBittorrent's keys are case sensitive; configparser lowercases by default.
+    parser.optionxform = str
     parser.read_string(text)
 
     assert parser.get("BitTorrent", key) == str(expected).lower()
@@ -201,6 +203,8 @@ def test_qbittorrent_seed_queueing(key, expected):
 def test_qbittorrent_seed_adds_the_tracker_list(key, expected):
     """The seed turns on the TrackersList feed docs/APP_LINKS.md describes (#515)."""
     parser = configparser.ConfigParser(strict=False, interpolation=None)
+    # qBittorrent's keys are case sensitive; configparser lowercases by default.
+    parser.optionxform = str
     parser.read_string(
         (
             REPO_ROOT
