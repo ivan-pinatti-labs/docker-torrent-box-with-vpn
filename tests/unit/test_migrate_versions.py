@@ -238,3 +238,44 @@ def test_a_renamed_pin_is_then_cleared_like_any_other(migrate, tmp_path, capsys)
     out = capsys.readouterr().out
     assert "LOG_ROTATOR_VERSION: renamed to CRON_LOG_ROTATOR_VERSION" in out
     assert "CRON_LOG_ROTATOR_VERSION: 3.22, removed, versions.env has 3.24" in out
+
+
+def test_the_last_assignment_of_an_old_name_wins(migrate, tmp_path):
+    """make, compose and dotenv.sh all take the last line; so does the rename."""
+    env = tmp_path / ".env"
+    env.write_text(
+        "LOG_ROTATOR_PROFILE=enabled\nLAN_IP=192.168.1.20\nLOG_ROTATOR_PROFILE=disabled\n"
+    )
+
+    assert migrate.main([]) == 0
+
+    assert env.read_text() == "LAN_IP=192.168.1.20\nCRON_LOG_ROTATOR_PROFILE=disabled\n"
+
+
+def test_an_exported_or_spaced_old_name_is_renamed(migrate, tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("export LOG_ROTATOR_UID=2000\nLOG_ROTATOR_GID = 2001\n")
+
+    assert migrate.main([]) == 0
+
+    assert env.read_text() == "CRON_LOG_ROTATOR_UID=2000\nCRON_LOG_ROTATOR_GID=2001\n"
+
+
+def test_a_dropped_old_pin_takes_its_hold_comment_along(migrate, tmp_path, capsys):
+    """Left behind, the hold would sit above the next pin and keep it."""
+    (tmp_path / "versions.env").write_text(
+        VERSIONS + "CRON_LOG_ROTATOR_VERSION=3.24@sha256:eeee\n"
+    )
+    env = tmp_path / ".env"
+    env.write_text(
+        "CRON_LOG_ROTATOR_VERSION=3.23@sha256:9999\n"
+        "# hold: testing\n"
+        "LOG_ROTATOR_VERSION=3.22@sha256:ffff\n"
+        "SONARR_VERSION=4.0.19@sha256:cccc\n"
+    )
+
+    assert migrate.main([]) == 0
+
+    assert env.read_text() == ""
+    out = capsys.readouterr().out
+    assert "SONARR_VERSION: 4.0.19, removed" in out

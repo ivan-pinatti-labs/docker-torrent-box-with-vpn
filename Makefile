@@ -53,12 +53,18 @@ CLEANUPARR_HTTP_PORT ?= $(call env_example_default,CLEANUPARR_HTTP_PORT)
 APP_PROXY_DOMAIN ?= $(call env_example_default,APP_PROXY_DOMAIN)
 # log_rotator's settings were renamed CRON_LOG_ROTATOR_* (#577); until
 # `make migrate_versions` (run by `make update`) moves an older .env's values
-# across, the new names fall back to .env.example rather than to nothing.
-CRON_LOG_ROTATOR_UID ?= $(call env_example_default,CRON_LOG_ROTATOR_UID)
-CRON_LOG_ROTATOR_GID ?= $(call env_example_default,CRON_LOG_ROTATOR_GID)
-CRON_LOG_ROTATOR_PROFILE ?= $(call env_example_default,CRON_LOG_ROTATOR_PROFILE)
-CRON_LOG_ROTATOR_CPUS ?= $(call env_example_default,CRON_LOG_ROTATOR_CPUS)
-CRON_LOG_ROTATOR_MEMORY ?= $(call env_example_default,CRON_LOG_ROTATOR_MEMORY)
+# across, the new names take the old name's value, then .env.example's, so a
+# rotator turned off under the old name stays off.
+CRON_LOG_ROTATOR_UID ?= $(or $(LOG_ROTATOR_UID),$(call env_example_default,CRON_LOG_ROTATOR_UID))
+CRON_LOG_ROTATOR_GID ?= $(or $(LOG_ROTATOR_GID),$(call env_example_default,CRON_LOG_ROTATOR_GID))
+CRON_LOG_ROTATOR_PROFILE ?= $(or $(LOG_ROTATOR_PROFILE),$(call env_example_default,CRON_LOG_ROTATOR_PROFILE))
+CRON_LOG_ROTATOR_CPUS ?= $(or $(LOG_ROTATOR_CPUS),$(call env_example_default,CRON_LOG_ROTATOR_CPUS))
+CRON_LOG_ROTATOR_MEMORY ?= $(or $(LOG_ROTATOR_MEMORY),$(call env_example_default,CRON_LOG_ROTATOR_MEMORY))
+# A pin .env still sets under the old name wins over versions.env, as any pin
+# in .env does until migrate_versions clears or keeps it.
+ifneq ($(LOG_ROTATOR_VERSION),)
+CRON_LOG_ROTATOR_VERSION := $(LOG_ROTATOR_VERSION)
+endif
 export APPS_SUBNET APPS_DYNAMIC_IP_RANGE NGINX_APPS_IP NGINX_SERVICES_IP \
 	CLEANUPARR_UID CLEANUPARR_GID CLEANUPARR_PROFILE CLEANUPARR_HTTP_PORT APP_PROXY_DOMAIN \
 	CRON_LOG_ROTATOR_UID CRON_LOG_ROTATOR_GID CRON_LOG_ROTATOR_PROFILE CRON_LOG_ROTATOR_CPUS \
@@ -1071,6 +1077,12 @@ start: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_
 	@# Says so when .env still carries pins that override versions.env, the
 	@# reason a deployment that pulled would otherwise keep its old images.
 	@./scripts/migrate-versions.py --check
+	@# log_rotator was renamed cron_log_rotator (#577); compose no longer knows
+	@# the old container, so it would keep rotating the same logs beside the new one.
+	@if $(RUNTIME) container inspect $(CONTAINER_PREFIX)log_rotator >/dev/null 2>&1; then \
+		echo "Removing $(CONTAINER_PREFIX)log_rotator, now cron_log_rotator..."; \
+		$(RUNTIME) rm -f $(CONTAINER_PREFIX)log_rotator >/dev/null; \
+	fi
 	@echo "Generating Homepage's services.yaml for the currently enabled profiles..."
 	@./scripts/generate-homepage-services.py
 	@if [ "$(RUNTIME)" = "podman" ]; then \

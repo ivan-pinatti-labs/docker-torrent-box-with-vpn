@@ -272,7 +272,7 @@ pattern:
   kills the sleep and exits, so a stop does not wait out the stop timeout.
 
 Settings that describe the job rather than the service keep their own names
-(`LOG_ROTATION_CRON`, `LOG_ROTATION_INTERVAL_SECONDS`).
+(`LOG_ROTATION_INTERVAL_SECONDS`).
 
 ## Shared anchors
 

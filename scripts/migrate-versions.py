@@ -39,12 +39,13 @@ ENV_FILE = REPO_ROOT / ".env"
 VERSIONS_FILE = REPO_ROOT / "versions.env"
 
 PIN_LINE = re.compile(r"^(?P<name>[A-Z0-9_]+_VERSION)=(?P<value>.*)$")
-SETTING_LINE = re.compile(r"^(?P<name>[A-Z0-9_]+)=(?P<value>.*)$")
+SETTING_LINE = re.compile(r"^(?:export\s+)?(?P<name>[A-Z0-9_]+)\s*=\s*(?P<value>.*)$")
+HOLD_LINE = re.compile(r"^#\s*hold\b", re.IGNORECASE)
+ANNOTATION_LINE = re.compile(r"^#\s*renovate:")
 
 # Settings renamed in .env.example since a .env was seeded from it: the old
 # name's value moves to the new one, so a customized value survives the
-# rename. An old name whose new one is already set is dropped. Scheduled
-# services are named cron_<job> (#577).
+# rename. Scheduled services are named cron_<job> (#577).
 RENAMED = {
     f"LOG_ROTATOR_{suffix}": f"CRON_LOG_ROTATOR_{suffix}"
     for suffix in ("UID", "GID", "PROFILE", "CPUS", "MEMORY", "VERSION")
@@ -52,22 +53,40 @@ RENAMED = {
 
 
 def rename(env_lines: list[str]) -> tuple[list[str], list[tuple[str, str]]]:
-    """The .env lines with renamed settings moved, and each (old, new) moved."""
-    present = {m["name"] for line in env_lines if (m := SETTING_LINE.match(line))}
-    lines, moved = [], []
-    for line in env_lines:
-        match = SETTING_LINE.match(line)
-        new = RENAMED.get(match["name"]) if match else None
+    """The .env lines with renamed settings moved, and each (old, new) moved.
+
+    Read the way make, compose and scripts/lib/dotenv.sh read .env: an
+    optional `export`, spaces around `=`, and the last assignment wins. So
+    only an old name's last line becomes the new name, and only when the new
+    name is not set anywhere; every other old line is dropped, together with a
+    `# hold` or `# renovate:` comment directly above it, which would otherwise
+    end up above the next line and be read as that line's.
+    """
+    names = [m["name"] if (m := SETTING_LINE.match(line)) else None for line in env_lines]
+    last = {name: index for index, name in enumerate(names) if name}
+    drop: set[int] = set()
+    replaced: dict[int, str] = {}
+    moved = []
+    for index, name in enumerate(names):
+        new = RENAMED.get(name or "")
         if new is None:
-            lines.append(line)
             continue
-        moved.append((match["name"], new))
-        if new not in present:
-            lines.append(f"{new}={match['value']}")
-            present.add(new)
+        if index == last[name]:
+            moved.append((name, new))
+        if index == last[name] and new not in last:
+            value = SETTING_LINE.match(env_lines[index])["value"]
+            replaced[index] = f"{new}={value}"
+            continue
+        drop.add(index)
+        above = env_lines[index - 1] if index else ""
+        if HOLD_LINE.match(above) or ANNOTATION_LINE.match(above):
+            drop.add(index - 1)
+    lines = [
+        replaced.get(index, line) for index, line in enumerate(env_lines) if index not in drop
+    ]
     return lines, moved
-HOLD_LINE = re.compile(r"^#\s*hold\b", re.IGNORECASE)
-ANNOTATION_LINE = re.compile(r"^#\s*renovate:")
+
+
 
 
 def read_pins(path: Path) -> dict[str, str]:
