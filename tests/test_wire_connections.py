@@ -44,6 +44,7 @@ from conftest import (
     container_name,
     is_enabled,
     qbittorrent_preferences,
+    read_secret,
     skip_if_not_running,
 )
 
@@ -959,3 +960,29 @@ def test_cleanuparr_queue_cleaner_strikes_the_excluded_types(running_containers)
         f"GET configuration/malware_blocker failed: {status} {body[:200]}"
     )
     assert json.loads(body)["enabled"] is False
+
+
+@pytest.mark.wiring_readonly
+def test_jellyfin_libraries_write_no_metadata(running_containers):
+    """The Servarr apps are the only NFO writers (#528): every library has an
+    empty saver list (not null, which falls back to the Nfo saver) and saves
+    no artwork into the media folders."""
+    if not is_enabled("jellyfin"):
+        pytest.skip("jellyfin profile is disabled")
+    skip_if_not_running("jellyfin", running_containers)
+    key = read_secret("jellyfin", "api_key.txt") or ""
+    base = ENV.get("JELLYFIN_BASE_URL", "/jellyfin")
+    status, body = container_http(
+        container_name("jellyfin"),
+        f"http://127.0.0.1:8096{base}/Library/VirtualFolders",
+        headers={"Authorization": f'MediaBrowser Token="{key}"'},
+        timeout=TIMEOUT,
+    )
+    assert status == 200, f"[jellyfin] GET Library/VirtualFolders failed: {status}"
+    writing = [
+        library["Name"]
+        for library in json.loads(body)
+        if library["LibraryOptions"].get("MetadataSavers") != []
+        or library["LibraryOptions"].get("SaveLocalMetadata") is not False
+    ]
+    assert not writing, f"libraries that still write metadata: {writing}"

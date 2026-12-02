@@ -243,6 +243,29 @@ def cleanuparr_queue_cleaner(doc: dict, a: dict) -> list:
     return [set_keys(doc, enabled=True, failedImport=failed)]
 
 
+def jellyfin_metadata_savers(doc: list, _a: dict) -> list:
+    """ "<name>\\t<options>" for each library whose savers are not all off."""
+    lines = []
+    for library in doc:
+        options = library["LibraryOptions"]
+        if (
+            options.get("MetadataSavers") != []
+            or options.get("SaveLocalMetadata") is not False
+        ):
+            body = {
+                "Id": library["ItemId"],
+                "LibraryOptions": set_keys(
+                    options, MetadataSavers=[], SaveLocalMetadata=False
+                ),
+            }
+            lines.append(
+                library["Name"]
+                + "\t"
+                + json.dumps(body, separators=(",", ":"), ensure_ascii=False)
+            )
+    return lines
+
+
 def index_of(doc: dict, a: dict) -> list:
     tags = doc["tags"]
     return [tags.index(a["t"]) if a["t"] in tags else None]
@@ -514,6 +537,9 @@ FILTERS = {
     "([.failedImport.maxStrikes, 3] | max) | .failedImport.patterns += ($patterns - .failedImport.patterns)": (
         cleanuparr_queue_cleaner
     ),
+    ".[] | select(.LibraryOptions.MetadataSavers != [] or .LibraryOptions.SaveLocalMetadata != false) | "
+    '"\\(.Name)\\t\\({Id: .ItemId, LibraryOptions: (.LibraryOptions | .MetadataSavers = [] | '
+    '.SaveLocalMetadata = false)} | tojson)"': jellyfin_metadata_savers,
 }
 
 

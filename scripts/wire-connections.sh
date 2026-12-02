@@ -353,7 +353,8 @@ ensure_jellyfin_setup() {
   if [[ "$(container_curl jellyfin -sS --fail "${base_url}/System/Info/Public" | jq -r '.StartupWizardCompleted')" == "true" ]]; then
     echo "[Jellyfin] Setup wizard already completed, skipping."
     ensure_jellyfin_homepage_wiring "$base_url"
-    return 0
+    ensure_jellyfin_metadata_savers
+    return
   fi
 
   echo "[Jellyfin] Completing first-run setup wizard..."
@@ -387,6 +388,7 @@ ensure_jellyfin_setup() {
   container_curl jellyfin -sS --fail -X POST "${base_url}/Startup/Complete" >/dev/null
 
   ensure_jellyfin_homepage_wiring "$base_url"
+  ensure_jellyfin_metadata_savers
   echo "[Jellyfin] Done."
 }
 
@@ -455,6 +457,64 @@ ensure_jellyfin_homepage_wiring() {
       "${base_url}/System/Configuration/network" >/dev/null
     podman restart "$(cname jellyfin)" >/dev/null
   fi
+}
+
+# Each library that has a metadata saver on, or no saver list at all (which
+# falls back to Jellyfin's defaults, the Nfo saver among them), or saves
+# artwork into the media folders, as "<name><TAB><options to post>": its own
+# LibraryOptions with only those two changed.
+jellyfin_metadata_savers_jq() {
+  cat <<'JQ'
+.[] | select(.LibraryOptions.MetadataSavers != [] or .LibraryOptions.SaveLocalMetadata != false) |
+"\(.Name)\t\({Id: .ItemId, LibraryOptions: (.LibraryOptions | .MetadataSavers = [] | .SaveLocalMetadata = false)} | tojson)"
+JQ
+}
+
+# The Servarr apps write the NFO files (their Kodi/Emby metadata), so
+# Jellyfin's savers are turned off in every library and it only reads them
+# (#528). Two writers on one file churn: a Servarr rename rewrites the NFO,
+# Jellyfin's real-time monitor refreshes, and its Nfo saver writes the file
+# back in its own format, dropping the URLs Radarr appends after </movie>.
+# Runs on every run, since libraries are added in the dashboard after
+# bootstrap, as the API key ensure_jellyfin_homepage_wiring saves. No restart.
+ensure_jellyfin_metadata_savers() {
+  local key auth base_url response code libraries program change name options failed=0
+  key=$(cat "$JELLYFIN_API_KEY_FILE" 2>/dev/null || true)
+  auth="Authorization: MediaBrowser Token=\"${key}\""
+  # The wiring above can have just restarted Jellyfin onto its BaseUrl.
+  local JELLYFIN_DETECTED_BASE_URL=""
+  if ! retry 180 "[Jellyfin]" detect_jellyfin_base_url; then
+    echo "[Jellyfin] Not reachable, skipping its metadata savers."
+    return 0
+  fi
+  base_url="$JELLYFIN_DETECTED_BASE_URL"
+  # The status apart from the body, so a refused key (401) is told from a
+  # Jellyfin that failed to answer.
+  response=$(container_curl jellyfin -sS --max-time 60 -w '\n%{http_code}' -H "$auth" "${base_url}/Library/VirtualFolders" 2>/dev/null) || response=$'\n000'
+  code="${response##*$'\n'}"
+  libraries="${response%$'\n'*}"
+  if [[ "$code" == 401 || "$code" == 403 ]]; then
+    echo "[Jellyfin] It did not accept the API key in ${JELLYFIN_API_KEY_FILE}, skipping its metadata savers."
+    echo "[Jellyfin] Save a key from Dashboard > API Keys there, then re-run 'make wire_connections'."
+    return 0
+  elif [[ "$code" != 200 ]]; then
+    echo "[Jellyfin] ERROR: could not list its libraries (HTTP ${code})."
+    return 1
+  fi
+  program=$(jellyfin_metadata_savers_jq)
+  local -a changes
+  mapfile -t changes < <(jq -r "$program" <<<"$libraries")
+  for change in "${changes[@]}"; do
+    name="${change%%$'\t'*}"
+    options="${change#*$'\t'}"
+    echo "[Jellyfin] Turning off the metadata savers of library '${name}'..."
+    if ! container_curl jellyfin -sS --fail --max-time 60 -X POST -H "$auth" -H "Content-Type: application/json" \
+      -d "$options" "${base_url}/Library/VirtualFolders/LibraryOptions" >/dev/null; then
+      echo "[Jellyfin] ERROR: could not save the options of library '${name}'."
+      failed=1
+    fi
+  done
+  return "$failed"
 }
 
 # Audiobookshelf's own image ships no curl, only wget (verified directly),
