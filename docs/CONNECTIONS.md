@@ -159,6 +159,42 @@ same call `tests/test_wire_connections.py` makes. On versions older than
 Sonarr 4.0.20 that Test only sends a notification, which Jellyfin answers with
 404 whatever the key, so it passes with a wrong key too.
 
+### Jellyfin plugins (Kodi Sync Queue)
+
+The Jellyfin for Kodi add-on hears of library changes over Jellyfin's websocket
+while Kodi runs. Kodi Sync Queue is what it asks at start for everything that
+changed since its last sync, so media added while Kodi was closed or paused
+(Android TV pauses it in the background) shows up shortly after it starts. When
+the plugin is missing, the add-on warns once and then turns its own "Enable Kodi
+Sync Queue" setting off, so nothing reminds you afterwards (#527).
+
+On every run, as the API key it saved (`configs/jellyfin/secrets/api_key.txt`):
+
+- **Repository.** `GET /Repositories`; the official one
+  (`https://repo.jellyfin.org/files/plugin/manifest.json`) is added as
+  `Jellyfin Stable` when missing, and enabled when off. Every URL is trimmed: one
+  pasted into the dashboard keeps a leading space. Other repositories are left
+  alone. A migrated instance can have none at all, which empties the plugin
+  catalog.
+- **Plugins.** `GET /Plugins`, then for each plugin in `JELLYFIN_PLUGINS` (Kodi
+  Sync Queue so far): installed from that repository when missing
+  (`POST /Packages/Installed/{name}`), and enabled when disabled. After an update
+  `/Plugins` lists the old version as `Superseded` beside the new one, so the
+  `Active` or `Restart` entry is the one that counts. `Malfunctioned` or
+  `NotSupported` fails the run.
+- **Restart.** Jellyfin loads plugins at start only, so it is restarted when a
+  plugin was installed or enabled, and the run fails if the plugin is not
+  `Active` afterwards. Nothing restarts when nothing changed.
+
+The plugin comes from the repository rather than the image or the config folder
+because each build targets one Jellyfin ABI (Kodi Sync Queue 15.0.0.0 targets
+10.11, 16.0.0.0 targets 12.0), and the repository offers the one matching the
+running version. Before a Jellyfin major upgrade, check that it offers a build
+for the new version.
+
+In the Kodi add-on's settings, turn **Enable Kodi Sync Queue** back on if it was
+switched off while the plugin was missing.
+
 ### Prowlarr → Indexer Proxy (FlareSolverr)
 
 If both Prowlarr and FlareSolverr are enabled, the script registers
