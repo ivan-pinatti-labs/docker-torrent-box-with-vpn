@@ -715,12 +715,22 @@ def container_http(
 # (2 KiB/s down, 2 KiB/s up, 60 seconds, unchanged through 5.2.4), so
 # behaviour stays as it was, but a release that changes a default no longer
 # changes it here unannounced.
+#
+# The slow torrent exemption covers the download and upload caps only. The
+# total cap is libtorrent's active_limit, which counts slow torrents too, so
+# with it at or near the download cap a few dead downloads (no seeders, or
+# stuck fetching metadata) held every slot: healthy downloads stayed queued
+# and nothing seeded (#516). The total cap leaves room above the other two
+# together, which test_qbittorrent_seed_queue_caps_leave_room holds.
 QBITTORRENT_QUEUEING = [
     ("Session\\QueueingSystemEnabled", "queueing_enabled", True),
     ("Session\\IgnoreSlowTorrentsForQueueing", "dont_count_slow_torrents", True),
     ("Session\\SlowTorrentsDownloadRate", "slow_torrent_dl_rate_threshold", 2),
     ("Session\\SlowTorrentsUploadRate", "slow_torrent_ul_rate_threshold", 2),
     ("Session\\SlowTorrentsInactivityTimer", "slow_torrent_inactive_timer", 60),
+    ("Session\\MaxActiveDownloads", "max_active_downloads", 5),
+    ("Session\\MaxActiveUploads", "max_active_uploads", 10),
+    ("Session\\MaxActiveTorrents", "max_active_torrents", 25),
 ]
 
 

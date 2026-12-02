@@ -437,11 +437,15 @@ the jDownloader2 EventScripter (Settings > Extensions > EventScripter in the web
 
 ## Torrent Queue
 
-qBittorrent's queue is on, with at most 5 active downloads, 5 active uploads
-and 10 active torrents. Slow torrents do not count toward those limits, so a
-stalled torrent does not hold a slot a live one could use. A torrent counts as
-slow below these thresholds, which the seed config pins at qBittorrent's own
-defaults so a release that changes a default does not change them here:
+qBittorrent's queue is on, with at most 5 active downloads, 10 active uploads
+and 25 active torrents. Slow torrents do not count toward the download and
+upload limits, so a stalled torrent does not hold a slot a live one could use.
+They do count toward the total, which is why it sits well above the other two
+together: with it at or near the download limit, a few dead downloads held
+every slot, so healthy downloads stayed queued and nothing seeded (#516). A
+torrent counts as slow below these thresholds, which the seed config pins at
+qBittorrent's own defaults so a release that changes a default does not change
+them here:
 
 - **Download Rate**: 2 KiB/s
 - **Upload Rate**: 2 KiB/s

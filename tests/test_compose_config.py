@@ -194,6 +194,15 @@ def test_qbittorrent_seed_queueing(key, expected):
     assert parser.get("BitTorrent", key) == str(expected).lower()
 
 
+def test_qbittorrent_seed_queue_caps_leave_room():
+    """The total cap counts slow torrents, so it sits above the download and
+    upload caps together: dead downloads cannot hold every slot (#516)."""
+    caps = {key: value for key, _, value in QBITTORRENT_QUEUEING}
+    assert caps["Session\\MaxActiveTorrents"] > (
+        caps["Session\\MaxActiveDownloads"] + caps["Session\\MaxActiveUploads"]
+    )
+
+
 def test_qbittorrent_seed_excludes_executables():
     """The seed turns qBittorrent's excluded file names on, with the list (#125).
 
