@@ -217,8 +217,9 @@ def test_build_metrics_reads_swap_from_the_cgroup(
 
 MIB = 1024 * 1024
 
-# A Prometheus-like cgroup: 32 MiB anonymous, 8 MiB in /dev/shm, 196 MiB of
-# page cache in all (shmem included), 6 MiB of kernel memory of which 4 MiB
+# A Prometheus-like cgroup: 32 MiB anonymous, 8 MiB in /dev/shm, 188 MiB of
+# page cache on the file lists (active_file and inactive_file; shmem counts in
+# file, but sits on the anon lists), 6 MiB of kernel memory of which 4 MiB is
 # reclaimable slab. memory.current is their sum.
 MEMORY_STAT = f"""\
 anon {32 * MIB}
@@ -227,12 +228,14 @@ kernel {6 * MIB}
 shmem {8 * MIB}
 slab_reclaimable {4 * MIB}
 slab_unreclaimable {1 * MIB}
-active_anon {30 * MIB}
-active_file {170 * MIB}
+active_anon {38 * MIB}
+inactive_anon {2 * MIB}
+active_file {162 * MIB}
 inactive_file {26 * MIB}
+unevictable 0
 """
 MEMORY_CURRENT = f"{234 * MIB}\n"
-# 234 less the droppable cache (196 - 8) less 4 of reclaimable slab.
+# 234 less the 188 of the file lists and the 4 of reclaimable slab.
 UNRECLAIMABLE = 42 * MIB
 
 
@@ -249,19 +252,43 @@ def test_read_unreclaimable(exporter, tmp_path):
     assert exporter.read_unreclaimable(_cgroup(tmp_path)) == UNRECLAIMABLE
 
 
-def test_read_unreclaimable_counts_shared_memory(exporter, tmp_path):
-    """tmpfs and /dev/shm are in file, but cannot be dropped, only swapped."""
-    stat = MEMORY_STAT.replace(f"shmem {8 * MIB}", f"shmem {60 * MIB}")
-    assert exporter.read_unreclaimable(_cgroup(tmp_path, stat)) == 94 * MIB
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"shmem {60 * MIB}",  # tmpfs and /dev/shm, on the anon lists
+        f"unevictable {52 * MIB}",  # mlocked file pages
+    ],
+)
+def test_read_unreclaimable_counts_what_is_off_the_file_lists(exporter, tmp_path, line):
+    """52 MiB more in file that the kernel cannot drop: the file lists, which
+    are what it can drop, stay as they were, so the figure grows by 52 MiB."""
+    key = line.split()[0]
+    stat = "\n".join(
+        line if row.startswith(key + " ") else row for row in MEMORY_STAT.splitlines()
+    ).replace(f"file {196 * MIB}", f"file {248 * MIB}")
+    current = f"{286 * MIB}\n"
+    assert exporter.read_unreclaimable(_cgroup(tmp_path, stat, current)) == 94 * MIB
+
+
+@pytest.mark.parametrize("droppable", [[188 * MIB, 238 * MIB], [238 * MIB, 188 * MIB]])
+def test_read_unreclaimable_takes_the_smaller_droppable_reading(
+    exporter, tmp_path, monkeypatch, droppable
+):
+    """The cache grew or shrank by 50 MiB between the reads: the smaller
+    figure is subtracted, so the race can only overstate the result."""
+    readings = iter(droppable)
+    monkeypatch.setattr(exporter, "_read_droppable", lambda _directory: next(readings))
+    assert exporter.read_unreclaimable(_cgroup(tmp_path)) == 46 * MIB
 
 
 def test_read_unreclaimable_is_never_negative(exporter, tmp_path):
-    """The cache can grow between reading memory.current and memory.stat."""
     current = f"{100 * MIB}\n"
     assert exporter.read_unreclaimable(_cgroup(tmp_path, current=current)) == 0
 
 
-@pytest.mark.parametrize("missing", ["file", "shmem", "slab_reclaimable"])
+@pytest.mark.parametrize(
+    "missing", ["active_file", "inactive_file", "slab_reclaimable"]
+)
 def test_read_unreclaimable_is_none_without_a_line(exporter, tmp_path, missing):
     stat = "\n".join(
         line for line in MEMORY_STAT.splitlines() if not line.startswith(missing + " ")
@@ -272,8 +299,14 @@ def test_read_unreclaimable_is_none_without_a_line(exporter, tmp_path, missing):
 @pytest.mark.parametrize(
     "stat, current",
     [
-        (MEMORY_STAT.replace(f"file {196 * MIB}", "file x"), MEMORY_CURRENT),
-        (MEMORY_STAT.replace(f"shmem {8 * MIB}", "shmem"), MEMORY_CURRENT),
+        (
+            MEMORY_STAT.replace(f"active_file {162 * MIB}", "active_file x"),
+            MEMORY_CURRENT,
+        ),
+        (
+            MEMORY_STAT.replace(f"inactive_file {26 * MIB}", "inactive_file"),
+            MEMORY_CURRENT,
+        ),
         (MEMORY_STAT, "max\n"),
         (MEMORY_STAT, "-1\n"),
         (MEMORY_STAT, ""),
@@ -288,6 +321,15 @@ def test_read_unreclaimable_is_none_without_a_file(exporter, tmp_path, name):
     (_cgroup(tmp_path) / name).unlink()
     assert exporter.read_unreclaimable(tmp_path) is None
     assert exporter.read_unreclaimable(None) is None
+
+
+def test_read_unreclaimable_is_none_when_the_cgroup_goes_between_reads(
+    exporter, tmp_path, monkeypatch
+):
+    """A container that stops after the first memory.stat read."""
+    readings = iter([188 * MIB, None])
+    monkeypatch.setattr(exporter, "_read_droppable", lambda _directory: next(readings))
+    assert exporter.read_unreclaimable(_cgroup(tmp_path)) is None
 
 
 def test_build_metrics_reports_the_memory_footprint(

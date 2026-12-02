@@ -77,37 +77,52 @@ def read_swap(directory: Path | None) -> tuple[int | None, int | None]:
     return values[0], values[1]
 
 
-# The memory.stat lines read_unreclaimable needs.
-_STAT_KEYS = ("file", "shmem", "slab_reclaimable")
+# The memory.stat lines that make up what the kernel can drop: the page cache
+# on its file LRU lists and its reclaimable slab caches. Shared memory (tmpfs,
+# /dev/shm) sits on the anon lists and mlocked pages on the unevictable one, so
+# neither is in these, though both count in the file line.
+_DROPPABLE = ("active_file", "inactive_file", "slab_reclaimable")
 
 
-def read_unreclaimable(directory: Path | None) -> int | None:
-    """The memory the kernel cannot reclaim without swap: memory.current less
-    the file cache it can drop (file, less shmem, which is tmpfs and /dev/shm
-    and has nowhere to go but swap) and its reclaimable slab caches. That
-    leaves anonymous and shared memory and the rest of the kernel's, which is
-    what an OOM kill follows, and leaves out the page cache that
-    podman_container_mem_usage_bytes also counts (#482). None when a file or
-    a line cannot be read."""
-    if directory is None:
-        return None
+def _read_droppable(directory: Path) -> int | None:
     try:
-        current = (directory / "memory.current").read_text().strip()
         stat = (directory / "memory.stat").read_text()
     except OSError:
         return None
     values = {}
     for line in stat.splitlines():
         key, _, value = line.partition(" ")
-        if key in _STAT_KEYS:
+        if key in _DROPPABLE:
             values[key] = value.strip()
-    numbers = [current] + [values.get(key, "") for key in _STAT_KEYS]
+    numbers = [values.get(key, "") for key in _DROPPABLE]
     if not all(number.isdigit() for number in numbers):
         return None
-    total, file, shmem, slab_reclaimable = (int(number) for number in numbers)
-    # The counters are read one after another, so a cache that grew between the
-    # two reads must not take the figure below zero.
-    return max(total - (file - shmem) - slab_reclaimable, 0)
+    return sum(int(number) for number in numbers)
+
+
+def read_unreclaimable(directory: Path | None) -> int | None:
+    """The memory the kernel cannot reclaim without swap: memory.current less
+    the page cache and slab it can drop. That leaves anonymous, shared and
+    locked memory and the rest of the kernel's, which is what an OOM kill
+    follows, and leaves out the page cache that
+    podman_container_mem_usage_bytes also counts (#482). None when a file or
+    a line cannot be read."""
+    if directory is None:
+        return None
+    # The files are read one after another while the cache moves. With
+    # memory.stat read on both sides of memory.current, the smaller droppable
+    # figure is at most what memory.current held, whether the cache grew or
+    # shrank in between, so a race overstates the result rather than hiding
+    # a container near its limit.
+    before = _read_droppable(directory)
+    try:
+        current = (directory / "memory.current").read_text().strip()
+    except OSError:
+        return None
+    after = _read_droppable(directory)
+    if before is None or after is None or not current.isdigit():
+        return None
+    return max(int(current) - min(before, after), 0)
 
 
 def build_metrics() -> tuple[bytes, bool]:
