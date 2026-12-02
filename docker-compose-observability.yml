@@ -121,8 +121,9 @@ services:
     volumes:
       - /run/user/${UID}/podman/podman.sock:/var/run/podman/podman.sock:ro
       - ${CONFIG_FOLDER}/../scripts/podman-limits-exporter.py:/exporter.py:ro
-      # Per-container swap, which neither the Podman API nor cAdvisor reports
-      # under rootless Podman, read from each container's cgroup (#459).
+      # Per-container swap (#459) and memory footprint (#482), which neither
+      # the Podman API nor cAdvisor reports under rootless Podman, read from
+      # each container's cgroup.
       - /sys/fs/cgroup:/host-cgroup:ro
     healthcheck:
       <<: *healthcheck-defaults

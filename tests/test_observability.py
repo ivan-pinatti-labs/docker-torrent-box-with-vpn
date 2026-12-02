@@ -343,6 +343,32 @@ def test_podman_limits_exporter_reports_swap(running_containers, prometheus_url)
     assert float(limit) > 0
 
 
+def test_podman_limits_exporter_reports_the_memory_footprint(
+    running_containers, prometheus_url
+):
+    """The memory alert divides the footprint, read from memory.current,
+    memory.stat and memory.swap.current in each container's cgroup, by the
+    limit, since page cache that the kernel drops at the limit tripped it
+    with nothing at risk (#482)."""
+    if not is_enabled("podman_limits_exporter"):
+        pytest.skip("PODMAN_LIMITS_EXPORTER_PROFILE is disabled")
+    skip_if_not_running("podman_limits_exporter", running_containers)
+    skip_if_not_running("sonarr", running_containers)
+    if not is_enabled("prometheus"):
+        pytest.skip("prometheus profile is disabled")
+    _skip_if_no_cgroups()
+
+    data = _prom_get(
+        prometheus_url,
+        "/query",
+        {"query": 'podman_container_mem_footprint_bytes{name=~".*sonarr"}'},
+    )
+    assert data["status"] == "success"
+    assert data["data"]["result"], "No podman_container_mem_footprint_bytes for sonarr"
+    # A running .NET process holds heap: never zero.
+    assert float(data["data"]["result"][0]["value"][1]) > 0
+
+
 # podman_limits_exporter is the one exporter here whose application this
 # repository wrote: the image is a bare Python interpreter and
 # scripts/podman-limits-exporter.py is bind mounted in as /exporter.py. Its pin

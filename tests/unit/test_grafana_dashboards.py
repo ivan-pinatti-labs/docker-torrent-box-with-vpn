@@ -283,6 +283,7 @@ EMITTED_PODMAN_SERIES = {
     "podman_container_pids_limit",
     "podman_container_swap_usage_bytes",
     "podman_container_swap_limit_bytes",
+    "podman_container_mem_footprint_bytes",
 }
 
 
@@ -297,7 +298,7 @@ def test_every_podman_series_a_query_names_is_emitted():
 
 
 def test_the_limits_exporter_emits_what_it_is_listed_for():
-    """The four the list credits to podman_limits_exporter are the four its
+    """The five the list credits to podman_limits_exporter are the five its
     script writes, so the list cannot vouch for a series the script dropped."""
     script = (REPO_ROOT / "scripts/podman-limits-exporter.py").read_text()
     written = set(re.findall(r"# TYPE (podman_container_[a-z_]+) gauge", script))
@@ -306,5 +307,6 @@ def test_the_limits_exporter_emits_what_it_is_listed_for():
         "podman_container_pids_limit",
         "podman_container_swap_usage_bytes",
         "podman_container_swap_limit_bytes",
+        "podman_container_mem_footprint_bytes",
     }
     assert written <= EMITTED_PODMAN_SERIES
