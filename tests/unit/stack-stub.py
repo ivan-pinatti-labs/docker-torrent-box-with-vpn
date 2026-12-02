@@ -248,9 +248,10 @@ def jellyfin_repositories(doc: list, a: dict) -> list:
     repositories = []
     for repository in doc:
         url = (repository.get("Url") or "").strip()
-        repositories.append(
-            set_keys(repository, Url=a["url"] if url == a["legacy"] else url)
-        )
+        url = a["url"] if url == a["legacy"] else url
+        if url == a["url"] and any(r["Url"] == url for r in repositories):
+            continue
+        repositories.append(set_keys(repository, Url=url))
     if any(r["Url"] == a["url"] for r in repositories):
         return [
             [
@@ -545,6 +546,7 @@ FILTERS = {
         cleanuparr_queue_cleaner
     ),
     'map(.Url |= ((. // "") | gsub("^\\\\s+|\\\\s+$"; "") | if . == $legacy then $url else . end)) | '
+    "reduce .[] as $r ([]; if $r.Url == $url and any(.[]; .Url == $url) then . else . + [$r] end) | "
     "if any(.[]; .Url == $url) then map(if .Url == $url then .Enabled = true else . end) "
     "else . + [{Name: $name, Url: $url, Enabled: true}] end": jellyfin_repositories,
     '[.[] | select((.Id | ascii_downcase | gsub("-"; "")) == $id)] | '

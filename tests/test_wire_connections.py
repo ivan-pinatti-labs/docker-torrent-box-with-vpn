@@ -1003,14 +1003,18 @@ def test_jellyfin_kodi_sync_queue_is_active(running_containers):
     install itself.
     """
     plugins = _jellyfin_api("Plugins", running_containers)
-    reach, _ = container_http(
-        container_name("jellyfin"),
-        JELLYFIN_PLUGIN_REPOSITORY,
-        extra_args=["-o", "/dev/null"],
-        timeout=TIMEOUT,
+    installed = any(
+        p["Id"].replace("-", "").lower() == KODI_SYNC_QUEUE for p in plugins
     )
-    if reach != 200:
-        pytest.skip(f"Jellyfin cannot reach {JELLYFIN_PLUGIN_REPOSITORY} ({reach})")
+    if not installed:
+        reach, _ = container_http(
+            container_name("jellyfin"),
+            JELLYFIN_PLUGIN_REPOSITORY,
+            extra_args=["-o", "/dev/null"],
+            timeout=TIMEOUT,
+        )
+        if reach != 200:
+            pytest.skip(f"Jellyfin cannot reach {JELLYFIN_PLUGIN_REPOSITORY} ({reach})")
     statuses = [
         p["Status"]
         for p in plugins

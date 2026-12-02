@@ -476,12 +476,13 @@ readonly JELLYFIN_PLUGIN_REPOSITORY_LEGACY_URL="https://repo.jellyfin.org/releas
 readonly JELLYFIN_PLUGINS=("Kodi Sync Queue|771e19d6-5385-4caf-b35c-28a0e865cf63")
 
 # The repository list with every URL trimmed (one pasted into the dashboard
-# keeps a leading space), the legacy official URL moved to the current one,
-# and the official repository present and enabled. Other repositories are
-# left as they are.
+# keeps a leading space), the legacy official URL moved to the current one
+# (one entry kept when both were listed), and the official repository present
+# and enabled. Other repositories are left as they are.
 jellyfin_repositories_jq() {
   cat <<'JQ'
 map(.Url |= ((. // "") | gsub("^\\s+|\\s+$"; "") | if . == $legacy then $url else . end)) |
+reduce .[] as $r ([]; if $r.Url == $url and any(.[]; .Url == $url) then . else . + [$r] end) |
 if any(.[]; .Url == $url) then
   map(if .Url == $url then .Enabled = true else . end)
 else
@@ -526,10 +527,19 @@ ensure_jellyfin_plugins() {
     return 0
   fi
   base_url="$JELLYFIN_DETECTED_BASE_URL"
-  if ! repositories=$(container_curl jellyfin -sS --fail -H "$auth" "${base_url}/Repositories" 2>/dev/null); then
+  # The status apart from the body, so a refused key (401) is told from a
+  # Jellyfin that failed to answer.
+  local response code
+  response=$(container_curl jellyfin -sS --max-time 60 -w '\n%{http_code}' -H "$auth" "${base_url}/Repositories" 2>/dev/null) || response=$'\n000'
+  code="${response##*$'\n'}"
+  repositories="${response%$'\n'*}"
+  if [[ "$code" == 401 || "$code" == 403 ]]; then
     echo "[Jellyfin] It did not accept the API key in ${JELLYFIN_API_KEY_FILE}, skipping plugins."
     echo "[Jellyfin] Save a key from Dashboard > API Keys there, then re-run 'make wire_connections'."
     return 0
+  elif [[ "$code" != 200 ]]; then
+    echo "[Jellyfin] ERROR: could not read its plugin repositories (HTTP ${code})."
+    return 1
   fi
 
   local program
@@ -537,14 +547,14 @@ ensure_jellyfin_plugins() {
   wanted=$(jq -c --arg name "$JELLYFIN_PLUGIN_REPOSITORY_NAME" --arg url "$JELLYFIN_PLUGIN_REPOSITORY_URL" --arg legacy "$JELLYFIN_PLUGIN_REPOSITORY_LEGACY_URL" "$program" <<<"$repositories")
   if [[ "$(jq -c . <<<"$repositories")" != "$wanted" ]]; then
     echo "[Jellyfin] Setting the plugin repositories (${JELLYFIN_PLUGIN_REPOSITORY_NAME} added or enabled, URLs trimmed)..."
-    if ! container_curl jellyfin -sS --fail -X POST -H "$auth" -H "Content-Type: application/json" \
+    if ! container_curl jellyfin -sS --fail --max-time 60 -X POST -H "$auth" -H "Content-Type: application/json" \
       -d "$wanted" "${base_url}/Repositories" >/dev/null; then
       echo "[Jellyfin] ERROR: could not save the plugin repositories."
       return 1
     fi
   fi
 
-  if ! plugins=$(container_curl jellyfin -sS --fail -H "$auth" "${base_url}/Plugins"); then
+  if ! plugins=$(container_curl jellyfin -sS --fail --max-time 60 -H "$auth" "${base_url}/Plugins"); then
     echo "[Jellyfin] ERROR: could not list its plugins."
     return 1
   fi
@@ -558,7 +568,7 @@ ensure_jellyfin_plugins() {
     Restart) restart=1 ;;
     Disabled)
       echo "[Jellyfin] Enabling ${name}..."
-      if ! container_curl jellyfin -sS --fail -X POST -H "$auth" "${base_url}/Plugins/${id}/${version}/Enable" >/dev/null; then
+      if ! container_curl jellyfin -sS --fail --max-time 60 -X POST -H "$auth" "${base_url}/Plugins/${id}/${version}/Enable" >/dev/null; then
         echo "[Jellyfin] ERROR: could not enable ${name} ${version}."
         failed=1
         continue
@@ -573,7 +583,7 @@ ensure_jellyfin_plugins() {
       echo "[Jellyfin] Installing ${name} from ${JELLYFIN_PLUGIN_REPOSITORY_NAME}..."
       # Jellyfin answers 404 when the repository has no build of it for this
       # version, or could not be reached (no internet).
-      if ! container_curl jellyfin -sS --fail -X POST -H "$auth" \
+      if ! container_curl jellyfin -sS --fail --max-time 60 -X POST -H "$auth" \
         "${base_url}/Packages/Installed/${name// /%20}?assemblyGuid=${guid}&repositoryUrl=${JELLYFIN_PLUGIN_REPOSITORY_URL}" >/dev/null; then
         echo "[Jellyfin] ERROR: ${JELLYFIN_PLUGIN_REPOSITORY_NAME} offers no ${name} build for this Jellyfin, or could not be reached."
         failed=1
@@ -602,7 +612,7 @@ ensure_jellyfin_plugins() {
     return 1
   fi
   base_url="$JELLYFIN_DETECTED_BASE_URL"
-  if ! plugins=$(container_curl jellyfin -sS --fail -H "$auth" "${base_url}/Plugins"); then
+  if ! plugins=$(container_curl jellyfin -sS --fail --max-time 60 -H "$auth" "${base_url}/Plugins"); then
     echo "[Jellyfin] ERROR: could not list its plugins after the restart."
     return 1
   fi
@@ -622,7 +632,7 @@ ensure_jellyfin_plugins() {
 # its download landed. An old Superseded entry does not count.
 jellyfin_plugin_downloaded() {
   local plugins status version
-  plugins=$(container_curl jellyfin -sS --fail -H "$2" "${1}/Plugins") || return 1
+  plugins=$(container_curl jellyfin -sS --fail --max-time 60 -H "$2" "${1}/Plugins") || return 1
   read -r status version <<<"$(jellyfin_plugin_state "$plugins" "$3")"
   [[ "$status" == "Restart" || "$status" == "Active" ]]
 }
