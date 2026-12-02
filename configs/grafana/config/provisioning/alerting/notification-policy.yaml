@@ -32,7 +32,8 @@ policies:
       # Downloads that stop moving with nothing else noticing (#514): each
       # takes hours to fix by hand, so a reminder once a day is enough. The
       # group itself updates every 5 minutes as usual, so a new outage, or a
-      # second torrent joining, is emailed at once rather than up to a day later.
+      # second torrent joining, is emailed within minutes (30 s for a new group,
+      # the next 5 minute update for an existing one) rather than up to a day later.
       - matchers:
           - alertname = "Torrent Not Started > 3 Days"
         receiver: Email

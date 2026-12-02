@@ -172,7 +172,8 @@ Default timing: `group_wait=30s`, `group_interval=5m`, `repeat_interval=4h`. The
 over days would just be noise. "Import Failed > 6 Hours" has the same daily route. The four
 rules under [Downloads that stop moving](#downloads-that-stop-moving) repeat daily too
 (`repeat_interval=24h`) but keep the default `group_interval=5m`, so a new outage, or a
-second torrent joining, is emailed at once rather than at the group's next daily update.
+second torrent joining, is emailed within minutes (30 s for a new group, the next 5 minute update
+for an existing one) rather than at the group's next daily update.
 
 ## Internet Access
 
