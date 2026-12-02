@@ -12,7 +12,7 @@ from urllib.request import urlopen
 
 from prometheus_client import start_http_server
 from prometheus_client.core import REGISTRY, CounterMetricFamily, GaugeMetricFamily
-from pythonjsonlogger import jsonlogger
+from pythonjsonlogger.json import JsonFormatter
 from qbittorrentapi import Client, TorrentStates
 
 faulthandler.enable()
@@ -383,7 +383,7 @@ class ShutdownSignalHandler:
 
 def main() -> None:
     log_handler = logging.StreamHandler()
-    formatter = jsonlogger.JsonFormatter(
+    formatter = JsonFormatter(
         "%(asctime) %(levelname) %(message)", datefmt="%Y-%m-%d %H:%M:%S"
     )
     log_handler.setFormatter(formatter)
