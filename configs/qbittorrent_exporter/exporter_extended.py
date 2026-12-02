@@ -12,8 +12,14 @@ from urllib.request import urlopen
 
 from prometheus_client import start_http_server
 from prometheus_client.core import REGISTRY, CounterMetricFamily, GaugeMetricFamily
-from pythonjsonlogger.json import JsonFormatter
 from qbittorrentapi import Client, TorrentStates
+
+try:
+    from pythonjsonlogger.json import JsonFormatter
+except ImportError:
+    # python-json-logger before 3.1 (exporter image v1.6.0, which an install
+    # can still hold in .env) has no pythonjsonlogger.json.
+    from pythonjsonlogger.jsonlogger import JsonFormatter
 
 faulthandler.enable()
 logger = logging.getLogger()
