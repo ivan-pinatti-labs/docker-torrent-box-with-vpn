@@ -84,6 +84,11 @@ def rename(env_lines: list[str]) -> tuple[list[str], list[tuple[str, str]]]:
     lines = [
         replaced.get(index, line) for index, line in enumerate(env_lines) if index not in drop
     ]
+    # A value that refers to an old name (LOG_ROTATOR_GID=${LOG_ROTATOR_UID})
+    # follows it to the new one, or it would point at a name no longer set.
+    if moved:
+        reference = re.compile(r"\$\{?(" + "|".join(map(re.escape, RENAMED)) + r")\b\}?")
+        lines = [reference.sub(lambda m: "${" + RENAMED[m[1]] + "}", line) for line in lines]
     return lines, moved
 
 

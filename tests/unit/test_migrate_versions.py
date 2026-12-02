@@ -288,3 +288,14 @@ def test_an_indented_old_name_counts_as_its_last_assignment(migrate, tmp_path):
     assert migrate.main([]) == 0
 
     assert env.read_text() == "CRON_LOG_ROTATOR_PROFILE=disabled\n"
+
+
+def test_a_reference_to_an_old_name_follows_the_rename(migrate, tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("LOG_ROTATOR_UID=1504\nLOG_ROTATOR_GID=${LOG_ROTATOR_UID}\n")
+
+    assert migrate.main([]) == 0
+
+    assert env.read_text() == (
+        "CRON_LOG_ROTATOR_UID=1504\nCRON_LOG_ROTATOR_GID=${CRON_LOG_ROTATOR_UID}\n"
+    )

@@ -1085,7 +1085,8 @@ nginx_disabled_apps:
 # Only this project's: matched by its compose project label as well as by name.
 .PHONY: remove_legacy_log_rotator
 remove_legacy_log_rotator:
-	@legacy="$$($(RUNTIME) ps -a -q --filter label=com.docker.compose.project=$(COMPOSE_PROJECT_NAME) --filter 'name=^$(CONTAINER_PREFIX)log_rotator$$' 2>/dev/null)"; \
+	@legacy="$$($(RUNTIME) ps -a -q --filter label=com.docker.compose.project=$(COMPOSE_PROJECT_NAME) --filter 'name=^$(CONTAINER_PREFIX)log_rotator$$')" \
+		|| { echo "ERROR: could not list containers to check for a leftover $(CONTAINER_PREFIX)log_rotator."; exit 1; }; \
 	if [ -n "$$legacy" ]; then \
 		echo "Removing $(CONTAINER_PREFIX)log_rotator, now cron_log_rotator..."; \
 		$(RUNTIME) rm -f $$legacy >/dev/null; \
@@ -1158,7 +1159,7 @@ start_observability: storage_guard podman_userns_guard permissions_repair nginx_
 
 stop: stop_all
 
-stop_all:
+stop_all: remove_legacy_log_rotator
 	@echo "Stopping containers (if they are running)..."
 	@$(COMPOSE) $(STOP_COMPOSE_FILES) --profile enabled stop
 
