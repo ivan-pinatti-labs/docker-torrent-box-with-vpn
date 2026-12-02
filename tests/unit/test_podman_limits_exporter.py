@@ -215,6 +215,75 @@ def test_build_metrics_reads_swap_from_the_cgroup(
     assert "# TYPE podman_container_swap_usage_bytes gauge" in lines
 
 
+MEMORY_STAT = """\
+anon 33554432
+file 201326592
+kernel 4194304
+shmem 0
+active_anon 30000000
+inactive_anon 3554432
+active_file 180000000
+inactive_file 21326592
+"""
+
+
+def test_read_anon(exporter, tmp_path):
+    """The anon line only, not active_anon or the page cache in file (#482)."""
+    (tmp_path / "memory.stat").write_text(MEMORY_STAT)
+    assert exporter.read_anon(tmp_path) == 33554432
+
+
+@pytest.mark.parametrize(
+    "stat",
+    [
+        "file 201326592\nactive_anon 30000000\n",  # no anon line
+        "anon\n",  # no value
+        "anon x\n",  # not a number
+        "anon -1\n",
+        "",
+    ],
+)
+def test_read_anon_is_none_without_a_usable_line(exporter, tmp_path, stat):
+    (tmp_path / "memory.stat").write_text(stat)
+    assert exporter.read_anon(tmp_path) is None
+
+
+def test_read_anon_is_none_without_the_file(exporter, tmp_path):
+    assert exporter.read_anon(tmp_path) is None
+    assert exporter.read_anon(None) is None
+
+
+def test_build_metrics_reads_anon_from_the_cgroup(
+    exporter, podman_api, tmp_path, monkeypatch
+):
+    """A container whose memory.stat cannot be read is left out rather than
+    reported as 0, so the memory alert falls back to its total usage."""
+    monkeypatch.setattr(exporter, "CGROUP_ROOT", tmp_path)
+    scope = tmp_path / "user" / "aaaa"
+    scope.mkdir(parents=True)
+    (scope / "memory.stat").write_text(MEMORY_STAT)
+    podman_api["/v4.0.0/libpod/containers/json?all=false"] = [
+        {"Id": "aaaa", "Names": ["prometheus"]},
+        {"Id": "bbbb", "Names": ["gone"]},
+        {"Id": "cccc", "Names": ["pathless"]},
+    ]
+    podman_api["/v4.0.0/libpod/containers/aaaa/json"] = {
+        "State": {"CgroupPath": "/user/aaaa"}
+    }
+    podman_api["/v4.0.0/libpod/containers/bbbb/json"] = {
+        "State": {"CgroupPath": "/user/bbbb"}
+    }
+    podman_api["/v4.0.0/libpod/containers/cccc/json"] = {}
+    body, complete = exporter.build_metrics()
+    lines = body.decode().splitlines()
+    assert 'podman_container_mem_anon_bytes{name="prometheus"} 33554432' in lines
+    assert "# TYPE podman_container_mem_anon_bytes gauge" in lines
+    anon = [line for line in lines if line.startswith("podman_container_mem_anon")]
+    assert len(anon) == 1
+    # An unreadable cgroup is not a failed Podman lookup.
+    assert complete is True
+
+
 def test_get_metrics_caches_for_the_ttl(exporter, monkeypatch):
     calls = []
 

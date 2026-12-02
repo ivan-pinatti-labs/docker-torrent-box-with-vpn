@@ -3,10 +3,11 @@
 # Copyright 2022 Ivan Pinatti
 """
 Prometheus exporter for per-container resource limits (CPU, PIDs) from the Podman API,
-and per-container swap from each container's cgroup, which the Podman API does not
-report (#459).
+and per-container swap (#459) and anonymous memory (#482) from each container's cgroup,
+which the Podman API does not report.
 Exposes podman_container_cpu_limit_vcpus, podman_container_pids_limit,
-podman_container_swap_usage_bytes and podman_container_swap_limit_bytes on :9889/metrics.
+podman_container_swap_usage_bytes, podman_container_swap_limit_bytes and
+podman_container_mem_anon_bytes on :9889/metrics.
 Results are cached for 30s to avoid hammering the Podman socket on every scrape.
 """
 
@@ -76,6 +77,24 @@ def read_swap(directory: Path | None) -> tuple[int | None, int | None]:
     return values[0], values[1]
 
 
+def read_anon(directory: Path | None) -> int | None:
+    """The anon line of memory.stat: memory the kernel cannot drop, unlike the
+    page cache that podman_container_mem_usage_bytes also counts (#482). None
+    when the file or the line cannot be read."""
+    if directory is None:
+        return None
+    try:
+        text = (directory / "memory.stat").read_text()
+    except OSError:
+        return None
+    for line in text.splitlines():
+        key, _, value = line.partition(" ")
+        if key == "anon":
+            value = value.strip()
+            return int(value) if value.isdigit() else None
+    return None
+
+
 def build_metrics() -> tuple[bytes, bool]:
     """The metrics body, and whether every container's details were read.
 
@@ -101,6 +120,10 @@ def build_metrics() -> tuple[bytes, bool]:
         "# HELP podman_container_swap_limit_bytes Swap limit from the container's cgroup (absent when unlimited).",
         "# TYPE podman_container_swap_limit_bytes gauge",
     ]
+    anon_lines = [
+        "# HELP podman_container_mem_anon_bytes Anonymous memory, from the container's cgroup.",
+        "# TYPE podman_container_mem_anon_bytes gauge",
+    ]
     for c in containers:
         cid = c.get("Id", "")
         names = c.get("Names") or [cid[:12]]
@@ -119,14 +142,18 @@ def build_metrics() -> tuple[bytes, bool]:
             f'podman_container_cpu_limit_vcpus{{name="{name}"}} {vcpus:.4f}'
         )
         pids_lines.append(f'podman_container_pids_limit{{name="{name}"}} {int(pids)}')
-        used, limit = read_swap(cgroup_dir(cgroup_path))
+        directory = cgroup_dir(cgroup_path)
+        used, limit = read_swap(directory)
         if used is not None:
             swap_lines.append(f'podman_container_swap_usage_bytes{{name="{name}"}} {used}')
         if limit is not None:
             swap_limit_lines.append(
                 f'podman_container_swap_limit_bytes{{name="{name}"}} {limit}'
             )
-    lines = cpu_lines + pids_lines + swap_lines + swap_limit_lines
+        anon = read_anon(directory)
+        if anon is not None:
+            anon_lines.append(f'podman_container_mem_anon_bytes{{name="{name}"}} {anon}')
+    lines = cpu_lines + pids_lines + swap_lines + swap_limit_lines + anon_lines
     return ("\n".join(lines) + "\n").encode(), complete
 
 

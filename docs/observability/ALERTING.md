@@ -13,7 +13,7 @@ conditions that only change over hours/days), Gluetun Alerts (1m), and Arr Impor
 | **Rule** | **Condition** | **Pending for** | **Severity** |
 | -------- | ------------- | --------------- | ------------ |
 | Container CPU > 90% | Per-container CPU averaged over 5 m exceeds 90% of all host cores | 5 m | (default) |
-| Container Memory > 80% | Per-container memory vs. configured limit exceeds 80% | 5 m | (default) |
+| Container Memory > 80% | Per-container anonymous memory (total usage where it is not reported) vs. configured limit exceeds 80% | 5 m | (default) |
 | Host Disk > 80% | Any real filesystem (excl. rootfs) above 80% used | 10 m | warning |
 | Host Disk > 90% | Any real filesystem above 90% used | 5 m | critical |
 | node_exporter Down | Prometheus cannot scrape `node_exporter` | 5 m | critical |
@@ -34,6 +34,14 @@ Container metrics come from `podman_exporter` rather than cAdvisor. In rootless 
 only exposes the root cgroup and cannot provide per-container breakdowns. The CPU and memory
 queries join `podman_container_*` metrics with `podman_container_info` using
 `* on(id) group_left(name)` to produce human-readable container names in alert messages.
+
+Container Memory > 80% counts anonymous memory, `podman_container_mem_anon_bytes` from
+`podman_limits_exporter`, which is what leads to an OOM kill. `podman_container_mem_usage_bytes`
+also counts active page cache, which fills whatever limit it is given and which the kernel drops
+at the limit: Prometheus mapping its TSDB for a long dashboard range, or Alloy reading logs, held
+it above 80% with nothing at risk (#482). Where `podman_limits_exporter` reports no anonymous
+memory for a container (it is not enabled, it is restarting, or that cgroup cannot be read), the
+rule uses the total usage instead, so it keeps working with `podman_exporter` alone.
 
 qBittorrent Port Mismatch compares `qbittorrent_listen_port` with `gluetun_forwarded_port`,
 which the qBittorrent exporter reads from gluetun's control server (`GET /v1/portforward`, in

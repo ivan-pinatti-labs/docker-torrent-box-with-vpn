@@ -129,6 +129,23 @@ def _rule(title: str) -> dict:
     return next(rule for rule in _rules() if rule["title"] == title)
 
 
+def test_memory_alert_counts_anonymous_memory():
+    """Page cache fills any limit and is dropped at it, so it is not what
+    leads to an OOM kill (#482)."""
+    rule = _rule("Container Memory > 80%")
+    (expr,) = _exprs(rule)
+    numerator, _, denominator = expr.partition("\n/ ")
+    assert denominator, expr
+    # Anonymous memory first, so `or` keeps it wherever it is reported, and the
+    # total usage only for a container it is missing for.
+    anon = numerator.index("sum by (name) (podman_container_mem_anon_bytes)")
+    fallback = numerator.index("or sum by (name)")
+    assert anon < fallback < numerator.index("podman_container_mem_usage_bytes")
+    assert "podman_container_mem_limit_bytes" in denominator
+    assert "mem_anon" not in denominator
+    assert "anonymous memory" in rule["annotations"]["description"]
+
+
 def test_import_failed_watches_the_arr_queues():
     """Finished downloads stuck before import, per app, from exportarr (#556)."""
     (expr,) = _exprs(_rule("Import Failed > 6 Hours"))
