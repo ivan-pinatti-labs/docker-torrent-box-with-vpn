@@ -196,7 +196,8 @@ def test_qbittorrent_seed_queueing(key, expected):
 
 def test_qbittorrent_seed_queue_caps_leave_room():
     """The total cap counts slow torrents, so it sits above the download and
-    upload caps together: dead downloads cannot hold every slot (#516)."""
+    upload caps together: a few dead downloads no longer hold every slot,
+    though enough of them at once still can (#516)."""
     caps = {key: value for key, _, value in QBITTORRENT_QUEUEING}
     assert caps["Session\\MaxActiveTorrents"] > (
         caps["Session\\MaxActiveDownloads"] + caps["Session\\MaxActiveUploads"]
