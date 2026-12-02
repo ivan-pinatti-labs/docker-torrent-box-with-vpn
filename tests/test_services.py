@@ -7,6 +7,7 @@ import urllib3
 import conftest
 from conftest import (
     QBITTORRENT_EXCLUDED_FILE_NAMES,
+    QBITTORRENT_QUEUE_CAPS,
     QBITTORRENT_QUEUEING,
     QBITTORRENT_TRACKER_LIST,
     SERVICES,
@@ -14,6 +15,7 @@ from conftest import (
     is_download_client_unreachable,
     is_enabled,
     qbittorrent_preferences,
+    queue_caps_leave_room,
     read_api_key,
     service_base_url,
     skip_if_not_running,
@@ -281,6 +283,23 @@ def test_qbittorrent_queueing(running_containers):
     expected = {name: value for _, name, value in QBITTORRENT_QUEUEING}
     actual = {name: preferences.get(name) for name in expected}
     assert actual == expected, "qBittorrent's queue settings differ from its seed"
+
+
+def test_qbittorrent_queue_caps_leave_room(running_containers):
+    """The running total cap sits above the download and upload caps together
+    (#516). The values themselves may be tuned in the WebUI;
+    test_qbittorrent_seed_queue_caps_leave_room checks the seeded ones."""
+    if not is_enabled("qbittorrent"):
+        pytest.skip("qbittorrent profile is disabled")
+    skip_if_not_running("qbittorrent", running_containers)
+
+    preferences = qbittorrent_preferences()
+    caps = {name: preferences.get(name) for _, name, _ in QBITTORRENT_QUEUE_CAPS}
+    assert queue_caps_leave_room(
+        caps["max_active_downloads"],
+        caps["max_active_uploads"],
+        caps["max_active_torrents"],
+    ), f"qBittorrent's total queue cap leaves no room for slow torrents: {caps}"
 
 
 def test_qbittorrent_adds_the_tracker_list(running_containers):

@@ -707,14 +707,21 @@ def container_http(
 # qBittorrent's torrent queue, as qBittorrent.conf.example seeds it: each
 # setting's [BitTorrent] key in qBittorrent.conf, its name in the WebUI API's
 # app/preferences, and the value both should hold. Slow torrents do not count
-# toward the active limits, so a stalled torrent does not hold a slot that a
-# live one could use, and that only applies with the queue itself on.
+# toward the download and upload limits, so a stalled torrent does not hold a
+# download or upload slot that a live one could use, and that only applies
+# with the queue itself on. They still count toward the total (below).
 #
 # The three thresholds that decide what counts as slow are pinned rather than
 # left to qBittorrent's defaults (#126). They are pinned at those defaults
 # (2 KiB/s down, 2 KiB/s up, 60 seconds, unchanged through 5.2.4), so
 # behaviour stays as it was, but a release that changes a default no longer
 # changes it here unannounced.
+#
+# The slow torrent exemption covers the download and upload caps only. The
+# total cap is libtorrent's active_limit, which counts slow torrents too, so
+# with it no higher than the other two together (10 against 5 and 5) a few
+# dead downloads (no seeders, or stuck fetching metadata) and the seeds held
+# every slot: healthy downloads stayed queued and nothing seeded (#516).
 QBITTORRENT_QUEUEING = [
     ("Session\\QueueingSystemEnabled", "queueing_enabled", True),
     ("Session\\IgnoreSlowTorrentsForQueueing", "dont_count_slow_torrents", True),
@@ -722,6 +729,29 @@ QBITTORRENT_QUEUEING = [
     ("Session\\SlowTorrentsUploadRate", "slow_torrent_ul_rate_threshold", 2),
     ("Session\\SlowTorrentsInactivityTimer", "slow_torrent_inactive_timer", 60),
 ]
+
+# The caps, same shape. The seed holds these values exactly; a running
+# qBittorrent only has to keep the total above the other two together, since
+# the README tells an install to tune them in the WebUI.
+QBITTORRENT_QUEUE_CAPS = [
+    ("Session\\MaxActiveDownloads", "max_active_downloads", 5),
+    ("Session\\MaxActiveUploads", "max_active_uploads", 10),
+    ("Session\\MaxActiveTorrents", "max_active_torrents", 25),
+]
+
+
+def queue_caps_leave_room(downloads: int, uploads: int, total: int) -> bool:
+    """Whether the total cap leaves room above the download and upload caps.
+
+    qBittorrent takes -1 (any negative) for no limit. An unlimited total
+    always leaves room; a finite total cannot sit above an unlimited download
+    or upload cap.
+    """
+    if total < 0:
+        return True
+    if downloads < 0 or uploads < 0:
+        return False
+    return total > downloads + uploads
 
 
 # TrackersList's qBittorrent feed, which qBittorrent.conf.example turns on

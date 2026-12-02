@@ -10,11 +10,13 @@ from conftest import (
     NGINX_TEMPLATE,
     NOT_IN_SERVICES,
     QBITTORRENT_EXCLUDED_FILE_NAMES,
+    QBITTORRENT_QUEUE_CAPS,
     QBITTORRENT_QUEUEING,
     QBITTORRENT_TRACKER_LIST,
     SERVICES,
     cleanuparr_failed_import_patterns,
     nginx_map,
+    queue_caps_leave_room,
 )
 
 REPO_ROOT = Path(__file__).parent.parent
@@ -195,6 +197,47 @@ def test_qbittorrent_seed_queueing(key, expected):
     parser.read_string(text)
 
     assert parser.get("BitTorrent", key) == str(expected).lower()
+
+
+def test_qbittorrent_seed_queue_caps_leave_room():
+    """The total cap counts slow torrents, so it sits above the download and
+    upload caps together: a few dead downloads no longer hold every slot,
+    though enough of them at once still can (#516)."""
+    parser = configparser.ConfigParser(strict=False, interpolation=None)
+    # qBittorrent's keys are case sensitive; configparser lowercases by default.
+    parser.optionxform = str
+    parser.read_string(
+        (
+            REPO_ROOT
+            / "configs/qbittorrent/config/qBittorrent/qBittorrent.conf.example"
+        ).read_text()
+    )
+    caps = {
+        key: parser.getint("BitTorrent", key) for key, _, _ in QBITTORRENT_QUEUE_CAPS
+    }
+    assert caps == {key: value for key, _, value in QBITTORRENT_QUEUE_CAPS}
+    assert queue_caps_leave_room(
+        caps["Session\\MaxActiveDownloads"],
+        caps["Session\\MaxActiveUploads"],
+        caps["Session\\MaxActiveTorrents"],
+    )
+
+
+@pytest.mark.parametrize(
+    ("downloads", "uploads", "total", "expected"),
+    [
+        (5, 10, 25, True),
+        (5, 10, 15, False),  # equal to the two together: the #516 deadlock
+        (5, 5, 10, False),  # the caps the seed used to ship
+        (5, 10, -1, True),  # unlimited total
+        (-1, 10, 25, False),  # unlimited downloads under a finite total
+        (5, -1, 25, False),  # unlimited uploads under a finite total
+        (-1, -1, -1, True),
+    ],
+)
+def test_queue_caps_leave_room(downloads, uploads, total, expected):
+    """-1 is qBittorrent's no limit, which a plain sum gets wrong."""
+    assert queue_caps_leave_room(downloads, uploads, total) is expected
 
 
 @pytest.mark.parametrize(
