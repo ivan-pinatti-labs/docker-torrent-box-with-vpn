@@ -545,6 +545,7 @@ FILTERS = {
     "select(.LibraryOptions.MetadataSavers != [] or .LibraryOptions.SaveLocalMetadata != false) | .ItemId": (
         jellyfin_metadata_savers
     ),
+    'type == "array"': lambda d, a: [isinstance(d, list)],
     ".[] | select(.ItemId == $id) | .Name": lambda d, a: [
         lib["Name"] for lib in d if lib["ItemId"] == a["id"]
     ],

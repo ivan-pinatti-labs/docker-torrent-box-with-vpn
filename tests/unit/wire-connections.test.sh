@@ -1359,6 +1359,17 @@ check "a library list that cannot be read fails the job" 0 out \
   "[Jellyfin] ERROR: could not read its library list." "[setup]   - jellyfin (exit 1)"
 
 deployment
+rule "${JELLYFIN_LIBRARIES}" 0 $'{}\n200'
+run
+check "and so does an answer that is not a list" 0 out "[Jellyfin] ERROR: could not read its library list."
+
+# A list jq can read but whose libraries it cannot walk.
+deployment
+rule "${JELLYFIN_LIBRARIES}" 0 $'[1]\n200'
+run
+check "and a list it cannot walk" 0 out "[Jellyfin] ERROR: could not read its library list."
+
+deployment
 rule "${JELLYFIN_LIBRARIES}" 0 "[$(jellyfin_library 'TV Shows' lib-tv '["Nfo"]' true)]"$'\n200'
 rule 'exec jellyfin curl -sS --fail --max-time 60 -X POST .*/Library/VirtualFolders/LibraryOptions$' 22 ""
 run

@@ -510,8 +510,10 @@ ensure_jellyfin_metadata_savers() {
     return 1
   fi
   # By id, which is a GUID: a library's name can hold anything.
+  # A list, not just anything jq reads: {} or an empty body has no libraries
+  # to walk, and would pass as none needing a change.
   program=$(jellyfin_metadata_savers_jq)
-  if ! ids=$(jq -r "$program" <<<"$libraries" 2>/dev/null); then
+  if ! jq -e 'type == "array"' <<<"$libraries" >/dev/null 2>&1 || ! ids=$(jq -r "$program" <<<"$libraries" 2>/dev/null); then
     echo "[Jellyfin] ERROR: could not read its library list."
     return 1
   fi
