@@ -148,6 +148,7 @@ check its output the first time.
 
 | Date | Image | Version and build | Digest | Pull request | Notes |
 | --- | --- | --- | --- | --- | --- |
+| 2026-12-02 | qBittorrent exporter | `v1.8.0` | `sha256:f27cc3b3...` | #598 | From `v1.6.0`, pushed about a month earlier. Its qbittorrent-api accepts the empty `204` login reply qBittorrent 5.2 sends, which `v1.6.0` reported as a failed login (#472). `exporter_extended.py` runs on it unchanged |
 | 2026-11-03 | cleanuparr | `2.10.12` | `sha256:d0212e4c...` | #398 | First pin, added with the service. Built 2026-10-18 |
 | 2026-10-21 | whisparr | `3.6.5-release.1886`, build `v3-7fb9b23` | `sha256:ddc89f9a...` | #323 | First release by hand, one build back: `v3` itself was a day old. Needed the setup and healthcheck changes above |
 
