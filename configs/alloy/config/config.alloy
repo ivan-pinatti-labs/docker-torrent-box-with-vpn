@@ -457,44 +457,6 @@ loki.process "audiobookshelf" {
   }
 }
 
-// Calibre-Web, whose log sits in its config folder beside its database:
-//   [2026-12-02 15:28:41,227]  WARN {config_sql.py:365} message
-// A Python warning or traceback follows on lines of its own.
-local.file_match "calibreweb" {
-  path_targets = [{"__path__" = "/calibreweblogs/calibre-web.log"}]
-}
-
-loki.source.file "calibreweb" {
-  targets    = local.file_match.calibreweb.targets
-  forward_to = [loki.process.calibreweb.receiver]
-}
-
-loki.process "calibreweb" {
-  forward_to = [loki.process.redact.receiver]
-
-  stage.static_labels {
-    values = {
-      job     = "calibre-web",
-      service = "calibre-web",
-    }
-  }
-
-  stage.multiline {
-    firstline     = `^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}\] `
-    max_wait_time = "3s"
-  }
-
-  stage.regex {
-    expression = `^\[[^\]]+\]\s+(?P<level>[A-Z]+) `
-  }
-
-  stage.labels {
-    values = {
-      level = "",
-    }
-  }
-}
-
 // Every source above goes through here before Loki: API keys, passwords,
 // tokens, cookies and tracker passkeys are replaced with <redacted>, whatever
 // the app's own log level (#540). stage.replace swaps each capture group
@@ -504,42 +466,77 @@ loki.process "calibreweb" {
 loki.process "redact" {
   forward_to = [loki.write.default.receiver]
 
-  // key=value in a query string, a command line or a config dump:
-  // apikey=, api_key=, internalApiKey=, token=, passkey=, password=,
-  // torrent_pass=.
+  // The secrets' names, as they appear in keys, flags and headers.
+  // A value is replaced whole, up to its closing quote, or for a bare one up
+  // to the next space (and & in a query string), so a password holding ; , or
+  // a quote is not cut short.
+
+  // JSON escaped inside a JSON message (Audiobookshelf): \"password\":\"...\".
   stage.replace {
-    expression = `(?i)(?:api_?key|access_?token|token|passkey|password|passwd|pass|pwd|secret)=([^&\s"'<>,;]+)`
+    expression = `(?i)\\"(?:api[-_]?key|x-api-key|x-emby-token|access_?token|token|passkey|password|secret|cookie|authorization)\\"\s*:\s*\\"((?:[^"\\]|\\[^"])+)\\"`
     replace    = "<redacted>"
   }
 
-  // The same in JSON, also JSON escaped inside a message (Audiobookshelf):
-  // "apiKey": "...", "X-Api-Key": "...", \"password\":\"...\".
+  // JSON and Python dicts: "apiKey": "...", {'X-Api-Key': '...'}.
   stage.replace {
-    expression = `(?i)\\?"(?:api_?key|x-api-key|access_?token|token|passkey|password|secret|cookie|authorization)\\?"\s*:\s*\\?"([^"\\]+)`
+    expression = `(?i)["'](?:api[-_]?key|x-api-key|x-emby-token|access_?token|token|passkey|password|secret|cookie|authorization)["']\s*:\s*(?:"((?:[^"\\]|\\.)+)"|'([^']+)')`
     replace    = "<redacted>"
   }
 
-  // Headers: X-Api-Key: ..., Cookie: ..., Authorization: ... (the scheme's
-  // credentials are caught by the rule after this one).
+  // key=value in a query string, a command line or a config dump: apikey=,
+  // api-key=, internalApiKey=, token=, passkey=, password=, torrent_pass=.
+  // Quoted first, then bare.
   stage.replace {
-    expression = `(?i)\b(?:x-api-key|cookie|set-cookie)\s*:\s*([^\s,;]+)`
+    expression = `(?i)(?:api[-_]?key|access_?token|token|passkey|password|passwd|pass|pwd|secret)=(?:"([^"]+)"|'([^']+)')`
     replace    = "<redacted>"
   }
 
   stage.replace {
-    expression = `(?i)\b(?:bearer|basic|mediabrowser token=)\s*"?([A-Za-z0-9._~+/=-]{8,})`
+    expression = `(?i)(?:api[-_]?key|access_?token|token|passkey|password|passwd|pass|pwd|secret)=([^&\s"'\\]+)`
     replace    = "<redacted>"
   }
 
-  // calibredb ... --password <password>, as a command line or as the Python
+  // Cookie and Set-Cookie headers, every cookie in them: up to the end of the
+  // line, or of the JSON string the header sits in.
+  stage.replace {
+    expression = `(?i)\b(?:cookie|set-cookie)\s*:\s*([^"\\\r\n]+)`
+    replace    = "<redacted>"
+  }
+
+  // Key headers: X-Api-Key, ApiKey, X-Emby-Token, X-MediaBrowser-Token.
+  stage.replace {
+    expression = `(?i)\b(?:x-api-key|api[-_]?key|x-emby-token|x-mediabrowser-token)\s*:\s*([^\s,;"'\\]+)`
+    replace    = "<redacted>"
+  }
+
+  // Authorization: Bearer, Basic or Token credentials, and a bare Bearer
+  // token long enough to be one (not the word after "Basic" in a sentence).
+  stage.replace {
+    expression = `(?i)\bauthorization\s*:\s*(?:bearer|basic|token)\s+([^\s,;"'\\]+)`
+    replace    = "<redacted>"
+  }
+
+  stage.replace {
+    expression = `(?i)\bbearer\s+([A-Za-z0-9._~+/=-]{16,})`
+    replace    = "<redacted>"
+  }
+
+  // Jellyfin's Token="..." wherever it sits among Client, Device and the rest
+  // of its Authorization header.
+  stage.replace {
+    expression = `(?i)\btoken=\\?"([^"\\]+)`
+    replace    = "<redacted>"
+  }
+
+  // calibredb ... --password <password>, quoted or bare, or as the Python
   // list LazyLibrarian logs it in: '--password', '<password>'.
   stage.replace {
-    expression = `--password[=\s]+([^\s'"]+)`
+    expression = `--password(?:=|\s+)(?:"([^"]+)"|'([^']+)'|([^\s'"]\S*))`
     replace    = "<redacted>"
   }
 
   stage.replace {
-    expression = `['"]--password['"],\s*['"]([^'"]+)['"]`
+    expression = `['"]--password['"],\s*(?:'([^']+)'|"([^"]+)")`
     replace    = "<redacted>"
   }
 

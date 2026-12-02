@@ -193,9 +193,6 @@ services:
       - ${CONFIG_FOLDER}/nzbhydra2/config/logs:/nzbhydra2logs:ro
       - ${CONFIG_FOLDER}/jellyfin/config/log:/jellyfinlogs:ro
       - ${CONFIG_FOLDER}/audiobookshelf/metadata/logs:/audiobookshelflogs:ro
-      # Calibre-Web writes its log beside its database, so the folder comes
-      # whole; Alloy reads only calibre-web.log from it.
-      - ${CONFIG_FOLDER}/calibre-web/config:/calibreweblogs:ro
       - ${CONFIG_FOLDER}/alloy/config/config.alloy:/etc/alloy/config.alloy:ro,z
       - ${STORAGE_FOLDER}/alloy/data:/alloy-data:z
     healthcheck:

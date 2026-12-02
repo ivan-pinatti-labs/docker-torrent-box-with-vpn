@@ -8,6 +8,7 @@ Alloy's regular expressions are RE2; these rules use nothing Python's re reads
 differently.
 """
 
+import json
 import re
 from pathlib import Path
 
@@ -202,6 +203,7 @@ CLEAN = [
     "specified. I will not work very well due to api limits - http://api.comicvine.com/",
     '[2026-12-02 15:28:40.314 +00:00] [INF] [11] Main: Jellyfin version: "10.11.11"',
     "2026-12-02 15:28:43,929 ERROR: Config[HC_KEY]: read_error [configtypes.py:891 (MAIN)]",
+    "2026-12-02 15:28:44,000 INFO: Loaded Basic Settings for indexer [config.py:1 (MAIN)]",
     '{"timestamp":"2026-12-02 15:28:39.796","source":"Server.js:223","message":"=== Starting Server ===",'
     '"levelName":"INFO","level":2}',
 ]
@@ -215,13 +217,19 @@ def test_ordinary_lines_are_left_alone(line):
 def test_every_source_goes_through_redaction():
     """Nothing reaches the writer except through loki.process "redact"."""
     text = ALLOY.read_text()
-    writers = re.findall(r"forward_to = \[loki\.write\.default\.receiver\]", text)
-    assert len(writers) == 1
+    # The writer is named once, anywhere, and that once is inside "redact": a
+    # second receiver on any list would ship raw copies.
+    assert text.count("loki.write.default.receiver") == 1
     assert "loki.write.default.receiver" in _block("redact")
     processes = re.findall(r'loki\.process "([^"]+)"', text)
     for name in processes:
         if name != "redact":
             assert "forward_to = [loki.process.redact.receiver]" in _block(name), name
+    # Every file source feeds a loki.process of its own, nothing else.
+    for source, targets in re.findall(
+        r'loki\.source\.file "([^"]+)" \{.*?forward_to\s*=\s*\[([^\]]*)\]', text, re.S
+    ):
+        assert targets.strip() == f"loki.process.{source}.receiver", source
 
 
 @pytest.mark.parametrize(
@@ -235,7 +243,6 @@ def test_every_source_goes_through_redaction():
         ("/nzbhydra2logs", "/nzbhydra2logs/{nzbhydra2,wrapper}.log"),
         ("/jellyfinlogs", "/jellyfinlogs/log_*.log"),
         ("/audiobookshelflogs", "/audiobookshelflogs/daily/*.txt"),
-        ("/calibreweblogs", "/calibreweblogs/calibre-web.log"),
     ],
 )
 def test_each_app_log_is_mounted_and_tailed(mount, pattern):
@@ -272,11 +279,6 @@ LEVELS = [
         "INFO",
     ),
     ("jellyfin", "[2026-12-02 15:28:40.106 +00:00] [INF] [4] Emby.Server: x", "INF"),
-    (
-        "calibreweb",
-        "[2026-12-02 15:28:41,227]  WARN {config_sql.py:365} Log path not valid",
-        "WARN",
-    ),
 ]
 
 
@@ -290,6 +292,51 @@ def test_level_label_is_the_level(process, line, level):
     ]
     match = re.search(expression, line)
     assert match and match.group("level") == level
+
+
+# Headers, dicts and values the plain samples above do not cover: each line
+# holds SECRET once, in a form one of the apps (or its HTTP client) writes.
+SECRET = "S3cr" * 6  # pragma: allowlist secret
+MORE = [
+    # Jellyfin's full Authorization header, the token last.
+    'Authorization: [REDACTED:curl-auth-header] Client="Jellyfin Web", Device="Firefox", '
+    f'DeviceId="abc", Version="10.11", Token="{SECRET}"',
+    f"X-Emby-Token: {SECRET}",
+    f"X-MediaBrowser-Token: {SECRET}",
+    f"ApiKey: {SECRET}",
+    f"GET /api?api-key={SECRET}&q=x",
+    f"Authorization: Token {SECRET}",
+    f"Authorization: Basic {SECRET}",
+    # Python dict reprs, as Bazarr and LazyLibrarian log them.
+    f"headers={{'X-Api-Key': '{SECRET}'}}",
+    f"{{'apikey': '{SECRET}', 'host': 'sonarr'}}",
+    # Every cookie in the header, not only the first.
+    f"Cookie: theme=dark; sessionid={SECRET}",
+    # Quoted values, and a password with punctuation in it.
+    f'calibredb add --password "{SECRET} and more" /b.epub',
+    f"password='{SECRET}'",
+    f"password={SECRET};x,y&next=1",
+]
+
+
+@pytest.mark.parametrize("line", MORE)
+def test_secrets_in_headers_dicts_and_quotes(line):
+    redacted = _redact(line)
+    assert SECRET not in redacted, redacted
+
+
+def test_escaped_json_stays_valid_json():
+    """Redacting inside an Audiobookshelf message must not eat its quotes."""
+    line = json.dumps(
+        {
+            "timestamp": "2026-12-02 15:47:00.000",
+            "message": f"request {json.dumps({'password': SECRET})} Cookie: a=1; b={SECRET}",
+            "levelName": "DEBUG",
+        }
+    )
+    redacted = _redact(line)
+    assert SECRET not in redacted
+    assert json.loads(redacted)["levelName"] == "DEBUG"
 
 
 # cspell:enable

@@ -169,16 +169,23 @@ searchable for `LOKI_RETENTION_PERIOD`:
 | `nzbhydra2` | `nzbhydra2/config/logs/nzbhydra2.log` and `wrapper.log` (label `logfile`) | Java stack traces |
 | `jellyfin` | `jellyfin/config/log/log_YYYYMMDD.log` | .NET exceptions |
 | `audiobookshelf` | `audiobookshelf/metadata/logs/daily/*.txt`, one JSON object a line | none |
-| `calibre-web` | `calibre-web/config/calibre-web.log` | Python warnings and tracebacks |
 
 Each gets a `level` label from its own format (`Info`, `INFO`, `INF`, as the app writes it), and
 keeps a multi-line entry whole. Only Jellyfin writes an offset with its time, so its entries keep
 their own; the others keep the time Alloy read them, within seconds of when they were written
-since the files are tailed live. Each folder is mounted read only, and `permissions.yml` creates it
-owned by its app before anything starts. Calibre-Web writes its log beside its database, so its
-whole config folder is mounted, and Alloy reads only `calibre-web.log` from it. Apps that log only
-to their container's output (gluetun, Homepage, FlareSolverr, Recyclarr, the exporters) are not
-collected: that would need the Podman socket in Alloy.
+once the files are tailed live. The first time Alloy runs with these sources, it reads each file
+already on disk from its start, so those older entries are stored with that start's time: search
+by the time in the line itself for anything before it. (Reading from the end instead,
+`tail_from_end`, would also skip the first lines of every new daily file, so it is not used.) Each
+folder is mounted read only, and `permissions.yml` creates it owned by its app before anything
+starts.
+
+Not collected:
+
+- Calibre-Web, which writes its log beside its user database (`app.db`, password hashes
+  included). Mounting that folder would give Alloy the hashes too.
+- Apps that log only to their container's output (gluetun, Homepage, FlareSolverr, Recyclarr,
+  the exporters): that would need the Podman socket in Alloy.
 
 ### Secrets are redacted before Loki
 
