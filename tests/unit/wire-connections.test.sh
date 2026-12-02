@@ -197,7 +197,9 @@ EOF
   rule 'calibre-server --userdb \S+ --manage-users -- list$' 0 $'calibre\n'
   # Jellyfin, set up, with its key and BaseUrl in place.
   rule 'exec jellyfin curl .*/System/Info/Public$' 0 '{"StartupWizardCompleted": true}'
-  rule '/Users/AuthenticateByName$' 0 '{"AccessToken": "jellyfin-token"}'
+  # Only the Authorization header logs in: Jellyfin 12 answers the legacy
+  # X-Emby-Authorization one with 400 (#537).
+  rule ' -H Authorization: MediaBrowser Client=.*/Users/AuthenticateByName$' 0 '{"AccessToken": "jellyfin-token"}'
   rule 'jellyfin curl -sS --fail -H Authorization: MediaBrowser Token="jellyfin-token" \S+/Auth/Keys$' 0 \
     '{"Items": [{"AccessToken": "other-key", "DateCreated": "2"}, {"AccessToken": "jellyfin-key", "DateCreated": "1"}]}'
   rule 'jellyfin curl -sS --fail -H Authorization: MediaBrowser Token="jellyfin-token" \S+/System/Configuration/network$' 0 \

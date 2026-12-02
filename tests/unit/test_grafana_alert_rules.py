@@ -129,6 +129,21 @@ def _rule(title: str) -> dict:
     return next(rule for rule in _rules() if rule["title"] == title)
 
 
+def test_stalled_week_alerts_only_on_downloads():
+    """stalledUP is a finished torrent seeding to nobody, which is normal (#519)."""
+    (expr,) = _exprs(_rule("Torrent Stalled > 1 Week"))
+    # Every selector in the expression, whatever metric it names, and every
+    # mention of the metric, so an added `or` branch cannot bring the
+    # seeders back. PromQL takes double, single and backtick quotes.
+    names = re.findall(r"qbittorrent_torrent_last_activity\s*(\{)?", expr)
+    assert names and all(names), "the metric is used without a selector"
+    for selector in re.findall(r"\{[^}]*\}", expr):
+        states = re.findall(r"\bstate\s*(=~|!~|!=|=)\s*([\"'`])(.*?)\2", selector)
+        assert [(op, value) for op, _, value in states] == [("=", "stalledDL")], (
+            selector
+        )
+
+
 def test_memory_alert_counts_what_the_kernel_cannot_drop():
     """Page cache fills any limit and is dropped at it, so it is not what
     leads to an OOM kill (#482)."""
