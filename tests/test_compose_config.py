@@ -11,6 +11,7 @@ from conftest import (
     NOT_IN_SERVICES,
     QBITTORRENT_EXCLUDED_FILE_NAMES,
     QBITTORRENT_QUEUEING,
+    QBITTORRENT_TRACKER_LIST,
     SERVICES,
     cleanuparr_failed_import_patterns,
     nginx_map,
@@ -189,9 +190,30 @@ def test_qbittorrent_seed_queueing(key, expected):
         REPO_ROOT / "configs/qbittorrent/config/qBittorrent/qBittorrent.conf.example"
     ).read_text()
     parser = configparser.ConfigParser(strict=False, interpolation=None)
+    # qBittorrent's keys are case sensitive; configparser lowercases by default.
+    parser.optionxform = str
     parser.read_string(text)
 
     assert parser.get("BitTorrent", key) == str(expected).lower()
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"), [(key, value) for key, _, value in QBITTORRENT_TRACKER_LIST]
+)
+def test_qbittorrent_seed_adds_the_tracker_list(key, expected):
+    """The seed turns on the TrackersList feed docs/APP_LINKS.md describes (#515)."""
+    parser = configparser.ConfigParser(strict=False, interpolation=None)
+    # qBittorrent's keys are case sensitive; configparser lowercases by default.
+    parser.optionxform = str
+    parser.read_string(
+        (
+            REPO_ROOT
+            / "configs/qbittorrent/config/qBittorrent/qBittorrent.conf.example"
+        ).read_text()
+    )
+
+    value = str(expected).lower() if isinstance(expected, bool) else expected
+    assert parser.get("BitTorrent", key) == value
 
 
 def test_qbittorrent_seed_excludes_executables():
