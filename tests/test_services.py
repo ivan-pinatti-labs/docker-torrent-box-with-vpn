@@ -8,6 +8,7 @@ import conftest
 from conftest import (
     QBITTORRENT_EXCLUDED_FILE_NAMES,
     QBITTORRENT_QUEUEING,
+    QBITTORRENT_TRACKER_LIST,
     SERVICES,
     classify_arr_health_response,
     is_download_client_unreachable,
@@ -280,6 +281,23 @@ def test_qbittorrent_queueing(running_containers):
     expected = {name: value for _, name, value in QBITTORRENT_QUEUEING}
     actual = {name: preferences.get(name) for name in expected}
     assert actual == expected, "qBittorrent's queue settings differ from its seed"
+
+
+def test_qbittorrent_adds_the_tracker_list(running_containers):
+    """qBittorrent runs with the TrackersList feed its seed turns on (#515).
+
+    Read live, as test_qbittorrent_queueing is. The fetched list itself is not
+    checked: it needs the internet, which the test stack may not have.
+    test_qbittorrent_seed_adds_the_tracker_list checks the seed itself.
+    """
+    if not is_enabled("qbittorrent"):
+        pytest.skip("qbittorrent profile is disabled")
+    skip_if_not_running("qbittorrent", running_containers)
+
+    preferences = qbittorrent_preferences()
+    expected = {name: value for _, name, value in QBITTORRENT_TRACKER_LIST}
+    actual = {name: preferences.get(name) for name in expected}
+    assert actual == expected, "qBittorrent's tracker list differs from its seed"
 
 
 def test_qbittorrent_excludes_executables(running_containers):

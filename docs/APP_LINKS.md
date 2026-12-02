@@ -164,7 +164,11 @@ qBittorrent is also wired to TrackersList's qBittorrent feed. The bundled
 config enables adding trackers from a URL and points qBittorrent at
 `https://cf.trackerslist.com/best.txt`. See
 <https://trackerslist.com/#/?id=qbittorrent> for the upstream qBittorrent
-tracker-list details.
+tracker-list details. The trackers are appended to torrents added afterwards
+only. The bundled config is seeded on first bootstrap only, so an existing
+install turns the feed on in the WebUI's BitTorrent options, where adding
+trackers from a URL needs both the URL and its checkbox: a URL with the box
+unchecked adds nothing (#515).
 
 ### Usenet
 

@@ -724,6 +724,21 @@ QBITTORRENT_QUEUEING = [
 ]
 
 
+# TrackersList's qBittorrent feed, which qBittorrent.conf.example turns on
+# (#515): qBittorrent fetches the list and appends its trackers to every
+# torrent added afterwards. Same shape as QBITTORRENT_QUEUEING, with the keys
+# as qBittorrent 5.1 and later spell them. The URL alone does nothing with the
+# switch off, which still looks configured in the WebUI.
+QBITTORRENT_TRACKER_LIST = [
+    ("Session\\AddTrackersFromURLEnabled", "add_trackers_from_url_enabled", True),
+    (
+        "Session\\AdditionalTrackersURL",
+        "add_trackers_url",
+        "https://cf.trackerslist.com/best.txt",
+    ),
+]
+
+
 # The file names qBittorrent.conf.example tells qBittorrent never to write
 # (#125): Windows executables, installers, shortcuts and script types. The
 # seed holds them as `Session\ExcludedFileNames`, comma separated, and the
