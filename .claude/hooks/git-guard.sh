@@ -80,11 +80,8 @@ cmd_bare="$(printf '%s' "$cmd" | strip_heredoc_bodies)"
 # contents are an argument to something else, and a string that merely reads
 # like a command must not be treated as one. Sharing rule 1's form here made
 # 'git stash list; git reset --hard', written as a test case, look real.
-cmd_flags="$(
-  printf '%s' "$cmd_bare" |
-    sed -E "s/(-m|--message)[[:space:]]*=?[[:space:]]*'[^']*'//g; s/(-m|--message)[[:space:]]*=?[[:space:]]*\"[^\"]*\"//g" |
-    tr -d "\"'"
-)"
+# On one line, as the pipelines below are (see the note above before_commit).
+cmd_flags="$(printf '%s' "$cmd_bare" | sed -E "s/(-m|--message)[[:space:]]*=?[[:space:]]*'[^']*'//g; s/(-m|--message)[[:space:]]*=?[[:space:]]*\"[^\"]*\"//g" | tr -d "\"'")"
 
 cmd_verbs="$(printf '%s' "$cmd_bare" | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g")"
 
@@ -177,9 +174,10 @@ if matches_verbs "${AT_COMMAND}${WRAPPERS}${GIT}${GIT_OPTIONS}[[:space:]]+commit
   # `#` delimits the expression, not `/`: GIT matches an optional path prefix
   # and so contains a slash of its own, which silently broke `s/.../.../` into
   # an expression sed could not parse, and left this empty.
-  # The pipelines below sit on one line each: kcov from v44-pre-test3-42 on
-  # counted their continuation lines as code that never runs (not every
-  # multi-line $( ... ): the cmd_flags one above stays covered, measured).
+  # Every $( ... ) pipeline and string in this hook sits on one line. The kcov
+  # build #594 moved COVERAGE_KCOV_IMAGE to (digest 922f11d2) counts the
+  # continuation lines of some multi-line ones as code that never runs, which
+  # fails the 100% coverage gate; keep new ones on one line too.
   before_commit="$(printf '%s' "$flat" | sed -E "s#${AT_COMMAND}${WRAPPERS}${GIT}${GIT_OPTIONS}[[:space:]]+commit([[:space:]].*)?\$##")"
 
   # Every directory the commit might run in, and a refusal if any of them is
@@ -213,7 +211,7 @@ if matches_verbs "${AT_COMMAND}${WRAPPERS}${GIT}${GIT_OPTIONS}[[:space:]]+commit
     ;;
   esac
   if [[ "$session_is_candidate" = yes ]]; then
-    candidates+=$'\n'"$session_dir"
+    candidates+=$'\n'"$session_dir" # one line, see the note above before_commit
   fi
   [[ -n "$candidates" ]] || candidates="$session_dir"
 
