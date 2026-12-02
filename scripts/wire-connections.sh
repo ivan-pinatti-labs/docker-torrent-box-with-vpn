@@ -629,10 +629,12 @@ ensure_jellyfin_plugins() {
 }
 
 # True once /Plugins lists the plugin as Restart (or Active), which is when
-# its download landed. An old Superseded entry does not count.
+# its download landed. An old Superseded entry does not count. Each poll gets
+# 5 seconds: retry counts only its own sleeps, so a poll that hung for long
+# would stretch the 120 second wait far past CI's budget for the wiring.
 jellyfin_plugin_downloaded() {
   local plugins status version
-  plugins=$(container_curl jellyfin -sS --fail --max-time 60 -H "$2" "${1}/Plugins") || return 1
+  plugins=$(container_curl jellyfin -sS --fail --max-time 5 -H "$2" "${1}/Plugins") || return 1
   read -r status version <<<"$(jellyfin_plugin_state "$plugins" "$3")"
   [[ "$status" == "Restart" || "$status" == "Active" ]]
 }

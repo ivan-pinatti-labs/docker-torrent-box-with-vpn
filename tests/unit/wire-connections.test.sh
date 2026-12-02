@@ -47,7 +47,7 @@ readonly QUEUE_CLEANER_WIRED='{"enabled":true,"cronExpression":"0 0/5 * * * ?","
 # What bootstrap seeds Jellyfin's key file with, a key Jellyfin never issued.
 readonly JELLYFIN_PLACEHOLDER=0123456789abcdef0123456789abcdef # pragma: allowlist secret
 # A GET from Jellyfin's API as its saved key, then the path.
-readonly JELLYFIN_KEYED='exec jellyfin curl -sS --fail --max-time 60 -H Authorization: MediaBrowser Token="\S+" \S+'
+readonly JELLYFIN_KEYED='exec jellyfin curl -sS --fail --max-time [0-9]+ -H Authorization: MediaBrowser Token="\S+" \S+'
 # Its repositories, read with the status apart (the body, then the status).
 readonly JELLYFIN_REPOSITORIES='exec jellyfin curl -sS --max-time 60 -w \\n%\{http_code\} -H Authorization: MediaBrowser Token="\S+" \S+/Repositories$'
 readonly JELLYFIN_REPOSITORY='{"Name": "Jellyfin Stable", "Url": "https://repo.jellyfin.org/files/plugin/manifest.json", "Enabled": true}'

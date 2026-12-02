@@ -184,8 +184,9 @@ On every run, as the API key it saved (`configs/jellyfin/secrets/api_key.txt`):
   `/Plugins` lists the old version as `Superseded` beside the new one, so the
   `Active` or `Restart` entry is the one that counts.
 - **Restart.** Jellyfin loads plugins at start only, so it is restarted when a
-  plugin was installed or enabled, once its download has landed. Nothing
-  restarts when nothing changed.
+  plugin was installed or enabled, once its download has landed, and when one
+  is already waiting for a restart (installed in the dashboard with the restart
+  put off). Otherwise nothing restarts.
 
 The Jellyfin job fails, and the run's summary names it, when a plugin is
 `Malfunctioned` or `NotSupported`, is not `Active` after the restart, or cannot
