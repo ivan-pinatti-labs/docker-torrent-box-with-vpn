@@ -243,6 +243,19 @@ def test_cleanuparr_runs_locked_down():
     ]
 
 
+def test_cleanuparr_has_a_writable_home():
+    """Its user has no passwd entry, and .NET's certificate validation needs a
+    home directory once a chain ends at a trusted root (#513)."""
+    compose = yaml.safe_load((REPO_ROOT / "docker-compose-servarr.yml").read_text())
+    service = compose["services"]["cleanuparr"]
+
+    home = service["environment"]["HOME"]
+    assert home == "/config"
+    # The only writable path, since the root filesystem is read only.
+    assert service["read_only"] is True
+    assert any(volume.endswith(f":{home}:z") for volume in service["volumes"])
+
+
 def test_cleanuparr_serves_under_its_base_path():
     """nginx proxies /cleanuparr/ unchanged, so the app serves under it."""
     compose = yaml.safe_load((REPO_ROOT / "docker-compose-servarr.yml").read_text())

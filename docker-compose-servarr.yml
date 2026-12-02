@@ -301,6 +301,13 @@ services:
     read_only: true
     environment:
       BASE_PATH: /cleanuparr
+      # The user has no passwd entry. When .NET validates a certificate chain
+      # that ends at a trusted root (qBittorrent behind a publicly trusted
+      # certificate) it opens its disallowed store under $HOME/.dotnet, and
+      # without a home directory that throws, after which every connection
+      # to qBittorrent and the arr apps fails while the health check passes
+      # (#513). /config is the one writable path.
+      HOME: /config
       # Unused when started as `user:`, but the image's own defaults say
       # 1000, so they are set to the user it does run as.
       PGID: "${CLEANUPARR_GID}"
