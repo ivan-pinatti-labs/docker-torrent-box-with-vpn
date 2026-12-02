@@ -45,16 +45,17 @@ read-only. The script queries the libpod API and exposes five gauges on port `98
   limit (see [CONTAINER_LIMITS.md](../CONTAINER_LIMITS.md)).
 - `podman_container_mem_footprint_bytes`: the memory the kernel cannot drop, from the same
   cgroup: `memory.current` less the page cache on the kernel's file lists (`active_file` and
-  `inactive_file`) and its reclaimable slab (`slab_reclaimable`, all from `memory.stat`), plus
-  the swap in use. That is anonymous, shared (tmpfs, `/dev/shm`) and locked memory and the
-  kernel's own, in RAM or swapped out. Unlike `podman_container_mem_usage_bytes` it leaves out
-  the page cache, so the Container Memory > 80% alert divides it by the limit (#482). Swap
-  counts against the memory limit, not the swap allowance: a container that needs more than
-  its memory limit holds is short of memory, wherever the kernel keeps it. `memory.stat` is read
-  before and after `memory.current` and the smaller cache figure subtracted, so a cache moving
-  between the reads overstates the figure rather than hiding a container near its limit. A
-  container whose `memory.current` or `memory.stat` cannot be read is left out rather than
-  reported as `0`.
+  `inactive_file`, less `file_dirty` and `file_writeback`, which cannot be dropped until
+  written back) and its reclaimable slab (`slab_reclaimable`, all from `memory.stat`), plus
+  the swap in use. That is anonymous, shared (tmpfs, `/dev/shm`) and locked memory, file pages
+  not yet written back and the kernel's own, in RAM or swapped out. Unlike
+  `podman_container_mem_usage_bytes` it leaves out the page cache, so the Container Memory > 80%
+  alert divides it by the limit (#482). Swap counts against the memory limit, not the swap
+  allowance: a container whose footprint nears its memory limit is short of memory, wherever the
+  kernel keeps that memory. `memory.stat` is read before and after `memory.current` and the
+  smaller cache figure subtracted, so a cache that grows or shrinks between the reads overstates
+  the figure rather than hiding a container near its limit. A container whose `memory.current`
+  or `memory.stat` cannot be read is left out rather than reported as `0`.
 
 The whole cgroup tree is mounted, rather than only the user's own containers, because
 the path differs by cgroup manager: systemd puts containers under the user's

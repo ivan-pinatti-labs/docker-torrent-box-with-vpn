@@ -233,6 +233,8 @@ inactive_anon {2 * MIB}
 active_file {162 * MIB}
 inactive_file {26 * MIB}
 unevictable 0
+file_dirty 0
+file_writeback 0
 """
 MEMORY_CURRENT = f"{234 * MIB}\n"
 # 234 less the 188 of the file lists and the 4 of reclaimable slab.
@@ -270,12 +272,31 @@ def test_read_unreclaimable_counts_what_is_off_the_file_lists(exporter, tmp_path
     assert exporter.read_unreclaimable(_cgroup(tmp_path, stat, current)) == 94 * MIB
 
 
+@pytest.mark.parametrize(
+    "dirty, writeback, expected",
+    [
+        (30 * MIB, 20 * MIB, 92 * MIB),
+        # Read a moment apart, the unwritten pages can exceed the file lists.
+        (150 * MIB, 50 * MIB, 234 * MIB),
+    ],
+)
+def test_read_unreclaimable_counts_file_pages_not_yet_written_back(
+    exporter, tmp_path, dirty, writeback, expected
+):
+    """The kernel cannot drop a dirty page or one under writeback until the
+    write completes, which a stalled share can hold up indefinitely."""
+    stat = MEMORY_STAT.replace("file_dirty 0", f"file_dirty {dirty}").replace(
+        "file_writeback 0", f"file_writeback {writeback}"
+    )
+    assert exporter.read_unreclaimable(_cgroup(tmp_path, stat)) == expected
+
+
 @pytest.mark.parametrize("droppable", [[188 * MIB, 238 * MIB], [238 * MIB, 188 * MIB]])
 def test_read_unreclaimable_takes_the_smaller_droppable_reading(
     exporter, tmp_path, monkeypatch, droppable
 ):
     """The cache grew or shrank by 50 MiB between the reads: the smaller
-    figure is subtracted, so the race can only overstate the result."""
+    figure is subtracted, so the race overstates the result."""
     readings = iter(droppable)
     monkeypatch.setattr(exporter, "_read_droppable", lambda _directory: next(readings))
     assert exporter.read_unreclaimable(_cgroup(tmp_path)) == 46 * MIB
@@ -287,7 +308,14 @@ def test_read_unreclaimable_is_never_negative(exporter, tmp_path):
 
 
 @pytest.mark.parametrize(
-    "missing", ["active_file", "inactive_file", "slab_reclaimable"]
+    "missing",
+    [
+        "active_file",
+        "inactive_file",
+        "slab_reclaimable",
+        "file_dirty",
+        "file_writeback",
+    ],
 )
 def test_read_unreclaimable_is_none_without_a_line(exporter, tmp_path, missing):
     stat = "\n".join(

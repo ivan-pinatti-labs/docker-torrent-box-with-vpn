@@ -82,6 +82,9 @@ def read_swap(directory: Path | None) -> tuple[int | None, int | None]:
 # /dev/shm) sits on the anon lists and mlocked pages on the unevictable one, so
 # neither is in these, though both count in the file line.
 _DROPPABLE = ("active_file", "inactive_file", "slab_reclaimable")
+# Pages on the file lists that cannot be dropped until they are written back,
+# which a slow or stalled share (CIFS, NFS) can hold up indefinitely.
+_UNWRITTEN = ("file_dirty", "file_writeback")
 
 
 def _read_droppable(directory: Path) -> int | None:
@@ -92,18 +95,20 @@ def _read_droppable(directory: Path) -> int | None:
     values = {}
     for line in stat.splitlines():
         key, _, value = line.partition(" ")
-        if key in _DROPPABLE:
+        if key in _DROPPABLE + _UNWRITTEN:
             values[key] = value.strip()
-    numbers = [values.get(key, "") for key in _DROPPABLE]
+    numbers = [values.get(key, "") for key in _DROPPABLE + _UNWRITTEN]
     if not all(number.isdigit() for number in numbers):
         return None
-    return sum(int(number) for number in numbers)
+    droppable = sum(int(values[key]) for key in _DROPPABLE)
+    return max(droppable - sum(int(values[key]) for key in _UNWRITTEN), 0)
 
 
 def read_unreclaimable(directory: Path | None) -> int | None:
     """The memory the kernel cannot reclaim without swap: memory.current less
     the page cache and slab it can drop. That leaves anonymous, shared and
-    locked memory and the rest of the kernel's, which is what an OOM kill
+    locked memory, file pages not yet written back and the rest of the
+    kernel's, which is what an OOM kill
     follows, and leaves out the page cache that
     podman_container_mem_usage_bytes also counts (#482). None when a file or
     a line cannot be read."""
@@ -111,9 +116,11 @@ def read_unreclaimable(directory: Path | None) -> int | None:
         return None
     # The files are read one after another while the cache moves. With
     # memory.stat read on both sides of memory.current, the smaller droppable
-    # figure is at most what memory.current held, whether the cache grew or
-    # shrank in between, so a race overstates the result rather than hiding
-    # a container near its limit.
+    # figure is at most what memory.current held when the cache only grew or
+    # only shrank in between, so such a race overstates the result rather
+    # than hiding a container near its limit. A cache dropped and refilled
+    # between the reads can still understate one sample, which at worst
+    # restarts the alert's pending period.
     before = _read_droppable(directory)
     try:
         current = (directory / "memory.current").read_text().strip()
