@@ -441,6 +441,13 @@ paths:
     owner: cleanuparr
     mode: "0750"
     chown_files: true
+  # Alloy mounts this read only (#514). Made here, before anything starts, so
+  # a fresh install never leaves podman to create it inside the 0750 directory
+  # above, which the host user cannot write, and Cleanuparr owns it.
+  - path: configs/cleanuparr/config/logs
+    owner: cleanuparr
+    mode: "0750"
+    chown_files: true
   - path: configs/whisparr/config
     owner: whisparr
     mode: "0750"

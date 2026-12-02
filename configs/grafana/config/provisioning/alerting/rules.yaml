@@ -559,11 +559,12 @@ groups:
 
       # A timed-out scrape is up 0 with the exporter still running, which
       # qBittorrent Down does not see: the WebUI answers, only too slowly. A
-      # Cleanuparr run can hold the WebUI for about a minute: measured on a
-      # live install with a run every 15 minutes, that failed about 7% of the
-      # scrapes, and even a run every 5 minutes (its default) stays under a
-      # fifth. A quarter only fires when qBittorrent stays slow, or the
-      # exporter is down (#514).
+      # Cleanuparr run can hold the WebUI for about a minute, which even at
+      # one run every 5 minutes (its default) fails under a fifth of the
+      # scrapes, so a quarter only fires when qBittorrent stays slow (#514).
+      # At least one scrape must have worked: an exporter that is down, or
+      # whose profile is off while Prometheus still has its target, never
+      # answers at all, and qBittorrent Down already alerts on that.
       - uid: qbittorrent-api-slow
         title: qBittorrent API Slow
         condition: C
@@ -574,7 +575,9 @@ groups:
               to: 0
             datasourceUid: prometheus
             model:
-              expr: 1 - avg_over_time(up{job="qbittorrent"}[30m])
+              expr: >-
+                (1 - avg_over_time(up{job="qbittorrent"}[30m]))
+                and max_over_time(up{job="qbittorrent"}[30m]) > 0
               refId: A
               instant: true
               range: false
@@ -691,15 +694,19 @@ groups:
             model:
               # Waiting in qBittorrent's queue or for metadata. Torrent Stalled
               # > 1 Week never sees these states, and dead downloads holding
-              # every active slot left newer ones queued for two weeks (#514,
+              # every active slot keep newer ones queued indefinitely (#514,
               # #516). A torrent that was never active keeps its added_on time
               # as last_activity, so this counts from when it was added.
               # last_over_time: a timed-out scrape drops the series, and an
               # evaluation that saw no data would resolve the alert and fire
-              # it again on the next.
+              # it again on the next. The unless drops a torrent the latest
+              # scrape already shows in another state, which the 15 minutes
+              # would otherwise still count as queued.
               expr: >-
                 last_over_time(qbittorrent_torrent_last_activity{job="qbittorrent",
                 state=~"queuedDL|metaDL|forcedMetaDL"}[15m]) < time() - 259200
+                unless on (name) qbittorrent_torrent_last_activity{job="qbittorrent",
+                state!~"queuedDL|metaDL|forcedMetaDL"}
               refId: A
               instant: true
               range: false
@@ -733,11 +740,11 @@ groups:
         execErrState: Error
         for: 0s
         annotations:
-          summary: "Torrent '{{ $labels.name }}' has not started in over 3 days"
+          summary: "Torrent '{{ $labels.name }}' has not moved in over 3 days"
           description: >-
-            It is still {{ $labels.state }}, three days after it was added. queuedDL means every
-            active download slot is taken (look for dead downloads holding them); metaDL means no
-            peer has sent its metadata.
+            It is {{ $labels.state }}, with no activity for over three days, or since it was added
+            if it never started. queuedDL means every active download slot is taken (look for dead
+            downloads holding them); metaDL means no peer has sent its metadata.
         labels:
           severity: warning
         isPaused: false
@@ -1106,9 +1113,10 @@ groups:
       # The apps' own download client health checks, from exportarr (#442),
       # which scrapes every 5 minutes, hence max_over_time. Until exportarr
       # runs there is no data, which is OK. Readarr and Whisparr have no
-      # exportarr collector, so they are not covered.
-      - uid: arr-cannot-reach-qbittorrent
-        title: Arr Cannot Reach qBittorrent
+      # exportarr collector, so they are not covered. The check does not say
+      # which client failed, so message, which names it, is kept as a label.
+      - uid: arr-cannot-reach-download-client
+        title: Arr Cannot Reach Download Client
         condition: C
         data:
           - refId: A
@@ -1118,7 +1126,7 @@ groups:
             datasourceUid: prometheus
             model:
               expr: >-
-                max by (url, source) (max_over_time({__name__=~"(sonarr|radarr|lidarr)_system_health_issues",
+                max by (url, source, message) (max_over_time({__name__=~"(sonarr|radarr|lidarr)_system_health_issues",
                 source=~"DownloadClientCheck|DownloadClientStatusCheck"}[15m]))
               refId: A
               instant: true
@@ -1155,9 +1163,9 @@ groups:
         annotations:
           summary: "An arr app cannot reach its download client"
           description: >-
-            {{ $labels.url }} has reported {{ $labels.source }} for over 30 minutes: it cannot
-            reach qBittorrent, so nothing it grabs is sent or imported. Its System, Status page
-            has the message.
+            {{ $labels.url }} has kept reporting {{ $labels.source }} for over 30 minutes:
+            "{{ $labels.message }}". Nothing it grabs through that client is sent or imported
+            until it can reach it again.
         labels:
           severity: warning
         isPaused: false
@@ -1165,8 +1173,10 @@ groups:
   # Cleanuparr's health check only covers its own web server, so its container
   # stays healthy while it cannot reach any app (#513). This reads its log,
   # which Alloy ships to Loki (configs/alloy/config/config.alloy). Each run
-  # that fails logs dozens of these lines; a window of 20 minutes covers one
+  # that fails logs several of these lines; a window of 20 minutes covers one
   # run every 15 minutes with room to spare, and an hour of them alerts (#514).
+  # The only rule that reads Loki, which has a profile of its own: a query
+  # error (Grafana without Loki) is OK instead of a DatasourceError email.
   - orgId: 1
     name: Cleanuparr Alerts
     folder: Torrent Box
@@ -1215,14 +1225,14 @@ groups:
                     type: last
                     params: []
         noDataState: OK
-        execErrState: Error
+        execErrState: OK
         for: 1h
         annotations:
           summary: "Cleanuparr cannot reach the apps"
           description: >-
-            Cleanuparr has logged failed health checks or connections for over an hour, so it is
-            not cleaning any queue. Its container still reports healthy. Search its log in Grafana,
-            Explore, Loki, for {job="cleanuparr"}.
+            Cleanuparr has logged failed health checks or connections for over an hour, so at
+            least one app's queue or download client is not being cleaned. Its container still
+            reports healthy. Search its log in Grafana, Explore, Loki, for {job="cleanuparr"}.
         labels:
           severity: warning
         isPaused: false

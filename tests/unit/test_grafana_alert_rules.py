@@ -194,7 +194,7 @@ def test_import_failed_notifies_daily():
 STUCK_DOWNLOAD_RULES = (
     "Torrent Not Started > 3 Days",
     "qBittorrent API Slow",
-    "Arr Cannot Reach qBittorrent",
+    "Arr Cannot Reach Download Client",
     "Cleanuparr Cannot Reach Apps",
 )
 
@@ -214,17 +214,41 @@ def test_not_started_survives_a_timed_out_scrape():
     assert "[15m])" in expr
 
 
+def test_not_started_drops_a_torrent_that_moved_on():
+    """The 15 minute window still holds the old queued sample of a torrent the
+    latest scrape shows downloading."""
+    (expr,) = _exprs(_rule("Torrent Not Started > 3 Days"))
+    assert "unless on (name)" in expr
+    assert 'state!~"queuedDL|metaDL|forcedMetaDL"' in expr
+
+
 def test_api_slow_counts_failed_scrapes():
     rule = _rule("qBittorrent API Slow")
     (expr,) = _exprs(rule)
-    assert expr == '1 - avg_over_time(up{job="qbittorrent"}[30m])'
+    assert '(1 - avg_over_time(up{job="qbittorrent"}[30m]))' in expr
     (threshold,) = [q for q in rule["data"] if q["model"].get("type") == "threshold"]
     assert threshold["model"]["conditions"][0]["evaluator"]["params"] == [0.25]
     assert rule["for"] == "15m"
 
 
-def test_arr_cannot_reach_qbittorrent_reads_the_download_client_checks():
-    (expr,) = _exprs(_rule("Arr Cannot Reach qBittorrent"))
+def test_api_slow_ignores_an_exporter_that_never_answers():
+    """With its profile off, Prometheus keeps the static target and records up
+    0 forever; that, and an exporter that is down, is qBittorrent Down's case."""
+    (expr,) = _exprs(_rule("qBittorrent API Slow"))
+    assert 'and max_over_time(up{job="qbittorrent"}[30m]) > 0' in expr
+
+
+def test_arr_rule_names_the_failing_client():
+    """The check covers every client an app has, SABnzbd included, and only
+    the message says which one failed."""
+    (expr,) = _exprs(_rule("Arr Cannot Reach Download Client"))
+    assert "max by (url, source, message)" in expr
+    rule = _rule("Arr Cannot Reach Download Client")
+    assert "$labels.message" in rule["annotations"]["description"]
+
+
+def test_arr_cannot_reach_download_client_reads_the_download_client_checks():
+    (expr,) = _exprs(_rule("Arr Cannot Reach Download Client"))
     assert "_system_health_issues" in expr
     assert 'source=~"DownloadClientCheck|DownloadClientStatusCheck"' in expr
     assert "max_over_time(" in expr
@@ -251,6 +275,23 @@ def test_cleanuparr_rule_reads_its_log_from_loki():
         assert pattern in expr
     assert "[20m]" in expr
     assert rule["for"] == "1h"
+
+
+def test_cleanuparr_rule_tolerates_grafana_without_loki():
+    """Loki has a profile of its own; a query error must not email a
+    DatasourceError every day."""
+    assert _rule("Cleanuparr Cannot Reach Apps")["execErrState"] == "OK"
+
+
+def test_cleanuparr_log_folder_exists_before_anything_starts():
+    """Otherwise podman has to create it inside Cleanuparr's 0750 config
+    directory, which the host user cannot write."""
+    root = Path(__file__).resolve().parents[2]
+    manifest = yaml.safe_load((root / "permissions.yml").read_text())
+    entry = next(
+        e for e in manifest["paths"] if e["path"] == "configs/cleanuparr/config/logs"
+    )
+    assert entry["owner"] == "cleanuparr"
 
 
 def test_alloy_ships_the_log_the_cleanuparr_rule_reads():

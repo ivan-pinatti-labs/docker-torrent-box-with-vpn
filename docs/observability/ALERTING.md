@@ -25,14 +25,14 @@ Cleanuparr Alerts (5m).
 | qBittorrent Firewalled | qBittorrent reports it cannot accept incoming peer connections | 10 m | warning |
 | qBittorrent API Slow | Over a quarter of the exporter's scrapes failed in the last 30 minutes | 15 m | warning |
 | Torrent Stalled > 1 Week | A download is stalled now (`stalledDL`) and its last activity was over 7 days ago; a finished torrent seeding with nobody to upload to (`stalledUP`) does not count | 0 s (checked hourly) | warning |
-| Torrent Not Started > 3 Days | A torrent is still queued (`queuedDL`) or waiting for metadata (`metaDL`, `forcedMetaDL`) three days after it was added | 0 s (checked hourly) | warning |
+| Torrent Not Started > 3 Days | A torrent is queued (`queuedDL`) or waiting for metadata (`metaDL`, `forcedMetaDL`) with no activity for three days, or since it was added | 0 s (checked hourly) | warning |
 | qBittorrent DHT Nodes Low | DHT node count drops below 200 | 0 s (checked hourly) | warning |
 | Gluetun Container Down | Gluetun container state is not `running`, or no state is reported for it | 2 m | critical |
 | Gluetun VPN Disconnected | qBittorrent reports no BitTorrent network connectivity | 5 m | critical |
 | Gluetun NAT PMP Port Lost | qBittorrent is firewalled, the forwarded-port lease may have expired | 15 m | warning |
 | qBittorrent Port Mismatch | qBittorrent's listen port is not the port gluetun forwards | 15 m | warning |
 | Import Failed > 6 Hours | An arr app has a finished download waiting in `importFailed` or `importBlocked` | 6 h | warning |
-| Arr Cannot Reach qBittorrent | Sonarr, Radarr or Lidarr reports a failing download client health check | 30 m | warning |
+| Arr Cannot Reach Download Client | Sonarr, Radarr or Lidarr reports a failing download client health check | 30 m | warning |
 | Cleanuparr Cannot Reach Apps | Cleanuparr logs failed health checks or connections in every 20 minute window | 1 h | warning |
 
 Container metrics come from `podman_exporter` rather than cAdvisor. In rootless Podman, cAdvisor
@@ -84,32 +84,37 @@ covered: exportarr has no collector for it.
 
 ## Downloads that stop moving
 
-Four rules catch downloads that stop with no other alert noticing (#514). Cleanuparr once could
-not reach any app for six days (#513) while its container stayed healthy, and dead downloads
-filled qBittorrent's active slots (#516), so every newer one stayed queued, some for two weeks.
-Torrent Stalled > 1 Week caught one torrent in twenty of those: it never looks at queued or
-metadata states, and a stalled torrent that trades a few bytes now and then resets its
-`last_activity`.
+Four rules catch downloads that stop with no other alert noticing (#514). Cleanuparr can lose
+every app while its container stays healthy (#513), and dead downloads can fill qBittorrent's
+active slots (#516) so every newer one stays queued. Torrent Stalled > 1 Week sees neither: it
+never looks at queued or metadata states, and a stalled torrent that trades a few bytes now and
+then resets its `last_activity`.
 
 - **Torrent Not Started > 3 Days** reads `qbittorrent_torrent_last_activity` for torrents in
-  `queuedDL`, `metaDL` or `forcedMetaDL`. A torrent that was never active keeps its `added_on`
-  time there, so it counts from when the torrent was added. `last_over_time` over 15 minutes
-  reads the last sample: a timed-out scrape drops the series, and an evaluation that saw no data
-  would resolve the alert and fire it again later.
+  `queuedDL`, `metaDL` or `forcedMetaDL` with no activity for three days. A torrent that was
+  never active keeps its `added_on` time there, so it counts from when the torrent was added.
+  `last_over_time` over 15 minutes reads the last sample: a timed-out scrape drops the series,
+  and an evaluation that saw no data would resolve the alert and fire it again later. A torrent
+  the latest scrape shows in any other state is left out, so one that just started does not
+  count.
 - **qBittorrent API Slow** fires when over a quarter of the exporter's scrapes failed in 30
   minutes, for 15 minutes. A timed-out scrape is `up` 0 while the exporter itself runs, which
-  qBittorrent Down does not see. A Cleanuparr run can hold the WebUI for about a minute; on a
-  live install with a run every 15 minutes that failed about 7% of the scrapes, so the rule only
-  fires when qBittorrent stays slow, or the exporter is down.
-- **Arr Cannot Reach qBittorrent** reads each app's own `DownloadClientCheck` and
+  qBittorrent Down does not see. A Cleanuparr run can hold the WebUI for about a minute, under a
+  fifth of the scrapes even at one run every 5 minutes, so the rule only fires when qBittorrent
+  stays slow. At least one scrape in the window must have worked: an exporter that never answers
+  (down, or its profile off while Prometheus keeps its target) is qBittorrent Down's case.
+- **Arr Cannot Reach Download Client** reads each app's own `DownloadClientCheck` and
   `DownloadClientStatusCheck` health issues from exportarr's `<app>_system_health_issues`
-  (#442), with `max_over_time` over 15 minutes since exportarr scrapes every 5. Until exportarr
-  runs it has no data, which is OK. Readarr and Whisparr have no exportarr collector.
+  (#442), with `max_over_time` over 15 minutes since exportarr scrapes every 5. The check covers
+  every client an app has, SABnzbd included, so the alert carries the app's own message, which
+  names it. Until exportarr runs it has no data, which is OK. Readarr and Whisparr have no
+  exportarr collector.
 - **Cleanuparr Cannot Reach Apps** counts Cleanuparr's log lines for a failed health check,
   login or instance (`is unhealthy`, `failed to process ... instance`, `failed to login to`,
   `health check failed for`) over 20 minutes, from Loki, and alerts after an hour of them. A
-  failing run logs dozens, and 20 minutes covers a run every 15 with room to spare. Alloy ships
-  the log ([MONITORING.md](MONITORING.md#loki-and-alloy)).
+  failing run logs several, and 20 minutes covers a run every 15 with room to spare. Alloy ships
+  the log ([MONITORING.md](MONITORING.md#loki-and-alloy)). It is the only rule that reads Loki,
+  so a query error (Grafana without Loki) counts as OK rather than raising a DatasourceError.
 
 None of their annotations reads `$values`: with no data Grafana still renders them, and logs a
 template error on every evaluation.

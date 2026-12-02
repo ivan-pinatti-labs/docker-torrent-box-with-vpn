@@ -47,7 +47,7 @@ policies:
         group_interval: 24h
         repeat_interval: 24h
       - matchers:
-          - alertname = "Arr Cannot Reach qBittorrent"
+          - alertname = "Arr Cannot Reach Download Client"
         receiver: Email
         group_interval: 24h
         repeat_interval: 24h
