@@ -444,12 +444,13 @@ live one could use. They do count toward the total, which is why it sits well
 above the other two together: with it at or near the download limit, a few
 dead downloads held every slot, so healthy downloads stayed queued and nothing
 seeded (#516). Filling it now takes 25 torrents at once, slow ones included,
-and Cleanuparr removes dead downloads in time; until then they still hold
-their slots. The seed config only reaches new installs; an existing one raises
-the limits in the WebUI, under Options, BitTorrent, Torrent Queueing. A
-torrent counts as slow below these thresholds, which the seed config pins at
-qBittorrent's own defaults so a release that changes a default does not change
-them here:
+but a dead download still holds its slot until it is removed: by hand, or by
+Cleanuparr's stalled and metadata strikes, which ship off (see
+[Cleanuparr](docs/CONNECTIONS.md#cleanuparr)). The seed config only reaches new
+installs; an existing one raises the limits in the WebUI, under Options,
+BitTorrent, Torrent Queueing. A torrent counts as slow below these thresholds,
+which the seed config pins at qBittorrent's own defaults so a release that
+changes a default does not change them here:
 
 - **Download Rate**: 2 KiB/s
 - **Upload Rate**: 2 KiB/s
