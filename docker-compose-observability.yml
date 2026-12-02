@@ -193,6 +193,7 @@ services:
       - ${CONFIG_FOLDER}/nzbhydra2/config/logs:/nzbhydra2logs:ro
       - ${CONFIG_FOLDER}/jellyfin/config/log:/jellyfinlogs:ro
       - ${CONFIG_FOLDER}/audiobookshelf/metadata/logs:/audiobookshelflogs:ro
+      - ${CONFIG_FOLDER}/cleanuparr/config/logs:/cleanuparrlogs:ro
       - ${CONFIG_FOLDER}/alloy/config/config.alloy:/etc/alloy/config.alloy:ro,z
       - ${STORAGE_FOLDER}/alloy/data:/alloy-data:z
     healthcheck:

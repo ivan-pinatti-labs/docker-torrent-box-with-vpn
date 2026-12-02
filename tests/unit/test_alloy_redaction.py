@@ -260,6 +260,7 @@ def test_every_source_goes_through_redaction():
         ("/nzbhydra2logs", "/nzbhydra2logs/{nzbhydra2,wrapper}.log"),
         ("/jellyfinlogs", "/jellyfinlogs/log_*.log"),
         ("/audiobookshelflogs", "/audiobookshelflogs/daily/*.txt"),
+        ("/cleanuparrlogs", "/cleanuparrlogs/*.txt"),
     ],
 )
 def test_each_app_log_is_mounted_and_tailed(mount, pattern):

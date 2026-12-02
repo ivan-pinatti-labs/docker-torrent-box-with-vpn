@@ -152,9 +152,17 @@ Persistent data lives in `storage/prometheus/data/` (gitignored).
 
 Alloy tails nginx access/error logs from `${LOGS_FOLDER}/nginx/`, SABnzbd application logs
 from `configs/sabnzbd/config/logs/`, qBittorrent application logs from
-`configs/qbittorrent/config/qBittorrent/logs/`, and jDownloader2 application logs from
-`configs/jdownloader2/config/log/`, then forwards them to Loki. Configuration:
+`configs/qbittorrent/config/qBittorrent/logs/`, jDownloader2 application logs from
+`configs/jdownloader2/config/log/`, and Cleanuparr application logs from
+`configs/cleanuparr/config/logs/`, then forwards them to Loki. Configuration:
 `configs/alloy/config/config.alloy`.
+
+Cleanuparr writes one file a day, `cleanuparr-YYYYMMDD.txt`, and gzips the old ones. Alloy reads
+only the `.txt` files, keeps a .NET stack trace in the entry above it (`stage.multiline`), takes
+each entry's own timestamp (`2026-12-02 13:30:55.166 +00:00`), and labels it with `level` (`INF`,
+`WRN`, `ERR`) and `job="cleanuparr"`. The files are mode 0660, owned by Cleanuparr's user, which
+Alloy reads with its `DAC_READ_SEARCH` capability, as it does SABnzbd's. The Cleanuparr Cannot
+Reach Apps alert reads them ([ALERTING.md](ALERTING.md#downloads-that-stop-moving)).
 
 It also tails the other apps' own logs (#540), so the trail of an import or a failed download
 outlives the few megabytes each app keeps on disk (the Servarr apps rotate 1 MB files) and stays

@@ -188,3 +188,145 @@ def test_import_failed_notifies_daily():
         if 'alertname = "Import Failed > 6 Hours"' in r.get("matchers", [])
     )
     assert route["repeat_interval"] == "24h"
+
+
+# Downloads that stop moving with no other alert noticing (#514).
+STUCK_DOWNLOAD_RULES = (
+    "Torrent Not Started > 3 Days",
+    "qBittorrent API Slow",
+    "Arr Cannot Reach Download Client",
+    "Cleanuparr Cannot Reach Apps",
+)
+
+
+def test_not_started_watches_queued_and_metadata_states():
+    """Torrent Stalled > 1 Week never sees a torrent that never started."""
+    (expr,) = _exprs(_rule("Torrent Not Started > 3 Days"))
+    assert 'state=~"queuedDL|metaDL|forcedMetaDL"' in expr
+    assert "< time() - 259200" in expr
+
+
+def test_not_started_survives_a_timed_out_scrape():
+    """A timed-out scrape drops the series; reading the last sample keeps the
+    alert from resolving and firing again on the next evaluation."""
+    (expr,) = _exprs(_rule("Torrent Not Started > 3 Days"))
+    assert expr.startswith("last_over_time(")
+    assert "[15m])" in expr
+
+
+def test_not_started_drops_a_torrent_that_moved_on():
+    """The 15 minute window still holds the old queued sample of a torrent the
+    latest scrape shows downloading."""
+    (expr,) = _exprs(_rule("Torrent Not Started > 3 Days"))
+    # The same torrent only (not another with its name), over the same window.
+    assert "unless ignoring (state) last_over_time(" in expr
+    assert 'state!~"queuedDL|metaDL|forcedMetaDL"}[15m])' in expr
+
+
+def test_api_slow_counts_failed_scrapes():
+    rule = _rule("qBittorrent API Slow")
+    (expr,) = _exprs(rule)
+    assert '(1 - avg_over_time(up{job="qbittorrent"}[30m]))' in expr
+    (threshold,) = [q for q in rule["data"] if q["model"].get("type") == "threshold"]
+    assert threshold["model"]["conditions"][0]["evaluator"]["params"] == [0.25]
+    assert rule["for"] == "15m"
+
+
+def test_api_slow_ignores_an_exporter_that_never_answers():
+    """With its profile off, Prometheus keeps the static target and records up
+    0 forever; that, and an exporter that is down, is qBittorrent Down's case."""
+    (expr,) = _exprs(_rule("qBittorrent API Slow"))
+    assert 'and max_over_time(up{job="qbittorrent"}[30m]) > 0' in expr
+
+
+def test_arr_rule_names_the_failing_client():
+    """The check covers every client an app has, SABnzbd included, and only
+    the message says which one failed."""
+    (expr,) = _exprs(_rule("Arr Cannot Reach Download Client"))
+    assert "max by (url, source, message)" in expr
+    rule = _rule("Arr Cannot Reach Download Client")
+    assert "$labels.message" in rule["annotations"]["description"]
+
+
+def test_arr_cannot_reach_download_client_reads_the_download_client_checks():
+    (expr,) = _exprs(_rule("Arr Cannot Reach Download Client"))
+    assert "_system_health_issues" in expr
+    assert 'source=~"DownloadClientCheck|DownloadClientStatusCheck"' in expr
+    assert "max_over_time(" in expr
+    for app in ("sonarr", "radarr", "lidarr"):
+        assert app in expr
+    # exportarr has no Readarr or Whisparr collector.
+    assert "whisparr" not in expr
+
+
+def test_cleanuparr_rule_reads_its_log_from_loki():
+    """Cleanuparr's health check only covers its web server (#513)."""
+    rule = _rule("Cleanuparr Cannot Reach Apps")
+    (query,) = [q for q in rule["data"] if q["refId"] == "A"]
+    assert query["datasourceUid"] == "loki"
+    assert query["model"]["queryType"] == "instant"
+    expr = query["model"]["expr"]
+    assert '{job="cleanuparr"}' in expr
+    for pattern in (
+        "is unhealthy",
+        "failed to process .* instance",
+        "failed to login to",
+        "health check failed for",
+    ):
+        assert pattern in expr
+    assert "[20m]" in expr
+    assert rule["for"] == "1h"
+
+
+def test_cleanuparr_rule_tolerates_grafana_without_loki():
+    """Loki has a profile of its own; a query error must not email a
+    DatasourceError every day."""
+    assert _rule("Cleanuparr Cannot Reach Apps")["execErrState"] == "OK"
+
+
+def test_cleanuparr_log_folder_exists_before_anything_starts():
+    """Otherwise, when Alloy starts first, podman creates the mount source as
+    the host user, and Cleanuparr does not own the folder it logs to."""
+    root = Path(__file__).resolve().parents[2]
+    manifest = yaml.safe_load((root / "permissions.yml").read_text())
+    entry = next(
+        e for e in manifest["paths"] if e["path"] == "configs/cleanuparr/config/logs"
+    )
+    assert entry["owner"] == "cleanuparr"
+
+
+def test_alloy_ships_the_log_the_cleanuparr_rule_reads():
+    root = Path(__file__).resolve().parents[2]
+    alloy = (root / "configs/alloy/config/config.alloy").read_text()
+    assert '"/cleanuparrlogs/*.txt"' in alloy
+    assert 'job     = "cleanuparr"' in alloy
+    compose = yaml.safe_load((root / "docker-compose-observability.yml").read_text())
+    assert (
+        "${CONFIG_FOLDER}/cleanuparr/config/logs:/cleanuparrlogs:ro"
+        in compose["services"]["alloy"]["volumes"]
+    )
+
+
+@pytest.mark.parametrize("title", STUCK_DOWNLOAD_RULES)
+def test_stuck_download_rules_are_quiet_without_data(title):
+    """No data means no torrents in those states, no exporter yet, or no
+    matching log line, and none of these is a fault."""
+    assert _rule(title)["noDataState"] == "OK"
+
+
+@pytest.mark.parametrize("title", STUCK_DOWNLOAD_RULES)
+def test_stuck_download_annotations_do_not_read_values(title):
+    """With no data Grafana still renders the annotations, and a $values
+    reference logs a template error on every evaluation."""
+    for text in _rule(title)["annotations"].values():
+        assert "$values" not in text
+
+
+@pytest.mark.parametrize("title", STUCK_DOWNLOAD_RULES)
+def test_stuck_download_rules_notify_daily(title):
+    policy = yaml.safe_load((RULES.parent / "notification-policy.yaml").read_text())
+    routes = policy["policies"][0]["routes"]
+    route = next(r for r in routes if f'alertname = "{title}"' in r.get("matchers", []))
+    # Short updates, so a new outage is emailed at once; daily reminders.
+    assert route["group_interval"] == "5m"
+    assert route["repeat_interval"] == "24h"
