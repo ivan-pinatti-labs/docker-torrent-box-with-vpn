@@ -12,6 +12,7 @@ from conftest import (
     QBITTORRENT_EXCLUDED_FILE_NAMES,
     QBITTORRENT_QUEUE_CAPS,
     QBITTORRENT_QUEUEING,
+    QBITTORRENT_TRACKER_LIST,
     SERVICES,
     cleanuparr_failed_import_patterns,
     nginx_map,
@@ -190,6 +191,8 @@ def test_qbittorrent_seed_queueing(key, expected):
         REPO_ROOT / "configs/qbittorrent/config/qBittorrent/qBittorrent.conf.example"
     ).read_text()
     parser = configparser.ConfigParser(strict=False, interpolation=None)
+    # qBittorrent's keys are case sensitive; configparser lowercases by default.
+    parser.optionxform = str
     parser.read_string(text)
 
     assert parser.get("BitTorrent", key) == str(expected).lower()
@@ -200,6 +203,8 @@ def test_qbittorrent_seed_queue_caps_leave_room():
     upload caps together: a few dead downloads no longer hold every slot,
     though enough of them at once still can (#516)."""
     parser = configparser.ConfigParser(strict=False, interpolation=None)
+    # qBittorrent's keys are case sensitive; configparser lowercases by default.
+    parser.optionxform = str
     parser.read_string(
         (
             REPO_ROOT
@@ -213,6 +218,25 @@ def test_qbittorrent_seed_queue_caps_leave_room():
     assert caps["Session\\MaxActiveTorrents"] > (
         caps["Session\\MaxActiveDownloads"] + caps["Session\\MaxActiveUploads"]
     )
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"), [(key, value) for key, _, value in QBITTORRENT_TRACKER_LIST]
+)
+def test_qbittorrent_seed_adds_the_tracker_list(key, expected):
+    """The seed turns on the TrackersList feed docs/APP_LINKS.md describes (#515)."""
+    parser = configparser.ConfigParser(strict=False, interpolation=None)
+    # qBittorrent's keys are case sensitive; configparser lowercases by default.
+    parser.optionxform = str
+    parser.read_string(
+        (
+            REPO_ROOT
+            / "configs/qbittorrent/config/qBittorrent/qBittorrent.conf.example"
+        ).read_text()
+    )
+
+    value = str(expected).lower() if isinstance(expected, bool) else expected
+    assert parser.get("BitTorrent", key) == value
 
 
 def test_qbittorrent_seed_excludes_executables():
@@ -262,6 +286,22 @@ def test_cleanuparr_runs_locked_down():
         "/etc/localtime:/etc/localtime:ro",
         "${CONFIG_FOLDER}/cleanuparr/config:/config:z",
     ]
+
+
+def test_cleanuparr_has_a_writable_home():
+    """Its user has no passwd entry, and .NET's certificate validation needs a
+    home directory once a chain ends at a trusted root (#513)."""
+    compose = yaml.safe_load((REPO_ROOT / "docker-compose-servarr.yml").read_text())
+    service = compose["services"]["cleanuparr"]
+
+    # The root filesystem is read only, so HOME is the persistent /config
+    # mount rather than a path in the image...
+    assert service["environment"]["HOME"] == "/config"
+    assert "${CONFIG_FOLDER}/cleanuparr/config:/config:z" in service["volumes"]
+    # ...which the Cleanuparr user owns on the host.
+    paths = yaml.safe_load((REPO_ROOT / "permissions.yml").read_text())["paths"]
+    (entry,) = [p for p in paths if p["path"] == "configs/cleanuparr/config"]
+    assert entry["owner"] == "cleanuparr"
 
 
 def test_cleanuparr_serves_under_its_base_path():

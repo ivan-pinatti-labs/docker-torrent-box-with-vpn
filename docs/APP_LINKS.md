@@ -164,7 +164,14 @@ qBittorrent is also wired to TrackersList's qBittorrent feed. The bundled
 config enables adding trackers from a URL and points qBittorrent at
 `https://cf.trackerslist.com/best.txt`. See
 <https://trackerslist.com/#/?id=qbittorrent> for the upstream qBittorrent
-tracker-list details.
+tracker-list details. Once qBittorrent has fetched the list, which needs
+that URL to be reachable through the VPN, its trackers are appended to
+torrents added afterwards, except those it already knows are private: a
+private `.torrent` file keeps its own trackers, but a magnet link carries no
+such flag, so add private torrents from their `.torrent` file.
+The bundled config seeds new installs. On an existing one, turn the feed on in
+the WebUI's BitTorrent options, where adding trackers from a URL needs both
+the URL and its checkbox: a URL with the box unchecked adds nothing (#515).
 
 ### Usenet
 

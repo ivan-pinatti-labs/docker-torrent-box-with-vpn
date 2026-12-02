@@ -7,6 +7,8 @@ program=
 [BitTorrent]
 ExcludedFileNamesEnabled=true
 Session\AddExtensionToIncompleteFiles=true
+Session\AddTrackersFromURLEnabled=true
+Session\AdditionalTrackersURL=https://cf.trackerslist.com/best.txt
 Session\AlternativeGlobalDLSpeedLimit=122070
 Session\AlternativeGlobalUPSpeedLimit=3662
 Session\AnonymousModeEnabled=true

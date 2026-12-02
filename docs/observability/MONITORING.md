@@ -8,7 +8,7 @@ Grafana Alloy to Loki, and surfaces everything in Grafana.
 | Service                | Role                                                                                    | Profile                          |
 | ---------------------- | --------------------------------------------------------------------------------------- | -------------------------------- |
 | podman_exporter        | Per-container metrics from the Podman socket                                            | `PODMAN_EXPORTER_PROFILE`        |
-| podman_limits_exporter | Per-container CPU and PIDs limits, and swap usage and limit from each cgroup            | `PODMAN_LIMITS_EXPORTER_PROFILE` |
+| podman_limits_exporter | Per-container CPU and PIDs limits, and swap and memory footprint from each cgroup       | `PODMAN_LIMITS_EXPORTER_PROFILE` |
 | node_exporter          | Host OS and hardware metrics                                                            | `NODE_EXPORTER_PROFILE`          |
 | nginx_exporter         | Nginx stub_status metrics                                                               | `NGINX_EXPORTER_PROFILE`         |
 | qbittorrent_exporter   | qBittorrent metrics (free disk, listen port, etc.) and gluetun's forwarded port         | `QBITTORRENT_EXPORTER_PROFILE`   |
@@ -33,7 +33,7 @@ Grafana Alloy to Loki, and surfaces everything in Grafana.
 `podman_limits_exporter` does not use a published exporter image. It runs
 `scripts/podman-limits-exporter.py` inside a stock Python container, with the
 script, the rootless Podman socket and the host's `/sys/fs/cgroup` all mounted
-read-only. The script queries the libpod API and exposes four gauges on port `9889`:
+read-only. The script queries the libpod API and exposes five gauges on port `9889`:
 
 - `podman_container_cpu_limit_vcpus`: configured CPU limit in vCPUs (`0` means unlimited).
 - `podman_container_pids_limit`: configured `pids_limit` (`0` means unlimited or unset).
@@ -43,11 +43,28 @@ read-only. The script queries the libpod API and exposes four gauges on port `98
   Podman API nor cAdvisor reports swap per container under rootless Podman. The limit is
   absent when unlimited; this stack sets no `memswap_limit`, so it equals the memory
   limit (see [CONTAINER_LIMITS.md](../CONTAINER_LIMITS.md)).
+- `podman_container_mem_footprint_bytes`: the memory the kernel cannot drop, from the same
+  cgroup: `memory.current` less the page cache on the kernel's file lists (`active_file` and
+  `inactive_file`, less `file_dirty` and `file_writeback`, which cannot be dropped until
+  written back) and its reclaimable slab (`slab_reclaimable`, all from `memory.stat`), plus
+  the swap in use less the swap cache (`swapcached`, pages back in RAM whose swap copy is still
+  held, so already counted). That is anonymous, shared (tmpfs, `/dev/shm`) and locked memory,
+  file pages not yet written back and the kernel's own, in RAM or swapped out. Unlike
+  `podman_container_mem_usage_bytes` it leaves out the page cache, so the Container Memory > 80%
+  alert divides it by the limit (#482). Dividing RAM and swap together by the memory limit is
+  the alert's own policy: the kernel limits swap separately (`memory.swap.max`) and never counts
+  it against `memory.max`, but a container whose footprint nears its memory limit is short of
+  memory, wherever the kernel keeps that memory. `memory.stat` is read before and after
+  `memory.current` and the smaller cache figure subtracted, so a cache that grows or shrinks
+  between the reads overstates the figure rather than hiding a container near its limit. A
+  container whose `memory.current` or `memory.stat` cannot be read is left out rather than
+  reported as `0`.
 
 The whole cgroup tree is mounted, rather than only the user's own containers, because
 the path differs by cgroup manager: systemd puts containers under the user's
 `user@<uid>.service`, cgroupfs (as in CI's nested runner) under `/user`. The mount is
-read only and the script reads the two swap files of the containers Podman lists.
+read only and the script reads the two swap files, `memory.current` and `memory.stat` of the
+containers Podman lists.
 
 Responses are cached for 30 seconds so Prometheus scrapes do not hammer the
 Podman socket. A container whose details Podman fails to return is left out of

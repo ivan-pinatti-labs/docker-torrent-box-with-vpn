@@ -215,6 +215,215 @@ def test_build_metrics_reads_swap_from_the_cgroup(
     assert "# TYPE podman_container_swap_usage_bytes gauge" in lines
 
 
+MIB = 1024 * 1024
+
+# A Prometheus-like cgroup: 32 MiB anonymous, 8 MiB in /dev/shm, 188 MiB of
+# page cache on the file lists (active_file and inactive_file; shmem counts in
+# file, but sits on the anon lists), 6 MiB of kernel memory of which 4 MiB is
+# reclaimable slab. memory.current is their sum.
+MEMORY_STAT = f"""\
+anon {32 * MIB}
+file {196 * MIB}
+kernel {6 * MIB}
+shmem {8 * MIB}
+slab_reclaimable {4 * MIB}
+slab_unreclaimable {1 * MIB}
+active_anon {38 * MIB}
+inactive_anon {2 * MIB}
+active_file {162 * MIB}
+inactive_file {26 * MIB}
+unevictable 0
+file_dirty 0
+file_writeback 0
+"""
+MEMORY_CURRENT = f"{234 * MIB}\n"
+# 234 less the 188 of the file lists and the 4 of reclaimable slab.
+UNRECLAIMABLE = 42 * MIB
+
+
+def _cgroup(directory, stat=MEMORY_STAT, current=MEMORY_CURRENT):
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "memory.stat").write_text(stat)
+    (directory / "memory.current").write_text(current)
+    return directory
+
+
+def test_read_unreclaimable(exporter, tmp_path):
+    """Anonymous, shared and kernel memory count; the page cache, which fills
+    any limit and is dropped at it, does not (#482)."""
+    assert exporter.read_unreclaimable(_cgroup(tmp_path)) == UNRECLAIMABLE
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"shmem {60 * MIB}",  # tmpfs and /dev/shm, on the anon lists
+        f"unevictable {52 * MIB}",  # mlocked file pages
+    ],
+)
+def test_read_unreclaimable_counts_what_is_off_the_file_lists(exporter, tmp_path, line):
+    """52 MiB more in file that the kernel cannot drop: the file lists, which
+    are what it can drop, stay as they were, so the figure grows by 52 MiB."""
+    key = line.split()[0]
+    stat = "\n".join(
+        line if row.startswith(key + " ") else row for row in MEMORY_STAT.splitlines()
+    ).replace(f"file {196 * MIB}", f"file {248 * MIB}")
+    current = f"{286 * MIB}\n"
+    assert exporter.read_unreclaimable(_cgroup(tmp_path, stat, current)) == 94 * MIB
+
+
+@pytest.mark.parametrize(
+    "dirty, writeback, expected",
+    [
+        (30 * MIB, 20 * MIB, 92 * MIB),
+        # Read a moment apart, the unwritten pages can exceed the file lists.
+        (150 * MIB, 50 * MIB, 234 * MIB),
+    ],
+)
+def test_read_unreclaimable_counts_file_pages_not_yet_written_back(
+    exporter, tmp_path, dirty, writeback, expected
+):
+    """The kernel cannot drop a dirty page or one under writeback until the
+    write completes, which a stalled share can hold up indefinitely."""
+    stat = MEMORY_STAT.replace("file_dirty 0", f"file_dirty {dirty}").replace(
+        "file_writeback 0", f"file_writeback {writeback}"
+    )
+    assert exporter.read_unreclaimable(_cgroup(tmp_path, stat)) == expected
+
+
+@pytest.mark.parametrize("droppable", [[188 * MIB, 238 * MIB], [238 * MIB, 188 * MIB]])
+def test_read_unreclaimable_takes_the_smaller_droppable_reading(
+    exporter, tmp_path, monkeypatch, droppable
+):
+    """The cache grew or shrank by 50 MiB between the reads: the smaller
+    figure is subtracted, so the race overstates the result."""
+    readings = iter(droppable)
+    monkeypatch.setattr(exporter, "_read_droppable", lambda _directory: next(readings))
+    assert exporter.read_unreclaimable(_cgroup(tmp_path)) == 46 * MIB
+
+
+def test_read_unreclaimable_is_never_negative(exporter, tmp_path):
+    current = f"{100 * MIB}\n"
+    assert exporter.read_unreclaimable(_cgroup(tmp_path, current=current)) == 0
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        "active_file",
+        "inactive_file",
+        "slab_reclaimable",
+        "file_dirty",
+        "file_writeback",
+    ],
+)
+def test_read_unreclaimable_is_none_without_a_line(exporter, tmp_path, missing):
+    stat = "\n".join(
+        line for line in MEMORY_STAT.splitlines() if not line.startswith(missing + " ")
+    )
+    assert exporter.read_unreclaimable(_cgroup(tmp_path, stat)) is None
+
+
+@pytest.mark.parametrize(
+    "stat, current",
+    [
+        (
+            MEMORY_STAT.replace(f"active_file {162 * MIB}", "active_file x"),
+            MEMORY_CURRENT,
+        ),
+        (
+            MEMORY_STAT.replace(f"inactive_file {26 * MIB}", "inactive_file"),
+            MEMORY_CURRENT,
+        ),
+        (MEMORY_STAT, "max\n"),
+        (MEMORY_STAT, "-1\n"),
+        (MEMORY_STAT, ""),
+    ],
+)
+def test_read_unreclaimable_is_none_without_a_number(exporter, tmp_path, stat, current):
+    assert exporter.read_unreclaimable(_cgroup(tmp_path, stat, current)) is None
+
+
+@pytest.mark.parametrize("name", ["memory.stat", "memory.current"])
+def test_read_unreclaimable_is_none_without_a_file(exporter, tmp_path, name):
+    (_cgroup(tmp_path) / name).unlink()
+    assert exporter.read_unreclaimable(tmp_path) is None
+    assert exporter.read_unreclaimable(None) is None
+
+
+def test_read_unreclaimable_is_none_when_the_cgroup_goes_between_reads(
+    exporter, tmp_path, monkeypatch
+):
+    """A container that stops after the first memory.stat read."""
+    readings = iter([188 * MIB, None])
+    monkeypatch.setattr(exporter, "_read_droppable", lambda _directory: next(readings))
+    assert exporter.read_unreclaimable(_cgroup(tmp_path)) is None
+
+
+@pytest.mark.parametrize(
+    "stat, expected",
+    [
+        ("\n".join(["anon 1", f"swapcached {4 * MIB}", ""]), 4 * MIB),
+        ("anon 1\n", 0),  # a kernel without the line
+        ("swapcached x\n", 0),
+        (None, 0),  # no memory.stat
+    ],
+)
+def test_read_swapcached(exporter, tmp_path, stat, expected):
+    if stat is not None:
+        (tmp_path / "memory.stat").write_text(stat)
+    assert exporter.read_swapcached(tmp_path) == expected
+    assert exporter.read_swapcached(None) == 0
+
+
+def test_build_metrics_reports_the_memory_footprint(
+    exporter, podman_api, tmp_path, monkeypatch
+):
+    """Swapped out memory counts, since a leak the kernel swaps out stays below
+    the limit in RAM until the OOM kill. A container whose memory files cannot
+    be read is left out rather than reported as 0, so the memory alert falls
+    back to its total usage."""
+    monkeypatch.setattr(exporter, "CGROUP_ROOT", tmp_path)
+    (_cgroup(tmp_path / "user" / "aaaa") / "memory.swap.current").write_text(
+        f"{10 * MIB}\n"
+    )
+    _cgroup(tmp_path / "user" / "dddd")  # no memory.swap.current
+    # 4 MiB of the swap is swap cache, already counted in RAM: 6 MiB is added.
+    cached = MEMORY_STAT + f"swapcached {4 * MIB}\n"
+    (_cgroup(tmp_path / "user" / "eeee", cached) / "memory.swap.current").write_text(
+        f"{10 * MIB}\n"
+    )
+    # Swap cache read a moment after a smaller swap figure adds nothing.
+    (_cgroup(tmp_path / "user" / "ffff", cached) / "memory.swap.current").write_text(
+        f"{2 * MIB}\n"
+    )
+    podman_api["/v4.0.0/libpod/containers/json?all=false"] = [
+        {"Id": "aaaa", "Names": ["prometheus"]},
+        {"Id": "bbbb", "Names": ["gone"]},
+        {"Id": "cccc", "Names": ["pathless"]},
+        {"Id": "dddd", "Names": ["nginx"]},
+        {"Id": "eeee", "Names": ["jellyfin"]},
+        {"Id": "ffff", "Names": ["radarr"]},
+    ]
+    for cid in ("aaaa", "bbbb", "dddd", "eeee", "ffff"):
+        podman_api[f"/v4.0.0/libpod/containers/{cid}/json"] = {
+            "State": {"CgroupPath": f"/user/{cid}"}
+        }
+    podman_api["/v4.0.0/libpod/containers/cccc/json"] = {}
+    body, complete = exporter.build_metrics()
+    lines = body.decode().splitlines()
+    footprint = [line for line in lines if line.startswith("podman_container_mem_")]
+    assert footprint == [
+        f'podman_container_mem_footprint_bytes{{name="prometheus"}} {52 * MIB}',
+        f'podman_container_mem_footprint_bytes{{name="nginx"}} {UNRECLAIMABLE}',
+        f'podman_container_mem_footprint_bytes{{name="jellyfin"}} {48 * MIB}',
+        f'podman_container_mem_footprint_bytes{{name="radarr"}} {UNRECLAIMABLE}',
+    ]
+    assert "# TYPE podman_container_mem_footprint_bytes gauge" in lines
+    # An unreadable cgroup is not a failed Podman lookup.
+    assert complete is True
+
+
 def test_get_metrics_caches_for_the_ttl(exporter, monkeypatch):
     calls = []
 

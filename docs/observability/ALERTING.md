@@ -13,7 +13,7 @@ conditions that only change over hours/days), Gluetun Alerts (1m), and Arr Impor
 | **Rule** | **Condition** | **Pending for** | **Severity** |
 | -------- | ------------- | --------------- | ------------ |
 | Container CPU > 90% | Per-container CPU averaged over 5 m exceeds 90% of all host cores | 5 m | (default) |
-| Container Memory > 80% | Per-container memory vs. configured limit exceeds 80% | 5 m | (default) |
+| Container Memory > 80% | Per-container memory the kernel cannot drop, in RAM or swapped out (total usage where it is not reported), vs. configured limit exceeds 80% | 5 m | (default) |
 | Host Disk > 80% | Any real filesystem (excl. rootfs) above 80% used | 10 m | warning |
 | Host Disk > 90% | Any real filesystem above 90% used | 5 m | critical |
 | node_exporter Down | Prometheus cannot scrape `node_exporter` | 5 m | critical |
@@ -22,7 +22,7 @@ conditions that only change over hours/days), Gluetun Alerts (1m), and Arr Impor
 | SABnzbd Queue Stalled | Queue has items but download rate stays below 1 KB/s | 15 m | warning |
 | qBittorrent Down | qBittorrent exporter cannot reach the WebUI | 5 m | critical |
 | qBittorrent Firewalled | qBittorrent reports it cannot accept incoming peer connections | 10 m | warning |
-| Torrent Stalled > 1 Week | A torrent has been stalled with no activity for over 7 days | 0 s (checked hourly) | warning |
+| Torrent Stalled > 1 Week | A download is stalled now (`stalledDL`) and its last activity was over 7 days ago; a finished torrent seeding with nobody to upload to (`stalledUP`) does not count | 0 s (checked hourly) | warning |
 | qBittorrent DHT Nodes Low | DHT node count drops below 200 | 0 s (checked hourly) | warning |
 | Gluetun Container Down | Gluetun container state is not `running`, or no state is reported for it | 2 m | critical |
 | Gluetun VPN Disconnected | qBittorrent reports no BitTorrent network connectivity | 5 m | critical |
@@ -34,6 +34,15 @@ Container metrics come from `podman_exporter` rather than cAdvisor. In rootless 
 only exposes the root cgroup and cannot provide per-container breakdowns. The CPU and memory
 queries join `podman_container_*` metrics with `podman_container_info` using
 `* on(id) group_left(name)` to produce human-readable container names in alert messages.
+
+Container Memory > 80% counts the memory footprint, `podman_container_mem_footprint_bytes` from
+`podman_limits_exporter`: the memory the kernel cannot drop, in RAM or swapped out, which is what
+leads to an OOM kill. `podman_container_mem_usage_bytes` also counts active page cache, which fills
+whatever limit it is given and which the kernel drops at the limit: Prometheus mapping its TSDB
+for a long dashboard range, or Alloy reading logs, held it above 80% with nothing at risk (#482).
+Where `podman_limits_exporter` reports no footprint for a container (it is not enabled, it is
+restarting, or that cgroup cannot be read), the rule uses the total usage instead, so it keeps
+working with `podman_exporter` alone.
 
 qBittorrent Port Mismatch compares `qbittorrent_listen_port` with `gluetun_forwarded_port`,
 which the qBittorrent exporter reads from gluetun's control server (`GET /v1/portforward`, in
