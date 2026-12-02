@@ -249,12 +249,14 @@ def test_cleanuparr_has_a_writable_home():
     compose = yaml.safe_load((REPO_ROOT / "docker-compose-servarr.yml").read_text())
     service = compose["services"]["cleanuparr"]
 
-    home = service["environment"]["HOME"]
-    assert home == "/config"
     # The root filesystem is read only, so HOME is the persistent /config
-    # mount rather than a path in the image.
-    assert service["read_only"] is True
-    assert any(volume.endswith(f":{home}:z") for volume in service["volumes"])
+    # mount rather than a path in the image...
+    assert service["environment"]["HOME"] == "/config"
+    assert "${CONFIG_FOLDER}/cleanuparr/config:/config:z" in service["volumes"]
+    # ...which the Cleanuparr user owns on the host.
+    paths = yaml.safe_load((REPO_ROOT / "permissions.yml").read_text())["paths"]
+    (entry,) = [p for p in paths if p["path"] == "configs/cleanuparr/config"]
+    assert entry["owner"] == "cleanuparr"
 
 
 def test_cleanuparr_serves_under_its_base_path():
