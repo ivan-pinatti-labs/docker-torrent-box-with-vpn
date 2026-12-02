@@ -177,8 +177,9 @@ if matches_verbs "${AT_COMMAND}${WRAPPERS}${GIT}${GIT_OPTIONS}[[:space:]]+commit
   # `#` delimits the expression, not `/`: GIT matches an optional path prefix
   # and so contains a slash of its own, which silently broke `s/.../.../` into
   # an expression sed could not parse, and left this empty.
-  # Each pipeline below sits on one line: kcov from v44-pre-test3-42 on counts
-  # the continuation lines of a multi-line $( ... ) as code that never runs.
+  # The pipelines below sit on one line each: kcov from v44-pre-test3-42 on
+  # counted their continuation lines as code that never runs (not every
+  # multi-line $( ... ): the cmd_flags one above stays covered, measured).
   before_commit="$(printf '%s' "$flat" | sed -E "s#${AT_COMMAND}${WRAPPERS}${GIT}${GIT_OPTIONS}[[:space:]]+commit([[:space:]].*)?\$##")"
 
   # Every directory the commit might run in, and a refusal if any of them is
