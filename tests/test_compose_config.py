@@ -251,7 +251,8 @@ def test_cleanuparr_has_a_writable_home():
 
     home = service["environment"]["HOME"]
     assert home == "/config"
-    # The only writable path, since the root filesystem is read only.
+    # The root filesystem is read only (Podman leaves only a tmpfs /tmp), so
+    # HOME has to be the mounted, persistent /config.
     assert service["read_only"] is True
     assert any(volume.endswith(f":{home}:z") for volume in service["volumes"])
 
