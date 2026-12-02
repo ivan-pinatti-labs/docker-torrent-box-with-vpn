@@ -165,6 +165,51 @@ loki.process "jdownloader2" {
   }
 }
 
+// Cleanuparr application logs, for the Cleanuparr Cannot Reach Apps alert
+// (#514): its health check only covers its own web server. One file a day,
+// cleanuparr-YYYYMMDD.txt; the gzipped archives next to them are skipped.
+local.file_match "cleanuparr" {
+  path_targets = [{"__path__" = "/cleanuparrlogs/*.txt"}]
+}
+
+loki.source.file "cleanuparr" {
+  targets    = local.file_match.cleanuparr.targets
+  forward_to = [loki.process.cleanuparr.receiver]
+}
+
+loki.process "cleanuparr" {
+  forward_to = [loki.write.default.receiver]
+
+  stage.static_labels {
+    values = {
+      job     = "cleanuparr",
+      service = "cleanuparr",
+    }
+  }
+
+  // 2026-12-02 13:30:55.166 +00:00 [WRN] Failed to refresh app status
+  // A .NET stack trace follows on lines of its own, and stays in this entry.
+  stage.multiline {
+    firstline     = `^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} [+-]\d{2}:\d{2} \[`
+    max_wait_time = "3s"
+  }
+
+  stage.regex {
+    expression = `^(?P<ts>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} [+-]\d{2}:\d{2}) \[(?P<level>[A-Z]{3})\]`
+  }
+
+  stage.timestamp {
+    source = "ts"
+    format = "2006-01-02 15:04:05.000 -07:00"
+  }
+
+  stage.labels {
+    values = {
+      level = "",
+    }
+  }
+}
+
 // Write to Loki
 loki.write "default" {
   endpoint {

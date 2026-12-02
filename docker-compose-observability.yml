@@ -180,6 +180,7 @@ services:
       - ${CONFIG_FOLDER}/sabnzbd/config/logs:/sabnzbdlogs:ro
       - ${CONFIG_FOLDER}/qbittorrent/config/qBittorrent/logs:/qbittorrentlogs:ro
       - ${CONFIG_FOLDER}/jdownloader2/config/log:/jdownloader2logs:ro
+      - ${CONFIG_FOLDER}/cleanuparr/config/logs:/cleanuparrlogs:ro
       - ${CONFIG_FOLDER}/alloy/config/config.alloy:/etc/alloy/config.alloy:ro,z
       - ${STORAGE_FOLDER}/alloy/data:/alloy-data:z
     healthcheck:

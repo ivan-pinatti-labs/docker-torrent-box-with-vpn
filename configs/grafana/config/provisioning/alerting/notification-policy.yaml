@@ -29,3 +29,25 @@ policies:
         receiver: Email
         group_interval: 24h
         repeat_interval: 24h
+      # Downloads that stop moving with nothing else noticing (#514): each
+      # takes hours to fix by hand, so once a day is enough.
+      - matchers:
+          - alertname = "Torrent Not Started > 3 Days"
+        receiver: Email
+        group_interval: 24h
+        repeat_interval: 24h
+      - matchers:
+          - alertname = "Cleanuparr Cannot Reach Apps"
+        receiver: Email
+        group_interval: 24h
+        repeat_interval: 24h
+      - matchers:
+          - alertname = "qBittorrent API Slow"
+        receiver: Email
+        group_interval: 24h
+        repeat_interval: 24h
+      - matchers:
+          - alertname = "Arr Cannot Reach qBittorrent"
+        receiver: Email
+        group_interval: 24h
+        repeat_interval: 24h

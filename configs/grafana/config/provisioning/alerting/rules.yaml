@@ -557,6 +557,66 @@ groups:
           severity: warning
         isPaused: false
 
+      # A timed-out scrape is up 0 with the exporter still running, which
+      # qBittorrent Down does not see: the WebUI answers, only too slowly. A
+      # Cleanuparr run can hold the WebUI for about a minute: measured on a
+      # live install with a run every 15 minutes, that failed about 7% of the
+      # scrapes, and even a run every 5 minutes (its default) stays under a
+      # fifth. A quarter only fires when qBittorrent stays slow, or the
+      # exporter is down (#514).
+      - uid: qbittorrent-api-slow
+        title: qBittorrent API Slow
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 1800
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: 1 - avg_over_time(up{job="qbittorrent"}[30m])
+              refId: A
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              refId: B
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              refId: C
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0.25]
+                  operator:
+                    type: and
+                  query:
+                    params: [C]
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: Error
+        for: 15m
+        annotations:
+          summary: "qBittorrent's WebUI is too slow for the exporter"
+          description: >-
+            Over a quarter of the exporter's scrapes failed in the last 30 minutes. qBittorrent
+            is answering too slowly (disk I/O wait, or another client holding the WebUI), or the
+            exporter is down.
+        labels:
+          severity: warning
+        isPaused: false
+
   - orgId: 1
     name: qBittorrent Slow Checks
     folder: Torrent Box
@@ -615,6 +675,69 @@ groups:
         annotations:
           summary: "Torrent '{{ $labels.name }}' is stalled with no activity for over 1 week"
           description: "Last activity over 7 days ago (state: {{ $labels.state }})"
+        labels:
+          severity: warning
+        isPaused: false
+
+      - uid: qbittorrent-torrent-not-started-3d
+        title: Torrent Not Started > 3 Days
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: prometheus
+            model:
+              # Waiting in qBittorrent's queue or for metadata. Torrent Stalled
+              # > 1 Week never sees these states, and dead downloads holding
+              # every active slot left newer ones queued for two weeks (#514,
+              # #516). A torrent that was never active keeps its added_on time
+              # as last_activity, so this counts from when it was added.
+              # last_over_time: a timed-out scrape drops the series, and an
+              # evaluation that saw no data would resolve the alert and fire
+              # it again on the next.
+              expr: >-
+                last_over_time(qbittorrent_torrent_last_activity{job="qbittorrent",
+                state=~"queuedDL|metaDL|forcedMetaDL"}[15m]) < time() - 259200
+              refId: A
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              refId: B
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              refId: C
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+                  operator:
+                    type: and
+                  query:
+                    params: [C]
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          summary: "Torrent '{{ $labels.name }}' has not started in over 3 days"
+          description: >-
+            It is still {{ $labels.state }}, three days after it was added. queuedDL means every
+            active download slot is taken (look for dead downloads holding them); metaDL means no
+            peer has sent its metadata.
         labels:
           severity: warning
         isPaused: false
@@ -976,6 +1099,130 @@ groups:
             waited in importFailed or importBlocked for over six hours. Nothing removes them,
             and they hold the only copy of their files until imported: open the app's Activity
             queue, read each item's message, and import it by hand or remove it.
+        labels:
+          severity: warning
+        isPaused: false
+
+      # The apps' own download client health checks, from exportarr (#442),
+      # which scrapes every 5 minutes, hence max_over_time. Until exportarr
+      # runs there is no data, which is OK. Readarr and Whisparr have no
+      # exportarr collector, so they are not covered.
+      - uid: arr-cannot-reach-qbittorrent
+        title: Arr Cannot Reach qBittorrent
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: >-
+                max by (url, source) (max_over_time({__name__=~"(sonarr|radarr|lidarr)_system_health_issues",
+                source=~"DownloadClientCheck|DownloadClientStatusCheck"}[15m]))
+              refId: A
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              refId: B
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              refId: C
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+                  operator:
+                    type: and
+                  query:
+                    params: [C]
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: Error
+        for: 30m
+        annotations:
+          summary: "An arr app cannot reach its download client"
+          description: >-
+            {{ $labels.url }} has reported {{ $labels.source }} for over 30 minutes: it cannot
+            reach qBittorrent, so nothing it grabs is sent or imported. Its System, Status page
+            has the message.
+        labels:
+          severity: warning
+        isPaused: false
+
+  # Cleanuparr's health check only covers its own web server, so its container
+  # stays healthy while it cannot reach any app (#513). This reads its log,
+  # which Alloy ships to Loki (configs/alloy/config/config.alloy). Each run
+  # that fails logs dozens of these lines; a window of 20 minutes covers one
+  # run every 15 minutes with room to spare, and an hour of them alerts (#514).
+  - orgId: 1
+    name: Cleanuparr Alerts
+    folder: Torrent Box
+    interval: 5m
+    rules:
+      - uid: cleanuparr-cannot-reach-apps
+        title: Cleanuparr Cannot Reach Apps
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 1200
+              to: 0
+            datasourceUid: loki
+            model:
+              expr: >-
+                sum(count_over_time({job="cleanuparr"}
+                |~ `(?i)is unhealthy|failed to process .* instance|failed to login to|health check failed for`
+                [20m]))
+              queryType: instant
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              refId: B
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              refId: C
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+                  operator:
+                    type: and
+                  query:
+                    params: [C]
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: Error
+        for: 1h
+        annotations:
+          summary: "Cleanuparr cannot reach the apps"
+          description: >-
+            Cleanuparr has logged failed health checks or connections for over an hour, so it is
+            not cleaning any queue. Its container still reports healthy. Search its log in Grafana,
+            Explore, Loki, for {job="cleanuparr"}.
         labels:
           severity: warning
         isPaused: false
