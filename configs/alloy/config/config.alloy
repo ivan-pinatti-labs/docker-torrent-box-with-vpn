@@ -206,6 +206,7 @@ loki.process "servarr" {
   stage.multiline {
     firstline     = `^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+\|`
     max_wait_time = "3s"
+    max_lines     = 1000
   }
 
   stage.regex {
@@ -279,6 +280,7 @@ loki.process "lazylibrarian" {
   stage.multiline {
     firstline     = `^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} `
     max_wait_time = "3s"
+    max_lines     = 1000
   }
 
   stage.regex {
@@ -316,6 +318,7 @@ loki.process "mylar" {
   stage.multiline {
     firstline     = `^\d{2}-[A-Z][a-z]{2}-\d{4} \d{2}:\d{2}:\d{2} - `
     max_wait_time = "3s"
+    max_lines     = 1000
   }
 
   stage.regex {
@@ -366,6 +369,7 @@ loki.process "nzbhydra2" {
   stage.multiline {
     firstline     = `^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}[.,]\d{3} `
     max_wait_time = "3s"
+    max_lines     = 1000
   }
 
   stage.regex {
@@ -404,6 +408,7 @@ loki.process "jellyfin" {
   stage.multiline {
     firstline     = `^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} [+-]\d{2}:\d{2}\] `
     max_wait_time = "3s"
+    max_lines     = 1000
   }
 
   stage.regex {
@@ -479,7 +484,7 @@ loki.process "redact" {
 
   // JSON and Python dicts: "apiKey": "...", {'X-Api-Key': '...'}.
   stage.replace {
-    expression = `(?i)["'](?:api[-_]?key|x-api-key|x-emby-token|access_?token|token|passkey|password|passwd|pass|pwd|secret|cookie|authorization)["']\s*:\s*(?:"((?:[^"\\]|\\.)+)"|'((?:[^'\\]|\\.)+)')`
+    expression = `(?i)["'](?:api[-_]?key|x-api-key|x-emby-token|access_?token|token|passkey|password|passwd|pass|pwd|secret|cookie|authorization)["']\s*:\s*\[?\s*(?:"((?:[^"\\]|\\.)+)"|'((?:[^'\\]|\\.)+)')`
     replace    = "<redacted>"
   }
 
@@ -505,7 +510,7 @@ loki.process "redact" {
 
   // Key headers: X-Api-Key, ApiKey, X-Emby-Token, X-MediaBrowser-Token.
   stage.replace {
-    expression = `(?i)\b(?:x-api-key|api[-_]?key|x-emby-token|x-mediabrowser-token)\s*:\s*([^\s,;"'\\]+)`
+    expression = `(?i)\b(?:x-api-key|api[-_]?key|x-emby-token|x-mediabrowser-token)\s*:\s*["']?([^\s,;"'\\]+)`
     replace    = "<redacted>"
   }
 
@@ -531,7 +536,7 @@ loki.process "redact" {
   // calibredb ... --password <password>, quoted or bare, or as the Python
   // list LazyLibrarian logs it in: '--password', '<password>'.
   stage.replace {
-    expression = `--password(?:=|\s+)(?:"([^"]+)"|'([^']+)'|([^\s'"]\S*))`
+    expression = `--password(?:=|\s+)(?:"((?:[^"\\]|\\.)+)"|'((?:[^'\\]|\\.)+)'|([^\s'"]\S*))`
     replace    = "<redacted>"
   }
 

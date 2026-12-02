@@ -171,14 +171,14 @@ searchable for `LOKI_RETENTION_PERIOD`:
 | `audiobookshelf` | `audiobookshelf/metadata/logs/daily/*.txt`, one JSON object a line | none |
 
 Each gets a `level` label from its own format (`Info`, `INFO`, `INF`, as the app writes it), and
-keeps a multi-line entry whole. Only Jellyfin writes an offset with its time, so its entries keep
-their own; the others keep the time Alloy read them, within seconds of when they were written
-once the files are tailed live. The first time Alloy runs with these sources, it reads each file
-already on disk from its start, so those older entries are stored with that start's time: search
-by the time in the line itself for anything before it. (Reading from the end instead,
-`tail_from_end`, would also skip the first lines of every new daily file, so it is not used.) Each
-folder is mounted read only, and `permissions.yml` creates it owned by its app before anything
-starts.
+keeps a multi-line entry whole, up to 1,000 lines. Only Jellyfin writes an offset with its time,
+so its entries keep their own; the others keep the time Alloy read them, within seconds of when
+they were written once the files are tailed live. The first time Alloy runs with these sources,
+it reads each file already on disk from its start, so those older entries are stored with that
+start's time: search by the time in the line itself for anything before it. (Reading from the end
+instead, `tail_from_end`, would also skip the first lines of every new daily file, so it is not
+used.) Each folder is mounted read only, and `permissions.yml` creates it owned by its app before
+anything starts.
 
 Not collected:
 

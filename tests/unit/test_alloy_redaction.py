@@ -342,6 +342,11 @@ MORE = [
     f'{{"pass": "{SECRET}"}}',
     f"-DinternalApiKey={SECRET}",
     f"torrent_pass={SECRET}",
+    # A header map, as HTTP clients log one, and a quoted header value.
+    f'{{"X-Api-Key":["{SECRET}"],"Accept":["*/*"]}}',
+    f'X-Api-Key: "{SECRET}"',
+    # An escaped quote inside a quoted --password.
+    f'calibredb add --password "{SECRET}\\"{SECRET}" /b.epub',
 ]
 
 
