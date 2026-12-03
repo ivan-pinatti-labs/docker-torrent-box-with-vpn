@@ -36,6 +36,7 @@ containers on any CPU.
 | Grafana | `grafana` | `GRAFANA_CPUS` | `GRAFANA_MEMORY` | `1` | `1.5gb` |
 | Telemetry | `prometheus`, `loki`, `cadvisor`, `alloy`, `node_exporter`, `podman_exporter`, `podman_limits_exporter`, `nginx_exporter`, `qbittorrent_exporter`, `sabnzbd_exporter` | `TELEMETRY_CPUS` | `TELEMETRY_MEMORY` | `0.25` | `256mb` |
 | Log rotation | `cron_log_rotator` | `CRON_LOG_ROTATOR_CPUS` | `CRON_LOG_ROTATOR_MEMORY` | `0.25` | `64mb` |
+| Calibre library check | `cron_calibre_checker` | `CRON_CALIBRE_CHECKER_CPUS` | `CRON_CALIBRE_CHECKER_MEMORY` | `0.25` | `128mb` |
 
 Alloy shares `TELEMETRY_CPUS` with the rest of the Telemetry group but overrides its own
 memory ceiling via `ALLOY_MEMORY` (default `512mb`) instead of `TELEMETRY_MEMORY`.

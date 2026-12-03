@@ -143,6 +143,9 @@ readonly CALIBRE_USERS_DB_CONTAINER_PATH="/config/.config/calibre/server-users.s
 readonly CALIBRE_PASSWORD_FILE="configs/calibre/secrets/password.txt" # pragma: allowlist secret
 readonly CALIBREWEB_DB="configs/calibre-web/config/app.db"
 readonly CALIBRE_CONTENT_SERVER_USER="calibre"
+# cron_calibre_checker's read-only account, and its password (#578).
+readonly CALIBRE_CHECKER_USER="calibre_checker"
+readonly CALIBRE_CHECKER_PASSWORD_FILE="configs/calibre/secrets/checker_password.txt" # pragma: allowlist secret
 readonly CALIBRE_LIBRARY_DIR="/data/media/calibre-library"
 # Where metadata.db lives in both calibre containers (#402).
 readonly CALIBRE_DB_DIR="/calibre-db"
@@ -814,6 +817,58 @@ ensure_calibre_content_server_user() {
   podman exec "$(cname calibre)" calibre-server --userdb "$CALIBRE_USERS_DB_CONTAINER_PATH" \
     --manage-users -- add "$CALIBRE_CONTENT_SERVER_USER" "$password" >/dev/null
   echo "[Calibre] Done."
+}
+
+# A read-only content server account for cron_calibre_checker (#578), apart
+# from the read-write ones the apps use. Its password is the random one
+# `make start` writes to CALIBRE_CHECKER_PASSWORD_FILE when there is none,
+# set again on every run so the file and the account cannot drift apart.
+# calibre-server's `add` makes a writable account unless told otherwise, so
+# the flag is set on an existing account too, and read back.
+ensure_calibre_checker_user() {
+  # The account above has already said so when there is no container.
+  if ! podman container exists "$(cname calibre)" 2>/dev/null; then
+    return 0
+  fi
+  if [[ ! -s "$CALIBRE_CHECKER_PASSWORD_FILE" ]]; then
+    echo "[Calibre] No ${CALIBRE_CHECKER_PASSWORD_FILE} yet ('make start' writes it), skipping the checker's account."
+    return 0
+  fi
+  local manage=(podman exec "$(cname calibre)" calibre-server --userdb "$CALIBRE_USERS_DB_CONTAINER_PATH" --manage-users --)
+  local password users
+  password=$(cat "$CALIBRE_CHECKER_PASSWORD_FILE")
+  # Each step checked: this runs under `||` in ensure_calibre_server_users,
+  # where errexit is off, so a failure would otherwise go unseen.
+  if ! users=$("${manage[@]}" list 2>/dev/null); then
+    echo "[Calibre] ERROR: could not list the content server accounts."
+    return 1
+  fi
+  if grep -qx "$CALIBRE_CHECKER_USER" <<<"$users"; then
+    if ! "${manage[@]}" chpass "$CALIBRE_CHECKER_USER" "$password" >/dev/null; then
+      echo "[Calibre] ERROR: could not set the checker's password."
+      return 1
+    fi
+  else
+    echo "[Calibre] Creating the checker's read-only content server account..."
+    if ! "${manage[@]}" add --readonly "$CALIBRE_CHECKER_USER" "$password" >/dev/null; then
+      echo "[Calibre] ERROR: could not create the checker's account."
+      return 1
+    fi
+  fi
+  # Set even on a new account, then read back: the show below is the proof.
+  "${manage[@]}" readonly "$CALIBRE_CHECKER_USER" set >/dev/null || true
+  if [[ "$("${manage[@]}" readonly "$CALIBRE_CHECKER_USER" show)" != "set" ]]; then
+    echo "[Calibre] ERROR: the checker's account '${CALIBRE_CHECKER_USER}' is not read-only."
+    return 1
+  fi
+}
+
+# Both accounts, the second whatever the first did; the job fails when either does.
+ensure_calibre_server_users() {
+  local failed=0
+  ensure_calibre_content_server_user || failed=1
+  ensure_calibre_checker_user || failed=1
+  return "$failed"
 }
 
 # Calibre-Web has no API, env var, or config file for this (confirmed by
@@ -2768,7 +2823,7 @@ ensure_ini_client_addresses lazylibrarian LazyLibrarian "$LAZYLIBRARIAN_INI" \
   "sab_host=https://${GLUETUN_SERVICES_IP}" "sab_port=${SABNZBD_HTTPS_PORT}" \
   "qbittorrent_host=https://${GLUETUN_SERVICES_IP}" "qbittorrent_port=${QBITTORRENT_HTTPS_PORT}"
 start_job audiobookshelf ensure_audiobookshelf_setup
-start_job calibre ensure_calibre_content_server_user
+start_job calibre ensure_calibre_server_users
 start_job calibre-web ensure_calibre_web_setup
 start_job jellyfin ensure_jellyfin_setup
 start_job lidarr wire_arr_app lidarr lidarr https "$LIDARR_HTTPS_PORT" v1 lidarr music

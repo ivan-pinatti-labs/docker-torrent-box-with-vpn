@@ -54,3 +54,20 @@ policies:
         receiver: Email
         group_interval: 5m
         repeat_interval: 24h
+      # Calibre's library check (#578) runs weekly, so a broken entry stays
+      # until someone fixes it: once a day is enough of a reminder.
+      - matchers:
+          - alertname = "Calibre Broken Entries"
+        receiver: Email
+        group_interval: 5m
+        repeat_interval: 24h
+      - matchers:
+          - alertname = "Calibre Check Failing"
+        receiver: Email
+        group_interval: 5m
+        repeat_interval: 24h
+      - matchers:
+          - alertname = "Calibre Checker Down"
+        receiver: Email
+        group_interval: 5m
+        repeat_interval: 24h

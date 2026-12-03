@@ -181,6 +181,7 @@ RUNTIME_STATE = [
     "configs/calibre/config/.config/calibre/gui.py.json",
     "configs/calibre/config/.config/calibre/global.py.json",
     "configs/calibre/config/.config/calibre/dynamic.pickle.json",
+    "configs/calibre/config/.config/calibre/server-config.txt",
     "configs/calibre-web/config/app.db",
     "configs/calibre-web/config/client_secrets.json",
     "configs/jellyfin/config/network.xml",

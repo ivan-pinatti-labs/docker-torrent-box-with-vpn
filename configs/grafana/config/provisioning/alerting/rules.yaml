@@ -1242,3 +1242,189 @@ groups:
         labels:
           severity: warning
         isPaused: false
+  - orgId: 1
+    name: Calibre Library Alerts
+    folder: Torrent Box
+    interval: 5m
+    rules:
+      # cron_calibre_checker (#578) counts library entries with a format whose
+      # file the content server cannot serve. It checks weekly, so the count
+      # stays until the next check after a fix; docs/CALIBRE.md, "Broken
+      # entries", has the fix. No data (the checker off, or before its first
+      # check) is not an alert.
+      - uid: calibre-broken-entries
+        title: Calibre Broken Entries
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: max(calibre_checker_broken_entries)
+              refId: A
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              refId: B
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              refId: C
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+                  operator:
+                    type: and
+                  query:
+                    params: [C]
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        annotations:
+          summary: "Calibre has entries whose book file is missing"
+          description: >-
+            {{ $values.B }} Calibre entries list a format whose file is not in the library, so a
+            reader cannot open them. The cron_calibre_checker log names each one; docs/CALIBRE.md,
+            Broken entries, has the fix.
+        labels:
+          severity: warning
+        isPaused: false
+      # The check itself is not working: its last attempt failed and stays
+      # failed for a day (the content server down, or its password changed
+      # outside rotate-passwords.sh; it retries every 5 minutes, so a Calibre
+      # restart alone does not get here), or no check has been tried for an
+      # hour past its interval (a hung checker still serving /metrics).
+      - uid: calibre-check-failing
+        title: Calibre Check Failing
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              # `or`, not `+`: before its first check ends the checker has no
+              # success series, and a sum would then be empty.
+              expr: >-
+                max(((1 - calibre_checker_last_run_success) > 0)
+                or (time() - calibre_checker_last_run_timestamp_seconds
+                > (calibre_checker_interval_seconds + 3600)))
+              refId: A
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              refId: B
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              refId: C
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+                  operator:
+                    type: and
+                  query:
+                    params: [C]
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 24h
+        annotations:
+          summary: "The Calibre library check keeps failing"
+          description: >-
+            cron_calibre_checker's checks of the Calibre library have kept failing for a day, or
+            it has not tried one for a day past when it was due. Its log says why: usually
+            Calibre's content server is not answering, or refused the password of the checker's
+            own account, calibre_checker, in configs/calibre/secrets/checker_password.txt (make
+            wire_connections sets it again). With nothing in its log, it has hung: restart it.
+        labels:
+          severity: warning
+        isPaused: false
+      # The checker is not answering Prometheus while its container exists:
+      # it crashed, or keeps crashing, before serving a result. A checker
+      # turned off has no container, so this sees no data and stays quiet.
+      # The container state comes from podman_exporter, so without it this
+      # sees no data either: Prometheus alone cannot tell a checker that is
+      # down from one that is off.
+      - uid: calibre-checker-down
+        title: Calibre Checker Down
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: >-
+                count(podman_container_state{name=~".*cron_calibre_checker"})
+                * (1 - max(up{job="calibre_checker"}))
+              refId: A
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              refId: B
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              refId: C
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+                  operator:
+                    type: and
+                  query:
+                    params: [C]
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 30m
+        annotations:
+          summary: "The Calibre library checker is down"
+          description: >-
+            Prometheus cannot scrape cron_calibre_checker although its container exists, so
+            broken Calibre entries go unreported. Its log (podman logs cron_calibre_checker)
+            says why it stopped.
+        labels:
+          severity: warning
+        isPaused: false

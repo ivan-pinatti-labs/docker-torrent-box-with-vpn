@@ -51,6 +51,12 @@ scrape_configs:
     static_configs:
       - targets: ['sabnzbd_exporter:9387']
 
+  # Calibre entries with a missing book file (#578). Down when its profile is
+  # off, which no alert watches; the alerts below see no data and stay quiet.
+  - job_name: calibre_checker
+    static_configs:
+      - targets: ['cron_calibre_checker:9890']
+
   # - job_name: pushgateway
   #   honor_labels: true
   #   static_configs:

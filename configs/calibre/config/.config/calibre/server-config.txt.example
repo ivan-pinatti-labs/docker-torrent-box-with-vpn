@@ -1,0 +1,8 @@
+# Calibre's content server, which gui.py.json starts with the GUI
+# (autolaunch_server). LazyLibrarian and cron_calibre_checker (#578) reach it
+# at http://calibre-http:8081 as the user scripts/wire-connections.sh creates.
+# Calibre's own default port, 8080, is the desktop's here.
+# The format is Calibre's: one "name value" per line, the same file
+# Preferences, Sharing over the net, writes.
+port 8081
+auth True

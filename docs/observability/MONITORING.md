@@ -13,6 +13,7 @@ Grafana Alloy to Loki, and surfaces everything in Grafana.
 | nginx_exporter         | Nginx stub_status metrics                                                               | `NGINX_EXPORTER_PROFILE`         |
 | qbittorrent_exporter   | qBittorrent metrics (free disk, listen port, etc.) and gluetun's forwarded port         | `QBITTORRENT_EXPORTER_PROFILE`   |
 | sabnzbd_exporter       | SABnzbd queue, status, and downloader metrics                                           | `SABNZBD_EXPORTER_PROFILE`       |
+| cron_calibre_checker   | Calibre library entries whose book file is missing (docs/CALIBRE.md, "Broken entries")  | `CRON_CALIBRE_CHECKER_PROFILE`   |
 | cAdvisor               | Root-cgroup metrics (limited under rootless Podman)                                     | `CADVISOR_PROFILE`               |
 | Prometheus             | Scrapes and stores time-series data                                                     | `PROMETHEUS_PROFILE`             |
 | Alloy                  | Log shipper: tails configured app logs, redacts secrets, forwards to Loki               | `ALLOY_PROFILE`                  |
