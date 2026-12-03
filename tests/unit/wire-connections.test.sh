@@ -1602,6 +1602,23 @@ for step in "list$" "chpass calibre_checker checker-pw$" "add --readonly calibre
   check "a failed '${step%$}' fails the job" 0 out "[Calibre] ERROR: " "[setup]   - calibre (exit 1)"
 done
 
+# A failed read-only set is judged by the read back: still writable fails the
+# job, already read-only passes.
+deployment
+put configs/calibre/secrets/checker_password.txt checker-pw
+rule "${CALIBRE_USERS}readonly calibre_checker set$" 1 ""
+rule "${CALIBRE_USERS}readonly calibre_checker show$" 0 "reset"
+run
+check "a failed read-only set on a writable account fails the job" 0 out \
+  "[Calibre] ERROR: the checker's account 'calibre_checker' is not read-only." "[setup]   - calibre (exit 1)"
+
+deployment
+put configs/calibre/secrets/checker_password.txt checker-pw
+rule "${CALIBRE_USERS}readonly calibre_checker set$" 1 ""
+rule "${CALIBRE_USERS}readonly calibre_checker show$" 0 "set"
+run
+refute "a failed set on an account already read-only is no error" out "[Calibre] ERROR: "
+
 # No password yet: skipped with a note rather than an account without one.
 deployment
 run
