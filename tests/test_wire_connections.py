@@ -44,6 +44,7 @@ from conftest import (
     container_name,
     is_enabled,
     qbittorrent_preferences,
+    read_secret,
     skip_if_not_running,
 )
 
@@ -959,3 +960,64 @@ def test_cleanuparr_queue_cleaner_strikes_the_excluded_types(running_containers)
         f"GET configuration/malware_blocker failed: {status} {body[:200]}"
     )
     assert json.loads(body)["enabled"] is False
+
+
+# Jellyfin's plugin repository and Kodi Sync Queue (#527).
+JELLYFIN_PLUGIN_REPOSITORY = "https://repo.jellyfin.org/files/plugin/manifest.json"
+KODI_SYNC_QUEUE = "771e19d653854cafb35c28a0e865cf63"  # pragma: allowlist secret
+
+
+def _jellyfin_api(path: str, running_containers: dict) -> list:
+    """GET a Jellyfin API path as the key wire-connections.sh saved."""
+    if not is_enabled("jellyfin"):
+        pytest.skip("jellyfin profile is disabled")
+    skip_if_not_running("jellyfin", running_containers)
+    key = read_secret("jellyfin", "api_key.txt") or ""
+    base = ENV.get("JELLYFIN_BASE_URL", "/jellyfin")
+    status, body = container_http(
+        container_name("jellyfin"),
+        f"http://127.0.0.1:8096{base}/{path}",
+        headers={"Authorization": f'MediaBrowser Token="{key}"'},
+        timeout=TIMEOUT,
+    )
+    assert status == 200, f"[jellyfin] GET {path} failed: {status} {body[:200]}"
+    return json.loads(body)
+
+
+@pytest.mark.wiring_readonly
+def test_jellyfin_has_the_official_plugin_repository(running_containers):
+    """A migrated instance can have none, which empties the plugin catalog."""
+    repositories = _jellyfin_api("Repositories", running_containers)
+    official = [r for r in repositories if r["Url"] == JELLYFIN_PLUGIN_REPOSITORY]
+    assert official, f"no {JELLYFIN_PLUGIN_REPOSITORY} in {repositories}"
+    assert all(r["Enabled"] for r in official)
+    assert all(r["Url"] == r["Url"].strip() for r in repositories)
+
+
+@pytest.mark.wiring_readonly
+def test_jellyfin_kodi_sync_queue_is_active(running_containers):
+    """The Jellyfin for Kodi add-on asks it at start for what changed.
+
+    Installing it needs the official repository, so a stack whose Jellyfin
+    cannot reach it is skipped rather than failed; the shell tests cover the
+    install itself.
+    """
+    plugins = _jellyfin_api("Plugins", running_containers)
+    installed = any(
+        p["Id"].replace("-", "").lower() == KODI_SYNC_QUEUE for p in plugins
+    )
+    if not installed:
+        reach, _ = container_http(
+            container_name("jellyfin"),
+            JELLYFIN_PLUGIN_REPOSITORY,
+            extra_args=["-o", "/dev/null"],
+            timeout=TIMEOUT,
+        )
+        if reach != 200:
+            pytest.skip(f"Jellyfin cannot reach {JELLYFIN_PLUGIN_REPOSITORY} ({reach})")
+    statuses = [
+        p["Status"]
+        for p in plugins
+        if p["Id"].replace("-", "").lower() == KODI_SYNC_QUEUE
+    ]
+    assert "Active" in statuses, f"Kodi Sync Queue is {statuses or 'not installed'}"

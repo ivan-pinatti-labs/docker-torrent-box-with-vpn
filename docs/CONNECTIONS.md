@@ -159,6 +159,52 @@ same call `tests/test_wire_connections.py` makes. On versions older than
 Sonarr 4.0.20 that Test only sends a notification, which Jellyfin answers with
 404 whatever the key, so it passes with a wrong key too.
 
+### Jellyfin plugins (Kodi Sync Queue)
+
+The Jellyfin for Kodi add-on hears of library changes over Jellyfin's websocket
+while Kodi runs. Kodi Sync Queue is what it asks at start for everything that
+changed since its last sync, so media added while Kodi was closed or paused
+(Android TV pauses it in the background) shows up shortly after it starts. When
+the plugin is missing, the add-on warns once and then turns its own "Enable Kodi
+Sync Queue" setting off, so nothing reminds you afterwards (#527).
+
+On every run, as the API key it saved (`configs/jellyfin/secrets/api_key.txt`):
+
+- **Repository.** `GET /Repositories`; the official one
+  (`https://repo.jellyfin.org/files/plugin/manifest.json`) is added as
+  `Jellyfin Stable` when missing, and enabled when off. Its former URL
+  (`https://repo.jellyfin.org/releases/plugin/manifest-stable.json`) is moved to
+  the current one rather than kept beside it, which would list every package
+  twice. Every URL is trimmed: one pasted into the dashboard keeps a leading
+  space. Other repositories are left alone. A migrated instance can have none
+  at all, which empties the plugin catalog.
+- **Plugins.** `GET /Plugins`, then for each plugin in `JELLYFIN_PLUGINS` (Kodi
+  Sync Queue so far): installed from that repository when missing
+  (`POST /Packages/Installed/{name}`), and enabled when disabled. After an update
+  `/Plugins` lists the old version as `Superseded` beside the new one, so the
+  `Active` or `Restart` entry is the one that counts.
+- **Restart.** Jellyfin loads plugins at start only, so it is restarted when a
+  plugin was installed or enabled, once its download has landed, and when one
+  is already waiting for a restart (installed in the dashboard with the restart
+  put off). Otherwise nothing restarts.
+
+The Jellyfin job fails, and the run's summary names it, when a plugin is
+`Malfunctioned` or `NotSupported`, is not `Active` after the restart, or cannot
+be installed: Jellyfin answers 404 when the repository has no build for its
+version or cannot be reached (no internet). A key Jellyfin does not accept, such
+as on a migrated instance whose admin password is not the placeholder, skips
+this step with a note: save a key from Dashboard > API Keys in
+`configs/jellyfin/secrets/api_key.txt` and run it again.
+
+The plugin comes from the repository rather than the image or the config folder
+because each build targets one Jellyfin ABI (Kodi Sync Queue 15.0.0.0 targets
+10.11, 16.0.0.0 targets 12.0), and the repository offers the one matching the
+running version. Before a Jellyfin major upgrade, check that it offers a build
+for the new version.
+
+In the Kodi add-on's settings, turn **Enable Kodi Sync Queue** back on if it was
+switched off while the plugin was missing.
+
 ### Prowlarr → Indexer Proxy (FlareSolverr)
 
 If both Prowlarr and FlareSolverr are enabled, the script registers
