@@ -72,6 +72,11 @@ secrets:
   calibre_username:
     file: ./configs/calibre/secrets/username.txt
     x-podman.relabel: z
+  # cron_calibre_checker's read-only content server account (#578); `make
+  # start` writes it when missing.
+  calibre_checker_password:
+    file: ./configs/calibre/secrets/checker_password.txt
+    x-podman.relabel: z
   calibre_password:
     file: ./configs/calibre/secrets/password.txt
     x-podman.relabel: z
@@ -322,11 +327,13 @@ services:
     cap_drop: [ALL]
     entrypoint: ["python3", "/scripts/calibre-checker.py"]
     environment:
-      CALIBRE_CHECK_URL: http://calibre-http:${CALIBRE_GUI_WEB_HTTP_PORT}
+      CALIBRE_CHECK_URL: ${CALIBRE_CHECK_URL}
+      CALIBRE_CHECK_USER: calibre_checker
+      CALIBRE_CHECK_PASSWORD_FILE: /run/secrets/calibre_checker_password
       CALIBRE_CHECK_INTERVAL_SECONDS: ${CALIBRE_CHECK_INTERVAL_SECONDS}
       # After a failed check. Not in .env.example: only the tests lower it.
       CALIBRE_CHECK_RETRY_SECONDS: ${CALIBRE_CHECK_RETRY_SECONDS:-300}
-    secrets: [calibre_password]
+    secrets: [calibre_checker_password]
     volumes:
       - ./scripts/calibre-checker.py:/scripts/calibre-checker.py:ro,z
     healthcheck:

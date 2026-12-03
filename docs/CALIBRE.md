@@ -125,17 +125,20 @@ To preserve reading progress from the old copy, connect via USB first and rename
 
 ## Broken entries
 
-An import that fails halfway can leave an entry that lists a format (EPUB, PDF) while its
-folder holds only `metadata.opf`. LazyLibrarian then counts the book as owned and
-Calibre-Web lists it, and the problem only shows when a reader tries to open it.
+An import that fails halfway, or a file renamed or moved outside Calibre, can leave an entry
+that lists a format (EPUB, PDF) while its folder holds only `metadata.opf`. LazyLibrarian then
+counts the book as owned and Calibre-Web lists it, and the problem only shows when a reader
+tries to open it.
 
 The optional `cron_calibre_checker` service finds these. Turn it on with
 `CRON_CALIBRE_CHECKER_PROFILE=enabled` in `.env` and `make start`. It checks once at start and
 then every `CALIBRE_CHECK_INTERVAL_SECONDS` (a week by default), asking Calibre's content
-server for each book's formats the way a reader would, as the content server user
-`scripts/wire-connections.sh` creates. It only reads, and never opens `metadata.db`, so it is
-safe while Calibre runs. A check that fails (Calibre still starting) is tried again five
-minutes later.
+server for each book's formats the way a reader would, as its own read-only account,
+`calibre_checker`, which `make wire_connections` creates with the random password `make start`
+writes to `configs/calibre/secrets/checker_password.txt`. It only reads, and never opens
+`metadata.db`, so it is safe while Calibre runs. A check that fails (Calibre still starting) is
+tried again five minutes later. With a URL prefix set in Calibre, set `CALIBRE_CHECK_URL` in
+`.env` to match.
 
 A new install starts the content server with Calibre, on port 8081 with password
 authentication (`server-config.txt`, seeded by `make bootstrap`). An install from before
@@ -151,7 +154,8 @@ podman logs cron_calibre_checker
 
 The count is published to Prometheus (`calibre_checker_broken_entries`), and the
 **Calibre Broken Entries** alert fires when it is above 0. **Calibre Check Failing** fires
-when no check has finished for a day, and **Calibre Checker Down** when the service stops
+when checks have kept failing for a day, or, for a checker that hangs, a day after a check
+was due (the interval plus an hour). **Calibre Checker Down** fires when the service stops
 answering (see [docs/observability/ALERTING.md](observability/ALERTING.md)).
 
 To fix an entry:

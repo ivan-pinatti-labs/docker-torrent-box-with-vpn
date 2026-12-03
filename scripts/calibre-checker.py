@@ -93,7 +93,10 @@ class ContentServer:
         )
         try:
             with self.opener.open(request, timeout=self.timeout) as response:
-                response.read(1)
+                # A success with no byte is a connection cut short, not a
+                # file that is there: the check fails and is tried again.
+                if not response.read(1):
+                    raise http.client.IncompleteRead(b"")
         except urllib.error.HTTPError as error:
             if error.code in (404, 416):
                 return False

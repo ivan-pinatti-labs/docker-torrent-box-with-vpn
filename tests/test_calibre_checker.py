@@ -80,11 +80,13 @@ def checker(docker_client):
         extra_args=["--anyauth", "-u", f"calibre:{password}"],
         timeout=TIMEOUT,
     )
-    if status != 200:
+    # 401 is a server that answers and refuses the stack's own password:
+    # a wiring fault, not the port collision.
+    if status not in (200, 401):
         pytest.skip(
             f"Calibre content server unreachable on port {port} (HTTP {status})"
         )
-    pytest.fail(f"the checker never finished a check: {metrics}")
+    pytest.fail(f"the checker never finished a check (probe HTTP {status}): {metrics}")
 
 
 def test_the_seeded_library_has_no_broken_entries(checker):
@@ -113,3 +115,25 @@ def test_prometheus_scrapes_the_checker(checker):
             return
         time.sleep(15)
     pytest.fail(f"Prometheus never scraped a finished check: {result}")
+
+
+def test_the_checker_account_is_read_only(docker_client):
+    """wire-connections.sh makes it read-only and reads the flag back; this
+    checks the flag in Calibre's own user database once more (#578)."""
+    if not is_enabled("calibre"):
+        pytest.skip("calibre profile is disabled")
+    skip_if_not_running_fresh(docker_client, "calibre", timeout=300)
+    result = docker_client.containers.get(container_name("calibre")).exec_run(
+        [
+            "calibre-server",
+            "--userdb",
+            "/config/.config/calibre/server-users.sqlite",
+            "--manage-users",
+            "--",
+            "readonly",
+            "calibre_checker",
+            "show",
+        ]
+    )
+    assert result.exit_code == 0, result.output.decode(errors="replace")
+    assert result.output.decode().strip() == "set"

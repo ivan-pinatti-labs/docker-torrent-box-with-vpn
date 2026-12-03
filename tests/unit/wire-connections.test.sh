@@ -1565,4 +1565,41 @@ run
 check "an unreachable Jellyfin skips the metadata savers" 0 out "[Jellyfin] Not reachable, skipping its metadata savers."
 check "an unreachable Jellyfin skips the plugins" 0 out "[Jellyfin] Not reachable, skipping plugins."
 
+# cron_calibre_checker's account (#578): created read-only with the password
+# `make start` wrote, its flag set and read back.
+readonly CALIBRE_USERS='calibre-server --userdb \S+ --manage-users -- '
+deployment
+put configs/calibre/secrets/checker_password.txt checker-pw
+rule "${CALIBRE_USERS}readonly calibre_checker show$" 0 "set"
+run
+check "the checker gets a read-only account" 0 log \
+  "calibre-server --userdb /config/.config/calibre/server-users.sqlite --manage-users -- add --readonly calibre_checker checker-pw" \
+  "--manage-users -- readonly calibre_checker set"
+check "and says so" 0 out "[Calibre] Creating the checker's read-only content server account..."
+refute "without failing the job" out "[setup]   - calibre"
+
+# An existing account gets the file's password again, and one that will not
+# stay read-only fails the job.
+deployment
+put configs/calibre/secrets/checker_password.txt checker-pw
+rule "${CALIBRE_USERS}list$" 0 $'calibre\ncalibre_checker\n'
+rule "${CALIBRE_USERS}readonly calibre_checker show$" 0 "reset"
+run
+check "an existing account gets the file's password" 0 log "--manage-users -- chpass calibre_checker checker-pw"
+check "a writable checker account fails the job" 0 out \
+  "[Calibre] ERROR: the checker's account 'calibre_checker' is not read-only." "[setup]   - calibre (exit 1)"
+
+# No password yet: skipped with a note rather than an account without one.
+deployment
+run
+check "no password file skips the checker's account" 0 out \
+  "[Calibre] No configs/calibre/secrets/checker_password.txt yet ('make start' writes it), skipping the checker's account."
+
+# No Calibre container: nothing to make an account in.
+deployment
+put configs/calibre/secrets/checker_password.txt checker-pw
+containers qbittorrent
+run
+refute "no Calibre container, no checker account" log "calibre_checker"
+
 finish

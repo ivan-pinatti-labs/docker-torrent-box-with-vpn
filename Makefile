@@ -58,6 +58,7 @@ CRON_CALIBRE_CHECKER_PROFILE ?= $(call env_example_default,CRON_CALIBRE_CHECKER_
 CRON_CALIBRE_CHECKER_CPUS ?= $(call env_example_default,CRON_CALIBRE_CHECKER_CPUS)
 CRON_CALIBRE_CHECKER_MEMORY ?= $(call env_example_default,CRON_CALIBRE_CHECKER_MEMORY)
 CALIBRE_CHECK_INTERVAL_SECONDS ?= $(call env_example_default,CALIBRE_CHECK_INTERVAL_SECONDS)
+CALIBRE_CHECK_URL ?= $(call env_example_default,CALIBRE_CHECK_URL)
 # log_rotator's settings were renamed CRON_LOG_ROTATOR_* (#577); until
 # `make migrate_versions` (run by `make update`) moves an older .env's values
 # across, the new names take the old name's value, then .env.example's, so a
@@ -84,7 +85,8 @@ export APPS_SUBNET APPS_DYNAMIC_IP_RANGE NGINX_APPS_IP NGINX_SERVICES_IP \
 	CRON_LOG_ROTATOR_UID CRON_LOG_ROTATOR_GID CRON_LOG_ROTATOR_PROFILE CRON_LOG_ROTATOR_CPUS \
 	CRON_LOG_ROTATOR_MEMORY \
 	CRON_CALIBRE_CHECKER_UID CRON_CALIBRE_CHECKER_GID CRON_CALIBRE_CHECKER_PROFILE \
-	CRON_CALIBRE_CHECKER_CPUS CRON_CALIBRE_CHECKER_MEMORY CALIBRE_CHECK_INTERVAL_SECONDS
+	CRON_CALIBRE_CHECKER_CPUS CRON_CALIBRE_CHECKER_MEMORY CALIBRE_CHECK_INTERVAL_SECONDS \
+	CALIBRE_CHECK_URL
 
 # CONTAINER_RUNTIME can be set in .env to 'podman' or 'docker'.
 # If not set, auto-detect: Podman takes priority when available.
@@ -159,7 +161,7 @@ STOP_COMPOSE_FILES := --file docker-compose.yml $(foreach route_file,$(STOP_ROUT
 # releases it, and pre-commit-checklists moves its own checkmake pin to
 # that release. Until then this form is load bearing. make treats the two
 # forms identically.
-.PHONY: all backup backup-configs backup-full backup-schedule bootstrap bootstrap_tests build_images calibre_library clean clean_all check_requirements seed_all seed_flaresolverr_chromedriver
+.PHONY: all backup backup-configs backup-full backup-schedule bootstrap bootstrap_tests build_images calibre_library calibre_checker_secret clean clean_all check_requirements seed_all seed_flaresolverr_chromedriver
 .PHONY: configure_jellyfin_network configure_jdownloader2_api
 .PHONY: detect_secrets_create_baseline down enable_test_profiles generate_certificate
 .PHONY: heal_vpn_dependents
@@ -1102,7 +1104,7 @@ remove_legacy_log_rotator:
 		$(RUNTIME) rm -f $$legacy >/dev/null; \
 	fi
 
-start: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_library permissions_repair nginx_disabled_apps remove_legacy_log_rotator
+start: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_library calibre_checker_secret permissions_repair nginx_disabled_apps remove_legacy_log_rotator
 	@# Says so when .env still carries pins that override versions.env, the
 	@# reason a deployment that pulled would otherwise keep its old images.
 	@./scripts/migrate-versions.py --check
@@ -1151,7 +1153,18 @@ start: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_
 	COMPOSE_UP_PID=$$up_pid ./scripts/assert-stack-started.sh $(COMPOSE_FILES)
 	@echo "$(VPN_ON)" > $(VPN_STATE_FILE)
 
-start_library: storage_guard calibre_library permissions_repair nginx_disabled_apps
+# The password of cron_calibre_checker's read-only content server account
+# (#578): random, written once when missing, so an install that only ever
+# runs `make start` gets one too. The compose secret needs the file to exist;
+# scripts/wire-connections.sh creates the account with it. Mode 644, as every
+# secret here (scripts/seed-secrets.sh says why).
+CALIBRE_CHECKER_PASSWORD_FILE := configs/calibre/secrets/checker_password.txt
+calibre_checker_secret:
+	@[ -s $(CALIBRE_CHECKER_PASSWORD_FILE) ] || { \
+		umask 022; head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32 >$(CALIBRE_CHECKER_PASSWORD_FILE); \
+		echo "Wrote a random password for the Calibre checker's account to $(CALIBRE_CHECKER_PASSWORD_FILE)."; }
+
+start_library: storage_guard calibre_library calibre_checker_secret permissions_repair nginx_disabled_apps
 	@echo "Starting Media Library containers..."
 	@./scripts/check-network-subnets.sh
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_apps || $(RUNTIME) network create --subnet ${APPS_SUBNET} --ip-range ${APPS_DYNAMIC_IP_RANGE} $(COMPOSE_PROJECT_NAME)_apps

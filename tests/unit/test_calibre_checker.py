@@ -85,7 +85,8 @@ class FakeCalibre:
                     if fake.on_get:
                         fake.on_get(book_id, fmt)
                     if fake.get_status:
-                        return self.reply(fake.get_status, b"error")
+                        body = b"" if fake.get_status == 206 else b"error"
+                        return self.reply(fake.get_status, body)
                     if (book_id, fmt) in fake.missing:
                         return self.reply(404, b"No such format")
                     if (book_id, fmt) in fake.empty:
@@ -170,6 +171,14 @@ def test_asks_for_books_in_batches_and_skips_one_deleted_meanwhile(
     assert result.broken == []
     batches = [path for path, _ in fake.requests if path.startswith("/ajax/books/")]
     assert len(batches) == 3
+
+
+def test_a_success_with_no_byte_fails_the_check(checker, calibre):
+    """A 206 cut short before its byte is not proof the file is there."""
+    fake = calibre(BOOKS, get_status=206)
+
+    with pytest.raises(checker.http.client.IncompleteRead):
+        checker.check(checker.ContentServer(fake.url, USER, PASSWORD))
 
 
 def test_a_server_error_on_a_file_fails_the_check(checker, calibre):
