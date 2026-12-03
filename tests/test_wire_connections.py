@@ -979,10 +979,14 @@ def test_jellyfin_libraries_write_no_metadata(running_containers):
         timeout=TIMEOUT,
     )
     assert status == 200, f"[jellyfin] GET Library/VirtualFolders failed: {status}"
+    libraries = json.loads(body)
+    assert isinstance(libraries, list), (
+        f"[jellyfin] VirtualFolders is not a list: {body[:200]}"
+    )
     # A library listed without options is one the wiring leaves alone.
     writing = [
         library["Name"]
-        for library in json.loads(body)
+        for library in libraries
         if isinstance(options := library.get("LibraryOptions"), dict)
         and (
             options.get("MetadataSavers") != []
