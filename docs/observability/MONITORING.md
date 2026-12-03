@@ -15,7 +15,7 @@ Grafana Alloy to Loki, and surfaces everything in Grafana.
 | sabnzbd_exporter       | SABnzbd queue, status, and downloader metrics                                           | `SABNZBD_EXPORTER_PROFILE`       |
 | cAdvisor               | Root-cgroup metrics (limited under rootless Podman)                                     | `CADVISOR_PROFILE`               |
 | Prometheus             | Scrapes and stores time-series data                                                     | `PROMETHEUS_PROFILE`             |
-| Alloy                  | Log shipper: tails every app's own log, redacts secrets, forwards to Loki               | `ALLOY_PROFILE`                  |
+| Alloy                  | Log shipper: tails configured app logs, redacts secrets, forwards to Loki               | `ALLOY_PROFILE`                  |
 | Loki                   | Log storage and query backend                                                           | `LOKI_PROFILE`                   |
 | Grafana                | Dashboards and alerting UI                                                              | `GRAFANA_PROFILE`                |
 
@@ -207,7 +207,7 @@ download URL with its passkey. Every source, the ones above included, goes throu
 - `key=value` for `apikey`, `api_key`, `token`, `access_token`, `passkey`, `password`, `pass`
   (`torrent_pass`), `pwd` and `secret`, in a URL, a command line or a config dump;
 - the same keys as JSON, also JSON escaped inside a message, plus `X-Api-Key`, `Cookie` and
-  `Authorization`;
+  `Authorization`, with every value of a header list replaced;
 - `X-Api-Key:`, `Cookie:` and `Set-Cookie:` headers, and `Bearer`, `Basic` and MediaBrowser
   tokens;
 - `--password <value>`, as a command line or a Python list;

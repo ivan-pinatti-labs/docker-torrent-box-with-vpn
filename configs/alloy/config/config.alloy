@@ -522,15 +522,29 @@ loki.process "redact" {
   // to the next space (and & in a query string), so a password holding ; , or
   // a quote is not cut short.
 
+  // A header map's list of values, every element at once, from the first
+  // element's opening quote to the last one's closing quote, so the line stays
+  // valid JSON: "Cookie":["a=1","session=..."]. JSON escaped first, then plain
+  // JSON and Python lists.
+  stage.replace {
+    expression = `(?i)\\"(?:api[-_]?key|x-api-key|x-emby-token|access_?token|token|passkey|torrent_pass|password|passwd|pass|pwd|secret|cookie|authorization)\\"\s*:\s*\[\s*\\"((?:\\\\\\"|[^"\\]|\\[^"])*(?:\\"\s*,\s*\\"(?:\\\\\\"|[^"\\]|\\[^"])*)*)\\"\s*\]`
+    replace    = "<redacted>"
+  }
+
+  stage.replace {
+    expression = `(?i)["'](?:api[-_]?key|x-api-key|x-emby-token|access_?token|token|passkey|torrent_pass|password|passwd|pass|pwd|secret|cookie|authorization)["']\s*:\s*\[\s*(?:"((?:[^"\\]|\\.)*(?:"\s*,\s*"(?:[^"\\]|\\.)*)*)"|'((?:[^'\\]|\\.)*(?:'\s*,\s*'(?:[^'\\]|\\.)*)*)')\s*\]`
+    replace    = "<redacted>"
+  }
+
   // JSON escaped inside a JSON message (Audiobookshelf): \"password\":\"...\".
   stage.replace {
-    expression = `(?i)\\"(?:api[-_]?key|x-api-key|x-emby-token|access_?token|token|passkey|password|passwd|pass|pwd|secret|cookie|authorization)\\"\s*:\s*\\"((?:\\\\\\"|[^"\\]|\\[^"])+)\\"`
+    expression = `(?i)\\"(?:api[-_]?key|x-api-key|x-emby-token|access_?token|token|passkey|torrent_pass|password|passwd|pass|pwd|secret|cookie|authorization)\\"\s*:\s*\\"((?:\\\\\\"|[^"\\]|\\[^"])+)\\"`
     replace    = "<redacted>"
   }
 
   // JSON and Python dicts: "apiKey": "...", {'X-Api-Key': '...'}.
   stage.replace {
-    expression = `(?i)["'](?:api[-_]?key|x-api-key|x-emby-token|access_?token|token|passkey|password|passwd|pass|pwd|secret|cookie|authorization)["']\s*:\s*\[?\s*(?:"((?:[^"\\]|\\.)+)"|'((?:[^'\\]|\\.)+)')`
+    expression = `(?i)["'](?:api[-_]?key|x-api-key|x-emby-token|access_?token|token|passkey|torrent_pass|password|passwd|pass|pwd|secret|cookie|authorization)["']\s*:\s*\[?\s*(?:"((?:[^"\\]|\\.)+)"|'((?:[^'\\]|\\.)+)')`
     replace    = "<redacted>"
   }
 

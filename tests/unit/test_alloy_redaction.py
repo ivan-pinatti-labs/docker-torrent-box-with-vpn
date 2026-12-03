@@ -346,6 +346,11 @@ MORE = [
     # A header map, as HTTP clients log one, and a quoted header value.
     f'{{"X-Api-Key":["{SECRET}"],"Accept":["*/*"]}}',
     f'X-Api-Key: "{SECRET}"',
+    # Every value of a header list, not only the first.
+    f'{{"Cookie":["theme=dark", "session={SECRET}"],"Accept":["*/*"]}}',
+    f"{{'Cookie': ['theme=dark', 'session={SECRET}']}}",
+    # torrent_pass as a JSON key.
+    f'{{"torrent_pass":"{SECRET}"}}',
     # An escaped quote inside a quoted --password.
     f'calibredb add --password "{SECRET}\\"{SECRET}" /b.epub',
 ]
@@ -398,6 +403,30 @@ def test_escaped_json_stays_valid_json():
     redacted = _redact(line)
     assert SECRET not in redacted
     assert json.loads(redacted)["levelName"] == "DEBUG"
+
+
+@pytest.mark.parametrize(
+    "inner",
+    [
+        {"torrent_pass": SECRET},
+        {"Cookie": ["theme=dark", f"session={SECRET}"]},
+    ],
+)
+def test_escaped_json_keys_and_lists(inner):
+    """The same keys and header lists, JSON escaped inside a message."""
+    line = json.dumps({"message": f"request {json.dumps(inner)}", "levelName": "DEBUG"})
+    redacted = _redact(line)
+    assert SECRET not in redacted, redacted
+    assert json.loads(redacted)["levelName"] == "DEBUG"
+
+
+def test_header_list_stays_valid_json():
+    """A redacted header list keeps its quotes, so the line still parses."""
+    line = json.dumps(
+        {"Cookie": ["theme=dark", f"session={SECRET}"], "Accept": ["*/*"]}
+    )
+    redacted = json.loads(_redact(line))
+    assert redacted == {"Cookie": [REDACTED], "Accept": ["*/*"]}
 
 
 # cspell:enable
