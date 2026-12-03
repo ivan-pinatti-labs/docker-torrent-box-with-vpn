@@ -60,16 +60,29 @@ def rename(env_lines: list[str]) -> tuple[list[str], list[tuple[str, str]]]:
     only an old name's last line becomes the new name, and only when the new
     name is not set anywhere; every other old line is dropped, together with a
     `# hold` or `# renovate:` comment directly above it, which would otherwise
-    end up above the next line and be read as that line's.
+    end up above the next line and be read as that line's. An old name that
+    the new one is already set and another line still refers to stays as it
+    is: dropped, the reference would point at nothing, and renamed, a line
+    like CRON_LOG_ROTATOR_UID=${LOG_ROTATOR_UID} would refer to itself.
     """
     names = [m["name"] if (m := SETTING_LINE.match(line)) else None for line in env_lines]
     last = {name: index for index, name in enumerate(names) if name}
+    kept_old = {
+        old
+        for old, new in RENAMED.items()
+        if old in last
+        and new in last
+        and any(
+            names[index] != old and reference_to(old).search(line)
+            for index, line in enumerate(env_lines)
+        )
+    }
     drop: set[int] = set()
     replaced: dict[int, str] = {}
     moved = []
     for index, name in enumerate(names):
         new = RENAMED.get(name or "")
-        if new is None:
+        if new is None or name in kept_old:
             continue
         if index == last[name]:
             moved.append((name, new))
@@ -84,14 +97,17 @@ def rename(env_lines: list[str]) -> tuple[list[str], list[tuple[str, str]]]:
     lines = [
         replaced.get(index, line) for index, line in enumerate(env_lines) if index not in drop
     ]
-    # A value that refers to an old name (LOG_ROTATOR_GID=${LOG_ROTATOR_UID})
+    # A value that refers to a renamed old name (LOG_ROTATOR_GID=${LOG_ROTATOR_UID})
     # follows it to the new one, or it would point at a name no longer set.
-    if moved:
-        reference = re.compile(r"\$\{?(" + "|".join(map(re.escape, RENAMED)) + r")\b\}?")
-        lines = [reference.sub(lambda m: "${" + RENAMED[m[1]] + "}", line) for line in lines]
+    # Only the name changes, so ${LOG_ROTATOR_UID:-1504} keeps its default.
+    for old, _ in moved:
+        lines = [reference_to(old).sub(r"\g<1>" + RENAMED[old], line) for line in lines]
     return lines, moved
 
 
+def reference_to(name: str) -> re.Pattern:
+    """$NAME or ${NAME...}, the name alone as group 2, what precedes it as 1."""
+    return re.compile(r"(\$\{?)(" + re.escape(name) + r")(?![A-Za-z0-9_])")
 
 
 def read_pins(path: Path) -> dict[str, str]:

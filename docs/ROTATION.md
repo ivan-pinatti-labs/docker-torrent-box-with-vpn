@@ -327,8 +327,8 @@ existing one.
 Copies each `*.log` under the nginx log directory to a timestamped file and
 truncates the original, then compresses rotated files older than
 `LOG_RETENTION_DAYS` and deletes archives older than
-`LOG_ARCHIVE_RETENTION_DAYS`. Runs daily via the log rotator container
-(`LOG_ROTATION_CRON`); see [Growth Controls](GROWTH_CONTROLS.md).
+`LOG_ARCHIVE_RETENTION_DAYS`. Runs every `LOG_ROTATION_INTERVAL_SECONDS` (a day by default)
+in the `cron_log_rotator` container; see [Growth Controls](GROWTH_CONTROLS.md).
 
 ## Out of Scope
 

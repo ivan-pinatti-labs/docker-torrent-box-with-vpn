@@ -21,7 +21,7 @@ NGINX_VERSION=stable-alpine
 
 # An .env seeded from the old .env.example: settings, then the pins block.
 OLD_ENV = """\
-LAN_IP=192.168.1.20
+UNRELATED_SETTING=kept
 PYTHON_VERSION=3.14
 ### VERSIONS
 # renovate: depName=docker.io/linuxserver/sonarr
@@ -50,7 +50,7 @@ def test_clears_stale_and_unchanged_pins_and_keeps_holds(migrate, tmp_path, caps
     assert migrate.main([]) == 0
 
     assert env.read_text() == (
-        "LAN_IP=192.168.1.20\n"
+        "UNRELATED_SETTING=kept\n"
         "PYTHON_VERSION=3.14\n"
         "### VERSIONS\n"
         "# hold: waiting on a plugin\n"
@@ -96,7 +96,7 @@ def test_check_reports_and_changes_nothing(migrate, tmp_path, capsys):
 
 
 def test_check_is_silent_without_pins(migrate, tmp_path, capsys):
-    (tmp_path / ".env").write_text("LAN_IP=192.168.1.20\n")
+    (tmp_path / ".env").write_text("UNRELATED_SETTING=kept\n")
 
     assert migrate.main(["--check"]) == 0
 
@@ -105,21 +105,21 @@ def test_check_is_silent_without_pins(migrate, tmp_path, capsys):
 
 def test_says_so_when_there_is_nothing_to_migrate(migrate, tmp_path, capsys):
     env = tmp_path / ".env"
-    env.write_text("LAN_IP=192.168.1.20")
+    env.write_text("UNRELATED_SETTING=kept")
 
     assert migrate.main([]) == 0
 
-    assert env.read_text() == "LAN_IP=192.168.1.20"
+    assert env.read_text() == "UNRELATED_SETTING=kept"
     assert "carries no image pins" in capsys.readouterr().out
 
 
 def test_keeps_a_missing_final_newline_missing(migrate, tmp_path):
     env = tmp_path / ".env"
-    env.write_text("SONARR_VERSION=4.0.19\nLAN_IP=192.168.1.20")
+    env.write_text("SONARR_VERSION=4.0.19\nUNRELATED_SETTING=kept")
 
     migrate.main([])
 
-    assert env.read_text() == "LAN_IP=192.168.1.20"
+    assert env.read_text() == "UNRELATED_SETTING=kept"
 
 
 def test_a_pin_on_the_first_line_has_nothing_above_it(migrate, tmp_path):
@@ -184,7 +184,7 @@ def test_a_failed_write_leaves_env_and_no_temporary_file(
 
 # log_rotator became cron_log_rotator (#577): an .env seeded before it.
 RENAMED_ENV = """\
-LAN_IP=192.168.1.20
+UNRELATED_SETTING=kept
 LOG_ROTATOR_UID=2000
 LOG_ROTATOR_PROFILE=disabled
 LOG_ROTATOR_MEMORY=32mb
@@ -199,7 +199,7 @@ def test_renames_old_setting_names_keeping_their_values(migrate, tmp_path, capsy
     assert migrate.main([]) == 0
 
     assert env.read_text() == (
-        "LAN_IP=192.168.1.20\n"
+        "UNRELATED_SETTING=kept\n"
         "CRON_LOG_ROTATOR_UID=2000\n"
         "CRON_LOG_ROTATOR_PROFILE=disabled\n"
         # The new name was already set, so the old line is dropped.
@@ -244,12 +244,19 @@ def test_the_last_assignment_of_an_old_name_wins(migrate, tmp_path):
     """make, compose and dotenv.sh all take the last line; so does the rename."""
     env = tmp_path / ".env"
     env.write_text(
-        "LOG_ROTATOR_PROFILE=enabled\nLAN_IP=192.168.1.20\nLOG_ROTATOR_PROFILE=disabled\n"
+        "LOG_ROTATOR_PROFILE=enabled\n"
+        "UNRELATED_SETTING=kept\n"
+        "LOG_ROTATOR_PROFILE=disabled\n"
     )
 
     assert migrate.main([]) == 0
 
-    assert env.read_text() == "LAN_IP=192.168.1.20\nCRON_LOG_ROTATOR_PROFILE=disabled\n"
+    assert (
+        env.read_text()
+        == (
+            "UNRELATED_SETTING=kept\nCRON_LOG_ROTATOR_PROFILE=disabled\n"  # pragma: allowlist secret
+        )
+    )
 
 
 def test_an_exported_or_spaced_old_name_is_renamed(migrate, tmp_path):
@@ -299,3 +306,41 @@ def test_a_reference_to_an_old_name_follows_the_rename(migrate, tmp_path):
     assert env.read_text() == (
         "CRON_LOG_ROTATOR_UID=1504\nCRON_LOG_ROTATOR_GID=${CRON_LOG_ROTATOR_UID}\n"
     )
+
+
+@pytest.mark.parametrize(
+    "expression",
+    ["${%s}", "$%s", "${%s:-1504}", "${%s-1504}", "${%s:?unset}", "${%s:+1504}"],
+)
+def test_a_reference_keeps_its_braces_and_operators(migrate, tmp_path, expression):
+    env = tmp_path / ".env"
+    env.write_text(
+        f"LOG_ROTATOR_UID=1504\nLOG_ROTATOR_GID={expression % 'LOG_ROTATOR_UID'}\n"
+    )
+
+    assert migrate.main([]) == 0
+
+    assert env.read_text() == (
+        f"CRON_LOG_ROTATOR_UID=1504\nCRON_LOG_ROTATOR_GID={expression % 'CRON_LOG_ROTATOR_UID'}\n"
+    )
+
+
+def test_an_old_name_the_new_one_refers_to_stays(migrate, tmp_path, capsys):
+    """Renamed, CRON_LOG_ROTATOR_UID=${LOG_ROTATOR_UID} would refer to itself."""
+    env = tmp_path / ".env"
+    text = "LOG_ROTATOR_UID=1504\nCRON_LOG_ROTATOR_UID=${LOG_ROTATOR_UID}\nUNRELATED_SETTING=kept\n"
+    env.write_text(text)
+
+    assert migrate.main([]) == 0
+    assert env.read_text() == text
+    assert migrate.main(["--check"]) == 0
+    assert "would rename" not in capsys.readouterr().out
+
+
+def test_an_unreferenced_old_name_is_dropped_when_the_new_one_is_set(migrate, tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("LOG_ROTATOR_UID=1504\nCRON_LOG_ROTATOR_UID=2000\n")
+
+    assert migrate.main([]) == 0
+
+    assert env.read_text() == "CRON_LOG_ROTATOR_UID=2000\n"
