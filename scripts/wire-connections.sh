@@ -250,7 +250,7 @@ retry() {
       return 1
     fi
     if [[ $elapsed -ge $beat ]]; then
-      echo "${label} ...still waiting (${elapsed}s/${timeout}s)"
+      echo "${label} ...still waiting (${beat}s/${timeout}s)"
       beat=$((beat + 30))
     fi
   done
