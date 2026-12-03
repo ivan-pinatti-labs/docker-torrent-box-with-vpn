@@ -9,7 +9,7 @@ loki.source.file "nginx_access" {
 }
 
 loki.process "nginx_access" {
-  forward_to = [loki.write.default.receiver]
+  forward_to = [loki.process.redact.receiver]
 
   stage.static_labels {
     values = {
@@ -60,7 +60,7 @@ loki.source.file "nginx_error" {
 }
 
 loki.process "nginx_error" {
-  forward_to = [loki.write.default.receiver]
+  forward_to = [loki.process.redact.receiver]
 
   stage.static_labels {
     values = {
@@ -91,7 +91,7 @@ loki.source.file "sabnzbd" {
 }
 
 loki.process "sabnzbd" {
-  forward_to = [loki.write.default.receiver]
+  forward_to = [loki.process.redact.receiver]
 
   stage.static_labels {
     values = {
@@ -123,7 +123,7 @@ loki.source.file "qbittorrent" {
 }
 
 loki.process "qbittorrent" {
-  forward_to = [loki.write.default.receiver]
+  forward_to = [loki.process.redact.receiver]
 
   stage.static_labels {
     values = {
@@ -144,7 +144,7 @@ loki.source.file "jdownloader2" {
 }
 
 loki.process "jdownloader2" {
-  forward_to = [loki.write.default.receiver]
+  forward_to = [loki.process.redact.receiver]
 
   stage.static_labels {
     values = {
@@ -165,6 +165,268 @@ loki.process "jdownloader2" {
   }
 }
 
+// The Servarr apps (#540): Sonarr, Radarr, Lidarr, Whisparr and Prowlarr,
+// each under /arrlogs/<app>. NLog, one file per level of detail (<app>.txt,
+// and <app>.debug.txt or <app>.trace.txt when that logging is on), rotated
+// to <app>.0.txt and up, which are skipped:
+//   2026-12-02 15:28:40.1|Info|Bootstrap|Starting Sonarr - ...
+// An exception follows on lines of its own and stays in its entry. The time
+// is the container's local time with no offset, so the entry keeps the time
+// Alloy read it, which a file tailed live is within seconds of.
+local.file_match "servarr" {
+  path_targets = [{"__path__" = "/arrlogs/*/*.txt", "__path_exclude__" = "/arrlogs/*/*.[0-9]*.txt"}]
+}
+
+loki.source.file "servarr" {
+  targets    = local.file_match.servarr.targets
+  forward_to = [loki.process.servarr.receiver]
+}
+
+loki.process "servarr" {
+  forward_to = [loki.process.redact.receiver]
+
+  stage.regex {
+    source     = "filename"
+    expression = `^/arrlogs/(?P<job>[^/]+)/(?P<logfile>[^/]+)\.txt$`
+  }
+
+  stage.template {
+    source   = "service"
+    template = "{{ .job }}"
+  }
+
+  stage.labels {
+    values = {
+      job     = "",
+      service = "",
+      logfile = "",
+    }
+  }
+
+  stage.multiline {
+    firstline     = `^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+\|`
+    max_wait_time = "3s"
+    max_lines     = 1000
+  }
+
+  stage.regex {
+    expression = `^\S+ [^|]+\|(?P<level>[A-Za-z]+)\|`
+  }
+
+  stage.labels {
+    values = {
+      level = "",
+    }
+  }
+}
+
+// Bazarr: one line per entry, a traceback kept inside it as escaped \n.
+//   2026-12-02 15:28:44|ERROR   |root      |message|'Traceback ...'
+// bazarr.log only; its rotations (bazarr.log.<date>) are skipped.
+local.file_match "bazarr" {
+  path_targets = [{"__path__" = "/bazarrlogs/bazarr.log"}]
+}
+
+loki.source.file "bazarr" {
+  targets    = local.file_match.bazarr.targets
+  forward_to = [loki.process.bazarr.receiver]
+}
+
+loki.process "bazarr" {
+  forward_to = [loki.process.redact.receiver]
+
+  stage.static_labels {
+    values = {
+      job     = "bazarr",
+      service = "bazarr",
+    }
+  }
+
+  stage.regex {
+    expression = `^\S+ [^|]+\|(?P<level>[A-Z]+)\s*\|`
+  }
+
+  stage.labels {
+    values = {
+      level = "",
+    }
+  }
+}
+
+// LazyLibrarian, whose debug logging writes the full calibredb command line,
+// --password included:
+//   2026-12-02 15:28:43,802 INFO: message [startup.py:249 (MAIN)]
+// A Python traceback follows on lines of its own. dbupgrade.log, a different
+// format with one line per schema step, is left out.
+local.file_match "lazylibrarian" {
+  path_targets = [{"__path__" = "/lazylibrarianlogs/lazylibrarian.log"}]
+}
+
+loki.source.file "lazylibrarian" {
+  targets    = local.file_match.lazylibrarian.targets
+  forward_to = [loki.process.lazylibrarian.receiver]
+}
+
+loki.process "lazylibrarian" {
+  forward_to = [loki.process.redact.receiver]
+
+  stage.static_labels {
+    values = {
+      job     = "lazylibrarian",
+      service = "lazylibrarian",
+    }
+  }
+
+  stage.multiline {
+    firstline     = `^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} `
+    max_wait_time = "3s"
+    max_lines     = 1000
+  }
+
+  stage.regex {
+    expression = `^\S+ \S+ (?P<level>[A-Z]+):`
+  }
+
+  stage.labels {
+    values = {
+      level = "",
+    }
+  }
+}
+
+// Mylar, which logs search URLs with the indexer's API key in them:
+//   02-Dec-2026 15:28:40 - INFO    :: mylar.backup_files.380 : MainThread : ...
+local.file_match "mylar" {
+  path_targets = [{"__path__" = "/mylarlogs/mylar.log"}]
+}
+
+loki.source.file "mylar" {
+  targets    = local.file_match.mylar.targets
+  forward_to = [loki.process.mylar.receiver]
+}
+
+loki.process "mylar" {
+  forward_to = [loki.process.redact.receiver]
+
+  stage.static_labels {
+    values = {
+      job     = "mylar",
+      service = "mylar",
+    }
+  }
+
+  stage.multiline {
+    firstline     = `^\d{2}-[A-Z][a-z]{2}-\d{4} \d{2}:\d{2}:\d{2} - `
+    max_wait_time = "3s"
+    max_lines     = 1000
+  }
+
+  stage.regex {
+    expression = ` - (?P<level>[A-Z]+)\s+::`
+  }
+
+  stage.labels {
+    values = {
+      level = "",
+    }
+  }
+}
+
+// NZBHydra2's application log and its wrapper's, which prints the command
+// line it starts, -DinternalApiKey=... included, on every start:
+//   2026-12-02 15:28:40.624  INFO --- [main] org.nzbhydra.NzbHydra : ...
+//   2026-12-02 15:28:39,680  INFO - Starting NZBHydra main process with ...
+local.file_match "nzbhydra2" {
+  path_targets = [{"__path__" = "/nzbhydra2logs/{nzbhydra2,wrapper}.log"}]
+}
+
+loki.source.file "nzbhydra2" {
+  targets    = local.file_match.nzbhydra2.targets
+  forward_to = [loki.process.nzbhydra2.receiver]
+}
+
+loki.process "nzbhydra2" {
+  forward_to = [loki.process.redact.receiver]
+
+  stage.static_labels {
+    values = {
+      job     = "nzbhydra2",
+      service = "nzbhydra2",
+    }
+  }
+
+  stage.regex {
+    source     = "filename"
+    expression = `.*/(?P<logfile>[^/]+)\.log$`
+  }
+
+  stage.labels {
+    values = {
+      logfile = "",
+    }
+  }
+
+  stage.multiline {
+    firstline     = `^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}[.,]\d{3} `
+    max_wait_time = "3s"
+    max_lines     = 1000
+  }
+
+  stage.regex {
+    expression = `^\S+ \S+\s+(?P<level>[A-Z]+) `
+  }
+
+  stage.labels {
+    values = {
+      level = "",
+    }
+  }
+}
+
+// Jellyfin, one file a day (log_YYYYMMDD.log), with an offset, so the entry
+// keeps its own time:
+//   [2026-12-02 15:28:40.106 +00:00] [INF] [4] Emby.Server...: message
+local.file_match "jellyfin" {
+  path_targets = [{"__path__" = "/jellyfinlogs/log_*.log"}]
+}
+
+loki.source.file "jellyfin" {
+  targets    = local.file_match.jellyfin.targets
+  forward_to = [loki.process.jellyfin.receiver]
+}
+
+loki.process "jellyfin" {
+  forward_to = [loki.process.redact.receiver]
+
+  stage.static_labels {
+    values = {
+      job     = "jellyfin",
+      service = "jellyfin",
+    }
+  }
+
+  stage.multiline {
+    firstline     = `^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} [+-]\d{2}:\d{2}\] `
+    max_wait_time = "3s"
+    max_lines     = 1000
+  }
+
+  stage.regex {
+    expression = `^\[(?P<ts>[^\]]+)\] \[(?P<level>[A-Z]{3})\]`
+  }
+
+  stage.timestamp {
+    source = "ts"
+    format = "2006-01-02 15:04:05.000 -07:00"
+  }
+
+  stage.labels {
+    values = {
+      level = "",
+    }
+  }
+}
+
 // Cleanuparr application logs, for the Cleanuparr Cannot Reach Apps alert
 // (#514): its health check only covers its own web server. One file a day,
 // cleanuparr-YYYYMMDD.txt; the gzipped archives next to them are skipped.
@@ -178,7 +440,7 @@ loki.source.file "cleanuparr" {
 }
 
 loki.process "cleanuparr" {
-  forward_to = [loki.write.default.receiver]
+  forward_to = [loki.process.redact.receiver]
 
   stage.static_labels {
     values = {
@@ -192,6 +454,7 @@ loki.process "cleanuparr" {
   stage.multiline {
     firstline     = `^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} [+-]\d{2}:\d{2} \[`
     max_wait_time = "3s"
+    max_lines     = 1000
   }
 
   stage.regex {
@@ -209,6 +472,157 @@ loki.process "cleanuparr" {
     }
   }
 }
+
+// Audiobookshelf, one JSON object a line, one file a day:
+//   {"timestamp":"2026-12-02 15:28:39.796","source":"Server.js:223",
+//    "message":"...","levelName":"INFO","level":2}
+local.file_match "audiobookshelf" {
+  path_targets = [{"__path__" = "/audiobookshelflogs/daily/*.txt"}]
+}
+
+loki.source.file "audiobookshelf" {
+  targets    = local.file_match.audiobookshelf.targets
+  forward_to = [loki.process.audiobookshelf.receiver]
+}
+
+loki.process "audiobookshelf" {
+  forward_to = [loki.process.redact.receiver]
+
+  stage.static_labels {
+    values = {
+      job     = "audiobookshelf",
+      service = "audiobookshelf",
+    }
+  }
+
+  stage.json {
+    expressions = {
+      level = "levelName",
+    }
+  }
+
+  stage.labels {
+    values = {
+      level = "",
+    }
+  }
+}
+
+// Every source above goes through here before Loki: API keys, passwords,
+// tokens, cookies and tracker passkeys are replaced with <redacted>, whatever
+// the app's own log level (#540). stage.replace swaps each capture group
+// only, so the name of what was hidden stays readable. These are tested
+// against sample lines from every app in
+// tests/unit/test_alloy_redaction.py; a rule added here wants a line there.
+loki.process "redact" {
+  forward_to = [loki.write.default.receiver]
+
+  // The secrets' names, as they appear in keys, flags and headers.
+  // A value is replaced whole, up to its closing quote, or for a bare one up
+  // to the next space (and & in a query string), so a password holding ; , or
+  // a quote is not cut short.
+
+  // A header map's list of values, every element at once, from the first
+  // element's opening quote to the last one's closing quote, so the line stays
+  // valid JSON: "Cookie":["a=1","session=..."]. JSON escaped first, then plain
+  // JSON and Python lists.
+  stage.replace {
+    expression = `(?i)\\"(?:api[-_]?key|x-api-key|x-emby-token|access_?token|token|passkey|torrent_pass|password|passwd|pass|pwd|secret|cookie|authorization)\\"\s*:\s*\[\s*\\"((?:\\\\\\"|[^"\\]|\\[^"])*(?:\\"\s*,\s*\\"(?:\\\\\\"|[^"\\]|\\[^"])*)*)\\"\s*\]`
+    replace    = "<redacted>"
+  }
+
+  stage.replace {
+    expression = `(?i)["'](?:api[-_]?key|x-api-key|x-emby-token|access_?token|token|passkey|torrent_pass|password|passwd|pass|pwd|secret|cookie|authorization)["']\s*:\s*\[\s*(?:"((?:[^"\\]|\\.)*(?:"\s*,\s*"(?:[^"\\]|\\.)*)*)"|'((?:[^'\\]|\\.)*(?:'\s*,\s*'(?:[^'\\]|\\.)*)*)')\s*\]`
+    replace    = "<redacted>"
+  }
+
+  // JSON escaped inside a JSON message (Audiobookshelf): \"password\":\"...\".
+  stage.replace {
+    expression = `(?i)\\"(?:api[-_]?key|x-api-key|x-emby-token|access_?token|token|passkey|torrent_pass|password|passwd|pass|pwd|secret|cookie|authorization)\\"\s*:\s*\\"((?:\\\\\\"|[^"\\]|\\[^"])+)\\"`
+    replace    = "<redacted>"
+  }
+
+  // JSON and Python dicts: "apiKey": "...", {'X-Api-Key': '...'}.
+  stage.replace {
+    expression = `(?i)["'](?:api[-_]?key|x-api-key|x-emby-token|access_?token|token|passkey|torrent_pass|password|passwd|pass|pwd|secret|cookie|authorization)["']\s*:\s*\[?\s*(?:"((?:[^"\\]|\\.)+)"|'((?:[^'\\]|\\.)+)')`
+    replace    = "<redacted>"
+  }
+
+  // key=value in a query string, a command line or a config dump: apikey=,
+  // api-key=, internalApiKey=, token=, passkey=, password=, torrent_pass=.
+  // Quoted first, then bare.
+  stage.replace {
+    expression = `(?i)(?:\b|_|internal)(?:api[-_]?key|access_?token|token|passkey|password|passwd|pass|pwd|secret)=(?:"((?:[^"\\]|\\.)+)"|'((?:[^'\\]|\\.)+)')`
+    replace    = "<redacted>"
+  }
+
+  stage.replace {
+    expression = `(?i)(?:\b|_|internal)(?:api[-_]?key|access_?token|token|passkey|password|passwd|pass|pwd|secret)=([^&\s"'\\]+)`
+    replace    = "<redacted>"
+  }
+
+  // Cookie and Set-Cookie headers, every cookie in them: up to the end of the
+  // line, or of the JSON string the header sits in.
+  stage.replace {
+    expression = `(?i)\b(?:cookie|set-cookie)\s*:\s*((?:[^"\\\r\n]|\\.|"[^",}\r\n]*")+)`
+    replace    = "<redacted>"
+  }
+
+  // Key headers: X-Api-Key, ApiKey, X-Emby-Token, X-MediaBrowser-Token.
+  stage.replace {
+    expression = `(?i)\b(?:x-api-key|api[-_]?key|x-emby-token|x-mediabrowser-token)\s*:\s*["']?([^\s,;"'\\]+)`
+    replace    = "<redacted>"
+  }
+
+  // Authorization: Bearer, Basic or Token credentials, and a bare Bearer
+  // token long enough to be one (not the word after "Basic" in a sentence).
+  stage.replace {
+    expression = `(?i)\bauthorization\s*:\s*(?:bearer|basic|token)\s+([^\s,;"'\\]+)`
+    replace    = "<redacted>"
+  }
+
+  stage.replace {
+    expression = `(?i)\bbearer\s+([A-Za-z0-9._~+/=-]{16,})`
+    replace    = "<redacted>"
+  }
+
+  // Jellyfin's Token="..." wherever it sits among Client, Device and the rest
+  // of its Authorization header.
+  stage.replace {
+    expression = `(?i)\btoken=\\?"([^"\\]+)`
+    replace    = "<redacted>"
+  }
+
+  // calibredb ... --password <password>, quoted or bare, or as the Python
+  // list LazyLibrarian logs it in: '--password', '<password>'.
+  stage.replace {
+    expression = `--password(?:=|\s+)(?:"((?:[^"\\]|\\.)+)"|'((?:[^'\\]|\\.)+)'|([^\s'"]\S*))`
+    replace    = "<redacted>"
+  }
+
+  stage.replace {
+    expression = `['"]--password['"],\s*(?:'((?:[^'\\]|\\.)+)'|"((?:[^"\\]|\\.)+)")`
+    replace    = "<redacted>"
+  }
+
+  // A password in a URL, between the user name and the @.
+  stage.replace {
+    expression = `://[^/?#\s:@]+:([^/?#\s@]+)@` // pragma: allowlist secret
+    replace    = "<redacted>"
+  }
+
+  // Tracker passkeys in the path: /<passkey>/announce, /announce/<passkey>.
+  stage.replace {
+    expression = `(?i)/([a-z0-9]{24,})/announce`
+    replace    = "<redacted>"
+  }
+
+  stage.replace {
+    expression = `(?i)/announce/([a-z0-9]{24,})`
+    replace    = "<redacted>"
+  }
+}
+
 
 // Write to Loki
 loki.write "default" {

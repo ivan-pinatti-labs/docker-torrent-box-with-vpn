@@ -180,6 +180,19 @@ services:
       - ${CONFIG_FOLDER}/sabnzbd/config/logs:/sabnzbdlogs:ro
       - ${CONFIG_FOLDER}/qbittorrent/config/qBittorrent/logs:/qbittorrentlogs:ro
       - ${CONFIG_FOLDER}/jdownloader2/config/log:/jdownloader2logs:ro
+      # Every other app's own log (#540), each folder created up front by
+      # permissions.yml so podman never makes one as the host user.
+      - ${CONFIG_FOLDER}/sonarr/config/logs:/arrlogs/sonarr:ro
+      - ${CONFIG_FOLDER}/radarr/config/logs:/arrlogs/radarr:ro
+      - ${CONFIG_FOLDER}/lidarr/config/logs:/arrlogs/lidarr:ro
+      - ${CONFIG_FOLDER}/whisparr/config/logs:/arrlogs/whisparr:ro
+      - ${CONFIG_FOLDER}/prowlarr/config/logs:/arrlogs/prowlarr:ro
+      - ${CONFIG_FOLDER}/bazarr/config/log:/bazarrlogs:ro
+      - ${CONFIG_FOLDER}/lazylibrarian/config/log:/lazylibrarianlogs:ro
+      - ${CONFIG_FOLDER}/mylar/config/mylar/logs:/mylarlogs:ro
+      - ${CONFIG_FOLDER}/nzbhydra2/config/logs:/nzbhydra2logs:ro
+      - ${CONFIG_FOLDER}/jellyfin/config/log:/jellyfinlogs:ro
+      - ${CONFIG_FOLDER}/audiobookshelf/metadata/logs:/audiobookshelflogs:ro
       - ${CONFIG_FOLDER}/cleanuparr/config/logs:/cleanuparrlogs:ro
       - ${CONFIG_FOLDER}/alloy/config/config.alloy:/etc/alloy/config.alloy:ro,z
       - ${STORAGE_FOLDER}/alloy/data:/alloy-data:z

@@ -15,7 +15,7 @@ Grafana Alloy to Loki, and surfaces everything in Grafana.
 | sabnzbd_exporter       | SABnzbd queue, status, and downloader metrics                                           | `SABNZBD_EXPORTER_PROFILE`       |
 | cAdvisor               | Root-cgroup metrics (limited under rootless Podman)                                     | `CADVISOR_PROFILE`               |
 | Prometheus             | Scrapes and stores time-series data                                                     | `PROMETHEUS_PROFILE`             |
-| Alloy                  | Log shipper: tails nginx, SABnzbd, qBittorrent, jDownloader2, Cleanuparr logs into Loki | `ALLOY_PROFILE`                  |
+| Alloy                  | Log shipper: tails configured app logs, redacts secrets, forwards to Loki               | `ALLOY_PROFILE`                  |
 | Loki                   | Log storage and query backend                                                           | `LOKI_PROFILE`                   |
 | Grafana                | Dashboards and alerting UI                                                              | `GRAFANA_PROFILE`                |
 
@@ -163,6 +163,61 @@ each entry's own timestamp (`2026-12-02 13:30:55.166 +00:00`), and labels it wit
 `WRN`, `ERR`) and `job="cleanuparr"`. The files are mode 0660, owned by Cleanuparr's user, which
 Alloy reads with its `DAC_READ_SEARCH` capability, as it does SABnzbd's. The Cleanuparr Cannot
 Reach Apps alert reads them ([ALERTING.md](ALERTING.md#downloads-that-stop-moving)).
+
+It also tails the other apps' own logs (#540), so the trail of an import or a failed download
+outlives the few megabytes each app keeps on disk (the Servarr apps rotate 1 MB files) and stays
+searchable for `LOKI_RETENTION_PERIOD`:
+
+| `job` | File, under `configs/` | Entries spanning lines |
+| ----- | ---------------------- | ---------------------- |
+| `sonarr`, `radarr`, `lidarr`, `whisparr`, `prowlarr` | `<app>/config/logs/<app>.txt`, and `<app>.debug.txt` or `<app>.trace.txt` when that logging is on (label `logfile`); the rotated `<app>.N.txt` are skipped | .NET exceptions |
+| `bazarr` | `bazarr/config/log/bazarr.log` | none, a traceback is kept inside its line |
+| `lazylibrarian` | `lazylibrarian/config/log/lazylibrarian.log` | Python tracebacks |
+| `mylar` | `mylar/config/mylar/logs/mylar.log` | Python tracebacks |
+| `nzbhydra2` | `nzbhydra2/config/logs/nzbhydra2.log` and `wrapper.log` (label `logfile`) | Java stack traces |
+| `jellyfin` | `jellyfin/config/log/log_YYYYMMDD.log` | .NET exceptions |
+| `audiobookshelf` | `audiobookshelf/metadata/logs/daily/*.txt`, one JSON object a line | none |
+
+Each gets a `level` label from its own format (`Info`, `INFO`, `INF`, as the app writes it), and
+keeps a multi-line entry whole, up to 1,000 lines. Only Jellyfin writes an offset with its time,
+so its entries keep their own; the others keep the time Alloy read them, within seconds of when
+they were written once the files are tailed live. The first time Alloy runs with these sources,
+it reads each file already on disk from its start, so those older entries are stored with that
+start's time: search by the time in the line itself for anything before it. (Reading from the end
+instead, `tail_from_end`, would also skip the first lines of every new daily file, so it is not
+used.) Each folder is mounted read only, and `permissions.yml` creates it owned by its app before
+anything starts.
+
+Not collected:
+
+- Calibre-Web, which writes its log beside its user database (`app.db`, password hashes
+  included). Mounting that folder would give Alloy the hashes too.
+- Apps that log only to their container's output (gluetun, Homepage, FlareSolverr, Recyclarr,
+  the exporters): that would need the Podman socket in Alloy.
+
+### Secrets are redacted before Loki
+
+Some apps write secrets into their logs: LazyLibrarian at debug level logs the full `calibredb`
+command line with `--password`, Mylar logs search URLs with the indexer's API key, NZBHydra2's
+wrapper logs its internal API key on every start, and the Servarr apps can log a private tracker's
+download URL with its passkey. Every source, the ones above included, goes through one
+`loki.process "redact"` before Loki, whose `stage.replace` rules swap the secret itself for
+`<redacted>` and keep its name readable:
+
+- `key=value` for `apikey`, `api_key`, `token`, `access_token`, `passkey`, `password`, `pass`
+  (`torrent_pass`), `pwd` and `secret`, in a URL, a command line or a config dump;
+- the same keys as JSON, also JSON escaped inside a message, plus `X-Api-Key`, `Cookie` and
+  `Authorization`, with every value of a header list replaced;
+- `X-Api-Key:`, `Cookie:` and `Set-Cookie:` headers, and `Bearer`, `Basic` and MediaBrowser
+  tokens;
+- `--password <value>`, as a command line or a Python list;
+- `user:password@` in a URL;
+- a tracker passkey in the path, `/<passkey>/announce` or `/announce/<passkey>`.
+
+`tests/unit/test_alloy_redaction.py` reads the rules from the config and applies them to a sample
+line with each kind of secret from each app, and to ordinary lines that must come through
+unchanged; a rule added to the config wants a line there. It also checks that nothing reaches
+Loki except through the redaction.
 
 Loki stores logs in `storage/loki/data/` (gitignored).
 Configuration: `configs/loki/config/loki.yml`.
