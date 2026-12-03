@@ -1360,10 +1360,11 @@ groups:
         annotations:
           summary: "The Calibre library check keeps failing"
           description: >-
-            cron_calibre_checker has not finished a check of the Calibre library for a day. Its
-            log says why: usually Calibre's content server is not answering, or refused the
-            password in configs/calibre/secrets/password.txt. With nothing in its log for that
-            long, it has hung: restart it.
+            cron_calibre_checker's checks of the Calibre library have kept failing for a day, or
+            it has not tried one for a day past when it was due. Its log says why: usually
+            Calibre's content server is not answering, or refused the password of the checker's
+            own account, calibre_checker, in configs/calibre/secrets/checker_password.txt (make
+            wire_connections sets it again). With nothing in its log, it has hung: restart it.
         labels:
           severity: warning
         isPaused: false

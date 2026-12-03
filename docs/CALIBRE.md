@@ -146,10 +146,11 @@ that has the server off: in Calibre, open **Preferences > Sharing over the net**
 port to `8081`, tick **Require username and password** and **Run server automatically when
 calibre starts**, and start the server.
 
-Each check logs its result, with the id, title and missing formats of every broken entry:
+Each check logs its result, with the library, id, title and missing formats of every broken
+entry:
 
 ```bash
-podman logs cron_calibre_checker
+podman logs cron_calibre_checker   # <CONTAINER_PREFIX>cron_calibre_checker with a prefix
 ```
 
 The count is published to Prometheus (`calibre_checker_broken_entries`), and the
@@ -166,7 +167,12 @@ To fix an entry:
 3. Search for it again.
 
 The alert clears at the next check. To check sooner, restart the service:
-`podman restart cron_calibre_checker`.
+`podman restart cron_calibre_checker`, with `CONTAINER_PREFIX` in front of the name when set.
+
+The content server caches what it knows of a file it has served. A file deleted outside
+Calibre after the server has sent it can go on being served from that cache, and so pass
+the check, until Calibre restarts. An entry whose file never arrived, the failed import
+above, has nothing cached and is always found.
 
 Gaps in Calibre's book ids are normal and need no fix: ids are never reused, and folder
 names, LazyLibrarian and KOReader depend on them.

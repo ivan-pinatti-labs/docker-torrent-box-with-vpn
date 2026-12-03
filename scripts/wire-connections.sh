@@ -837,14 +837,26 @@ ensure_calibre_checker_user() {
   local manage=(podman exec "$(cname calibre)" calibre-server --userdb "$CALIBRE_USERS_DB_CONTAINER_PATH" --manage-users --)
   local password users
   password=$(cat "$CALIBRE_CHECKER_PASSWORD_FILE")
-  users=$("${manage[@]}" list 2>/dev/null) || users=""
+  # Each step checked: this runs under `||` in ensure_calibre_server_users,
+  # where errexit is off, so a failure would otherwise go unseen.
+  if ! users=$("${manage[@]}" list 2>/dev/null); then
+    echo "[Calibre] ERROR: could not list the content server accounts."
+    return 1
+  fi
   if grep -qx "$CALIBRE_CHECKER_USER" <<<"$users"; then
-    "${manage[@]}" chpass "$CALIBRE_CHECKER_USER" "$password" >/dev/null
+    if ! "${manage[@]}" chpass "$CALIBRE_CHECKER_USER" "$password" >/dev/null; then
+      echo "[Calibre] ERROR: could not set the checker's password."
+      return 1
+    fi
   else
     echo "[Calibre] Creating the checker's read-only content server account..."
-    "${manage[@]}" add --readonly "$CALIBRE_CHECKER_USER" "$password" >/dev/null
+    if ! "${manage[@]}" add --readonly "$CALIBRE_CHECKER_USER" "$password" >/dev/null; then
+      echo "[Calibre] ERROR: could not create the checker's account."
+      return 1
+    fi
   fi
-  "${manage[@]}" readonly "$CALIBRE_CHECKER_USER" set >/dev/null
+  # Set even on a new account, then read back: the show below is the proof.
+  "${manage[@]}" readonly "$CALIBRE_CHECKER_USER" set >/dev/null || true
   if [[ "$("${manage[@]}" readonly "$CALIBRE_CHECKER_USER" show)" != "set" ]]; then
     echo "[Calibre] ERROR: the checker's account '${CALIBRE_CHECKER_USER}' is not read-only."
     return 1

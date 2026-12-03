@@ -35,7 +35,7 @@ Cleanuparr Alerts (5m).
 | Arr Cannot Reach Download Client | Sonarr, Radarr or Lidarr reports a failing download client health check | 30 m | warning |
 | Cleanuparr Cannot Reach Apps | Cleanuparr logs failed health checks or connections in every 20 minute window | 1 h | warning |
 | Calibre Broken Entries | `cron_calibre_checker` found library entries listing a format whose file is missing (docs/CALIBRE.md, "Broken entries") | 0 s (checked weekly) | warning |
-| Calibre Check Failing | `cron_calibre_checker` has not finished a check for a day (the content server is down or refused its password), or has not tried one for an hour past its interval | 24 h | warning |
+| Calibre Check Failing | `cron_calibre_checker`'s checks keep failing (the content server is down or refused its password), or it has not tried one for an hour past its interval (a hang) | 24 h | warning |
 | Calibre Checker Down | Prometheus cannot scrape `cron_calibre_checker` while its container exists (needs `podman_exporter` to see the container) | 30 m | warning |
 
 Container metrics come from `podman_exporter` rather than cAdvisor. In rootless Podman, cAdvisor

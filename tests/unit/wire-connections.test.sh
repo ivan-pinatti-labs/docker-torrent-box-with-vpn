@@ -1589,6 +1589,19 @@ check "an existing account gets the file's password" 0 log "--manage-users -- ch
 check "a writable checker account fails the job" 0 out \
   "[Calibre] ERROR: the checker's account 'calibre_checker' is not read-only." "[setup]   - calibre (exit 1)"
 
+# Each step that fails fails the job, since errexit is off under `||`.
+for step in "list$" "chpass calibre_checker checker-pw$" "add --readonly calibre_checker checker-pw$"; do
+  deployment
+  put configs/calibre/secrets/checker_password.txt checker-pw
+  case "$step" in
+  chpass*) rule "${CALIBRE_USERS}list$" 0 $'calibre\ncalibre_checker\n' ;;
+  esac
+  rule "${CALIBRE_USERS}${step}" 1 ""
+  rule "${CALIBRE_USERS}readonly calibre_checker show$" 0 "set"
+  run
+  check "a failed '${step%$}' fails the job" 0 out "[Calibre] ERROR: " "[setup]   - calibre (exit 1)"
+done
+
 # No password yet: skipped with a note rather than an account without one.
 deployment
 run
