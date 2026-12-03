@@ -607,7 +607,7 @@ loki.process "redact" {
 
   // A password in a URL, between the user name and the @.
   stage.replace {
-    expression = `://[^/\s:@]+:([^/\s@]+)@` // pragma: allowlist secret
+    expression = `://[^/?#\s:@]+:([^/?#\s@]+)@` // pragma: allowlist secret
     replace    = "<redacted>"
   }
 

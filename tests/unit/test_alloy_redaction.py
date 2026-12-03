@@ -223,6 +223,9 @@ CLEAN = [
     "2026-12-02 15:28:44,000 INFO: Loaded Basic Settings for indexer [config.py:1 (MAIN)]",
     '{"timestamp":"2026-12-02 15:28:39.796","source":"Server.js:223","message":"=== Starting Server ===",'
     '"levelName":"INFO","level":2}',
+    # An @ in the query is not a user name and password.
+    "GET http://sonarr:8989?contact=a@b",
+    "GET http://sonarr:8989#a@b",
 ]
 
 
