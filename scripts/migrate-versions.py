@@ -39,8 +39,75 @@ ENV_FILE = REPO_ROOT / ".env"
 VERSIONS_FILE = REPO_ROOT / "versions.env"
 
 PIN_LINE = re.compile(r"^(?P<name>[A-Z0-9_]+_VERSION)=(?P<value>.*)$")
+SETTING_LINE = re.compile(r"^\s*(?:export\s+)?(?P<name>[A-Z0-9_]+)\s*=\s*(?P<value>.*)$")
 HOLD_LINE = re.compile(r"^#\s*hold\b", re.IGNORECASE)
 ANNOTATION_LINE = re.compile(r"^#\s*renovate:")
+
+# Settings renamed in .env.example since a .env was seeded from it: the old
+# name's value moves to the new one, so a customized value survives the
+# rename. Scheduled services are named cron_<job> (#577).
+RENAMED = {
+    f"LOG_ROTATOR_{suffix}": f"CRON_LOG_ROTATOR_{suffix}"
+    for suffix in ("UID", "GID", "PROFILE", "CPUS", "MEMORY", "VERSION")
+}
+
+
+def rename(env_lines: list[str]) -> tuple[list[str], list[tuple[str, str]]]:
+    """The .env lines with renamed settings moved, and each (old, new) moved.
+
+    Read the way make, compose and scripts/lib/dotenv.sh read .env: an
+    optional `export`, spaces around `=`, and the last assignment wins. So
+    only an old name's last line becomes the new name, and only when the new
+    name is not set anywhere; every other old line is dropped, together with a
+    `# hold` or `# renovate:` comment directly above it, which would otherwise
+    end up above the next line and be read as that line's. An old name that
+    the new one is already set and another line still refers to stays as it
+    is: dropped, the reference would point at nothing, and renamed, a line
+    like CRON_LOG_ROTATOR_UID=${LOG_ROTATOR_UID} would refer to itself.
+    """
+    names = [m["name"] if (m := SETTING_LINE.match(line)) else None for line in env_lines]
+    last = {name: index for index, name in enumerate(names) if name}
+    kept_old = {
+        old
+        for old, new in RENAMED.items()
+        if old in last
+        and new in last
+        and any(
+            names[index] != old and reference_to(old).search(line)
+            for index, line in enumerate(env_lines)
+        )
+    }
+    drop: set[int] = set()
+    replaced: dict[int, str] = {}
+    moved = []
+    for index, name in enumerate(names):
+        new = RENAMED.get(name or "")
+        if new is None or name in kept_old:
+            continue
+        if index == last[name]:
+            moved.append((name, new))
+        if index == last[name] and new not in last:
+            value = SETTING_LINE.match(env_lines[index])["value"]
+            replaced[index] = f"{new}={value}"
+            continue
+        drop.add(index)
+        above = env_lines[index - 1] if index else ""
+        if HOLD_LINE.match(above) or ANNOTATION_LINE.match(above):
+            drop.add(index - 1)
+    lines = [
+        replaced.get(index, line) for index, line in enumerate(env_lines) if index not in drop
+    ]
+    # A value that refers to a renamed old name (LOG_ROTATOR_GID=${LOG_ROTATOR_UID})
+    # follows it to the new one, or it would point at a name no longer set.
+    # Only the name changes, so ${LOG_ROTATOR_UID:-1504} keeps its default.
+    for old, _ in moved:
+        lines = [reference_to(old).sub(r"\g<1>" + RENAMED[old], line) for line in lines]
+    return lines, moved
+
+
+def reference_to(name: str) -> re.Pattern:
+    """$NAME or ${NAME...}, the name alone as group 2, what precedes it as 1."""
+    return re.compile(r"(\$\{?)(" + re.escape(name) + r")(?![A-Za-z0-9_])")
 
 
 def read_pins(path: Path) -> dict[str, str]:
@@ -123,10 +190,19 @@ def main(argv: list[str]) -> int:
 
     pins = read_pins(VERSIONS_FILE)
     text = ENV_FILE.read_text()
-    kept, found = plan(text.splitlines(), pins)
+    renamed_lines, moved = rename(text.splitlines())
+    kept, found = plan(renamed_lines, pins)
     removed = [entry for entry in found if entry[2] != "held"]
 
-    if not removed:
+    if moved:
+        verb = "would rename" if args.check else "renamed"
+        print(f"{ENV_FILE.name} uses setting names that have changed:")
+        for old, new in moved:
+            print(f"  {old}: {verb} to {new}")
+        if args.check:
+            print("Run 'make migrate_versions' to rename them (it backs .env up first).")
+
+    if not removed and (args.check or not moved):
         if found:
             print(f"{ENV_FILE.name} holds {len(found)} image pin(s) back on purpose:")
             report(found, pins, args.check)
@@ -147,8 +223,9 @@ def main(argv: list[str]) -> int:
     if kept and text.endswith("\n"):
         new_text += "\n"
     write_atomically(ENV_FILE, new_text)
-    print(f"Cleared {len(removed)} image pin(s) from {ENV_FILE.name}; versions.env applies to them now:")
-    report(found, pins, args.check)
+    if removed:
+        print(f"Cleared {len(removed)} image pin(s) from {ENV_FILE.name}; versions.env applies to them now:")
+        report(found, pins, args.check)
     print(f"The previous {ENV_FILE.name} is at {backup.name}.")
     return 0
 

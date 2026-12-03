@@ -9,7 +9,7 @@ quotas and it does not automatically delete torrent or usenet downloads.
 - Prometheus keeps metrics for `PROMETHEUS_RETENTION_TIME` and also honors
   `PROMETHEUS_RETENTION_SIZE`.
 - Loki keeps logs for `LOKI_RETENTION_PERIOD`.
-- Nginx host logs rotate daily according to `LOG_ROTATION_CRON`.
+- Nginx host logs rotate every `LOG_ROTATION_INTERVAL_SECONDS` (a day by default).
 - Nginx proxy cache is capped by `NGINX_PROXY_CACHE_MAX_SIZE`.
 - Nginx evicts cached objects that have not been used for
   `NGINX_PROXY_CACHE_INACTIVE`.
@@ -62,13 +62,13 @@ alerts on low free disk space and stalled Usenet queues.
 ## Logs
 
 Nginx writes host-mounted logs under `logs/nginx`. Rotation is automatic when
-`LOG_ROTATOR_PROFILE=enabled`. The `log_rotator` container runs cron inside the
-container, so no host cron or host systemd timer is required.
-
-The default rotation schedule is 03:30 local time:
+`CRON_LOG_ROTATOR_PROFILE=enabled`. The `cron_log_rotator` container runs
+`scripts/rotate-nginx-logs.sh` once when it starts and then again after every
+interval, in a shell loop with no cron daemon, so no host cron or host systemd
+timer is required. The interval defaults to a day:
 
 ```env
-LOG_ROTATION_CRON=30 3 * * *
+LOG_ROTATION_INTERVAL_SECONDS=86400
 ```
 
 Retention has two tiers:

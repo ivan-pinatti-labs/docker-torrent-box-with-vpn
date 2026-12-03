@@ -90,7 +90,7 @@ EXPECTED_PODMAN_DASHBOARD_STACKS = {
         "prometheus",
         "loki",
         "grafana",
-        "log_rotator",
+        "cron_log_rotator",
     },
     "VPN": {"gluetun"},
     "Proxy": {"nginx"},

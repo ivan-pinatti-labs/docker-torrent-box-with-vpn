@@ -2292,7 +2292,7 @@
     {
       "id": 240,
       "type": "stat",
-      "title": "log_rotator",
+      "title": "cron_log_rotator",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -2303,7 +2303,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "podman_container_state{name=~\".*log_rotator\"}",
+          "expr": "podman_container_state{name=~\".*cron_log_rotator\"}",
           "legendFormat": "{{name}}",
           "refId": "A",
           "instant": true
@@ -2313,7 +2313,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(max(podman_container_health{name=~\".*log_rotator\"}) unless on() (podman_container_state{name=~\".*log_rotator\"} != 2)) or on() vector(-1)",
+          "expr": "(max(podman_container_health{name=~\".*cron_log_rotator\"}) unless on() (podman_container_state{name=~\".*cron_log_rotator\"} != 2)) or on() vector(-1)",
           "legendFormat": "Health",
           "refId": "B",
           "instant": true
@@ -22917,7 +22917,7 @@
         {
           "id": 431,
           "type": "stat",
-          "title": "log_rotator | State",
+          "title": "cron_log_rotator | State",
           "gridPos": {
             "h": 4,
             "w": 6,
@@ -22934,7 +22934,7 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "podman_container_state{name=~\".*log_rotator\"}",
+              "expr": "podman_container_state{name=~\".*cron_log_rotator\"}",
               "legendFormat": "{{name}}",
               "refId": "A",
               "instant": true
@@ -23018,7 +23018,7 @@
         {
           "id": 432,
           "type": "timeseries",
-          "title": "log_rotator | CPU",
+          "title": "cron_log_rotator | CPU",
           "gridPos": {
             "h": 8,
             "w": 9,
@@ -23035,7 +23035,7 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "rate(podman_container_cpu_seconds_total{name=~\".*log_rotator\"}[$interval]) * 100",
+              "expr": "rate(podman_container_cpu_seconds_total{name=~\".*cron_log_rotator\"}[$interval]) * 100",
               "legendFormat": "CPU %",
               "refId": "A"
             }
@@ -23066,7 +23066,7 @@
         {
           "id": 433,
           "type": "timeseries",
-          "title": "log_rotator | Memory",
+          "title": "cron_log_rotator | Memory",
           "gridPos": {
             "h": 8,
             "w": 9,
@@ -23083,7 +23083,7 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "podman_container_mem_usage_bytes{name=~\".*log_rotator\"}",
+              "expr": "podman_container_mem_usage_bytes{name=~\".*cron_log_rotator\"}",
               "legendFormat": "usage",
               "refId": "A"
             },
@@ -23092,7 +23092,7 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "podman_container_mem_limit_bytes{name=~\".*log_rotator\"}",
+              "expr": "podman_container_mem_limit_bytes{name=~\".*cron_log_rotator\"}",
               "legendFormat": "limit",
               "refId": "B"
             }
@@ -23123,7 +23123,7 @@
         {
           "id": 434,
           "type": "timeseries",
-          "title": "log_rotator | Swap",
+          "title": "cron_log_rotator | Swap",
           "gridPos": {
             "h": 8,
             "w": 6,
@@ -23140,7 +23140,7 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "podman_container_swap_usage_bytes{name=~\".*log_rotator\"}",
+              "expr": "podman_container_swap_usage_bytes{name=~\".*cron_log_rotator\"}",
               "legendFormat": "swap used",
               "refId": "A"
             },
@@ -23149,7 +23149,7 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "podman_container_swap_limit_bytes{name=~\".*log_rotator\"}",
+              "expr": "podman_container_swap_limit_bytes{name=~\".*cron_log_rotator\"}",
               "legendFormat": "swap limit",
               "refId": "B"
             }
@@ -23180,7 +23180,7 @@
         {
           "id": 435,
           "type": "timeseries",
-          "title": "log_rotator | Disk IO",
+          "title": "cron_log_rotator | Disk IO",
           "gridPos": {
             "h": 8,
             "w": 6,
@@ -23197,7 +23197,7 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "rate(podman_container_block_input_total{name=~\".*log_rotator\"}[$interval])",
+              "expr": "rate(podman_container_block_input_total{name=~\".*cron_log_rotator\"}[$interval])",
               "legendFormat": "read",
               "refId": "A"
             },
@@ -23206,7 +23206,7 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "rate(podman_container_block_output_total{name=~\".*log_rotator\"}[$interval])",
+              "expr": "rate(podman_container_block_output_total{name=~\".*cron_log_rotator\"}[$interval])",
               "legendFormat": "write",
               "refId": "B"
             }
@@ -23237,7 +23237,7 @@
         {
           "id": 436,
           "type": "timeseries",
-          "title": "log_rotator | Network IO",
+          "title": "cron_log_rotator | Network IO",
           "gridPos": {
             "h": 8,
             "w": 6,
@@ -23254,7 +23254,7 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "rate(podman_container_net_input_total{name=~\".*log_rotator\"}[$interval])",
+              "expr": "rate(podman_container_net_input_total{name=~\".*cron_log_rotator\"}[$interval])",
               "legendFormat": "rx",
               "refId": "A"
             },
@@ -23263,7 +23263,7 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "rate(podman_container_net_output_total{name=~\".*log_rotator\"}[$interval])",
+              "expr": "rate(podman_container_net_output_total{name=~\".*cron_log_rotator\"}[$interval])",
               "legendFormat": "tx",
               "refId": "B"
             }

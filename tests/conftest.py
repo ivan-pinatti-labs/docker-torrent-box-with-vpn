@@ -338,8 +338,8 @@ SERVICES = {
     },
     # The one service with no compose healthcheck, so it gets the running and
     # restart loop checks only.
-    "log_rotator": {
-        "profile_var": "LOG_ROTATOR_PROFILE",
+    "cron_log_rotator": {
+        "profile_var": "CRON_LOG_ROTATOR_PROFILE",
         "api_health_path": None,
         "api_key_source": None,
         "password_var": None,
