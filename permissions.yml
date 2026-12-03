@@ -441,6 +441,13 @@ paths:
     owner: cleanuparr
     mode: "0750"
     chown_files: true
+  # Alloy mounts this read only (#514). Made here, before anything starts, so
+  # Cleanuparr owns it even when Alloy starts first: a directory podman makes
+  # for a missing mount source belongs to the host user.
+  - path: configs/cleanuparr/config/logs
+    owner: cleanuparr
+    mode: "0750"
+    chown_files: true
   - path: configs/whisparr/config
     owner: whisparr
     mode: "0750"

@@ -8,7 +8,8 @@ start. Notifications are delivered by email (AWS SES) and Telegram.
 
 Rule groups and their evaluation interval: Container Resource Alerts (1m), Disk Growth
 Alerts (5m), SABnzbd Alerts (1m), qBittorrent Alerts (1m), qBittorrent Slow Checks (1h, for
-conditions that only change over hours/days), Gluetun Alerts (1m), and Arr Import Alerts (5m).
+conditions that only change over hours/days), Gluetun Alerts (1m), Arr Import Alerts (5m), and
+Cleanuparr Alerts (5m).
 
 | **Rule** | **Condition** | **Pending for** | **Severity** |
 | -------- | ------------- | --------------- | ------------ |
@@ -22,13 +23,17 @@ conditions that only change over hours/days), Gluetun Alerts (1m), and Arr Impor
 | SABnzbd Queue Stalled | Queue has items but download rate stays below 1 KB/s | 15 m | warning |
 | qBittorrent Down | qBittorrent exporter cannot reach the WebUI | 5 m | critical |
 | qBittorrent Firewalled | qBittorrent reports it cannot accept incoming peer connections | 10 m | warning |
+| qBittorrent API Slow | Over a quarter of the exporter's scrapes failed in the last 30 minutes | 15 m | warning |
 | Torrent Stalled > 1 Week | A download is stalled now (`stalledDL`) and its last activity was over 7 days ago; a finished torrent seeding with nobody to upload to (`stalledUP`) does not count | 0 s (checked hourly) | warning |
+| Torrent Not Started > 3 Days | A torrent is queued (`queuedDL`) or waiting for metadata (`metaDL`, `forcedMetaDL`) with no activity for three days, or since it was added | 0 s (checked hourly) | warning |
 | qBittorrent DHT Nodes Low | DHT node count drops below 200 | 0 s (checked hourly) | warning |
 | Gluetun Container Down | Gluetun container state is not `running`, or no state is reported for it | 2 m | critical |
 | Gluetun VPN Disconnected | qBittorrent reports no BitTorrent network connectivity | 5 m | critical |
 | Gluetun NAT PMP Port Lost | qBittorrent is firewalled, the forwarded-port lease may have expired | 15 m | warning |
 | qBittorrent Port Mismatch | qBittorrent's listen port is not the port gluetun forwards | 15 m | warning |
 | Import Failed > 6 Hours | An arr app has a finished download waiting in `importFailed` or `importBlocked` | 6 h | warning |
+| Arr Cannot Reach Download Client | Sonarr, Radarr or Lidarr reports a failing download client health check | 30 m | warning |
+| Cleanuparr Cannot Reach Apps | Cleanuparr logs failed health checks or connections in every 20 minute window | 1 h | warning |
 
 Container metrics come from `podman_exporter` rather than cAdvisor. In rootless Podman, cAdvisor
 only exposes the root cgroup and cannot provide per-container breakdowns. The CPU and memory
@@ -76,6 +81,44 @@ The rule needs one series per `download_state`. exportarr's `main` sends that; i
 release sends one series per app instead, whose value is the whole queue and whose labels
 are the last queue item's, so there it would miss most blocked imports. Whisparr is not
 covered: exportarr has no collector for it.
+
+## Downloads that stop moving
+
+Four rules catch downloads that stop with no other alert noticing (#514). Cleanuparr can lose
+every app while its container stays healthy (#513), and dead downloads can fill qBittorrent's
+active slots (#516) so every newer one stays queued. Torrent Stalled > 1 Week sees neither: it
+never looks at queued or metadata states, and a stalled torrent that trades a few bytes now and
+then resets its `last_activity`.
+
+- **Torrent Not Started > 3 Days** reads `qbittorrent_torrent_last_activity` for torrents in
+  `queuedDL`, `metaDL` or `forcedMetaDL` with no activity for three days. A torrent that was
+  never active keeps its `added_on` time there, so it counts from when the torrent was added.
+  `last_over_time` over 15 minutes reads the last sample: a timed-out scrape drops the series,
+  and an evaluation that saw no data would resolve the alert and fire it again later. A torrent
+  seen in any other state in the same 15 minutes is left out, so one that just started does not
+  count, even if the scrape after it timed out.
+- **qBittorrent API Slow** fires when over a quarter of the exporter's scrapes failed in 30
+  minutes, for 15 minutes. A timed-out scrape is `up` 0 while the exporter itself runs, which
+  qBittorrent Down does not see. A Cleanuparr run can hold the WebUI for about a minute, under a
+  fifth of the scrapes even at one run every 5 minutes, so the rule only fires when qBittorrent
+  stays slow. At least one scrape in the window must have worked, so an exporter whose profile is
+  off (Prometheus keeps its target) never fires it. `up` cannot tell an exporter that stopped
+  for a while from a slow WebUI, so a restart that long counts too.
+- **Arr Cannot Reach Download Client** reads each app's own `DownloadClientCheck` and
+  `DownloadClientStatusCheck` health issues from exportarr's `<app>_system_health_issues`
+  (#442), with `max_over_time` over 15 minutes since exportarr scrapes every 5. The check covers
+  every client an app has, SABnzbd included, so the alert carries the app's own message, which
+  names it. Until exportarr runs it has no data, which is OK. Readarr and Whisparr have no
+  exportarr collector.
+- **Cleanuparr Cannot Reach Apps** counts Cleanuparr's log lines for a failed health check,
+  login or instance (`is unhealthy`, `failed to process ... instance`, `failed to login to`,
+  `health check failed for`) over 20 minutes, from Loki, and alerts after an hour of them. A
+  failing run logs several, and 20 minutes covers a run every 15 with room to spare. Alloy ships
+  the log ([MONITORING.md](MONITORING.md#loki-and-alloy)). It is the only rule that reads Loki,
+  so a query error (Grafana without Loki) counts as OK rather than raising a DatasourceError.
+
+None of their annotations reads `$values`: with no data Grafana still renders them, and logs a
+template error on every evaluation.
 
 ## Email via AWS SES
 
@@ -126,7 +169,11 @@ via a child route with `continue: true`, so both channels always fire. Policy is
 Default timing: `group_wait=30s`, `group_interval=5m`, `repeat_interval=4h`. The
 "Torrent Stalled > 1 Week" alert overrides this with `group_interval=24h` and
 `repeat_interval=24h`, since re-notifying every 4 hours for a condition that only changes
-over days would just be noise. "Import Failed > 6 Hours" has the same daily route.
+over days would just be noise. "Import Failed > 6 Hours" has the same daily route. The four
+rules under [Downloads that stop moving](#downloads-that-stop-moving) repeat daily too
+(`repeat_interval=24h`) but keep the default `group_interval=5m`, so a new outage, or a
+second torrent joining, is emailed within minutes (30 s for a new group, the next 5 minute update
+for an existing one) rather than at the group's next daily update.
 
 ## Internet Access
 

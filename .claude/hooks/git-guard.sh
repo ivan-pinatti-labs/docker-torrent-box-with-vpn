@@ -80,11 +80,8 @@ cmd_bare="$(printf '%s' "$cmd" | strip_heredoc_bodies)"
 # contents are an argument to something else, and a string that merely reads
 # like a command must not be treated as one. Sharing rule 1's form here made
 # 'git stash list; git reset --hard', written as a test case, look real.
-cmd_flags="$(
-  printf '%s' "$cmd_bare" |
-    sed -E "s/(-m|--message)[[:space:]]*=?[[:space:]]*'[^']*'//g; s/(-m|--message)[[:space:]]*=?[[:space:]]*\"[^\"]*\"//g" |
-    tr -d "\"'"
-)"
+# On one line, as the pipelines below are (see the note above before_commit).
+cmd_flags="$(printf '%s' "$cmd_bare" | sed -E "s/(-m|--message)[[:space:]]*=?[[:space:]]*'[^']*'//g; s/(-m|--message)[[:space:]]*=?[[:space:]]*\"[^\"]*\"//g" | tr -d "\"'")"
 
 cmd_verbs="$(printf '%s' "$cmd_bare" | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g")"
 
@@ -177,10 +174,11 @@ if matches_verbs "${AT_COMMAND}${WRAPPERS}${GIT}${GIT_OPTIONS}[[:space:]]+commit
   # `#` delimits the expression, not `/`: GIT matches an optional path prefix
   # and so contains a slash of its own, which silently broke `s/.../.../` into
   # an expression sed could not parse, and left this empty.
-  before_commit="$(
-    printf '%s' "$flat" |
-      sed -E "s#${AT_COMMAND}${WRAPPERS}${GIT}${GIT_OPTIONS}[[:space:]]+commit([[:space:]].*)?\$##"
-  )"
+  # Every $( ... ) pipeline and string in this hook sits on one line. The kcov
+  # build #594 moved COVERAGE_KCOV_IMAGE to (digest 922f11d2) counts the
+  # continuation lines of some multi-line ones as code that never runs, which
+  # fails the 100% coverage gate; keep new ones on one line too.
+  before_commit="$(printf '%s' "$flat" | sed -E "s#${AT_COMMAND}${WRAPPERS}${GIT}${GIT_OPTIONS}[[:space:]]+commit([[:space:]].*)?\$##")"
 
   # Every directory the commit might run in, and a refusal if any of them is
   # unhooked. Collected from the whole command rather than just the part before
@@ -197,11 +195,8 @@ if matches_verbs "${AT_COMMAND}${WRAPPERS}${GIT}${GIT_OPTIONS}[[:space:]]+commit
   # Option tokens are skipped before taking the operand. `cd -P /repo` recorded
   # `-P` as the directory, which is not a repository, so the real one went
   # unchecked (CodeRabbit, PR #40). Covers -L, -P and --.
-  candidates="$(
-    printf '%s' "$flat" |
-      tr ';&|()' '\n\n\n\n\n' |
-      sed -nE 's/^[[:space:]]*cd([[:space:]]+-[^[:space:]]+)*[[:space:]]+([^[:space:]]+).*/\2/p'
-  )"
+  segments="$(printf '%s' "$flat" | tr ';&|()' '\n\n\n\n\n')"
+  candidates="$(printf '%s\n' "$segments" | sed -nE 's/^[[:space:]]*cd([[:space:]]+-[^[:space:]]+)*[[:space:]]+([^[:space:]]+).*/\2/p')"
   # The session directory drops out only when the command plainly leaves it
   # before committing. A `cd` inside parentheses does not: its effect ends with
   # the subshell, so the commit still runs here.
@@ -216,8 +211,7 @@ if matches_verbs "${AT_COMMAND}${WRAPPERS}${GIT}${GIT_OPTIONS}[[:space:]]+commit
     ;;
   esac
   if [[ "$session_is_candidate" = yes ]]; then
-    candidates="$candidates
-$session_dir"
+    candidates+=$'\n'"$session_dir" # one line, see the note above before_commit
   fi
   [[ -n "$candidates" ]] || candidates="$session_dir"
 
@@ -230,10 +224,7 @@ $session_dir"
   # (CodeRabbit, PR #40). The value keeps its case: it is a path. Spelling the
   # key with no value at all needs no handling here, git refuses to parse it and
   # the commit never runs.
-  hooks_override="$(
-    printf '%s' "$cmd_flags" |
-      sed -nE 's/.*core\.hooksPath=([^[:space:]]+).*/\1/Ip' | head -1
-  )"
+  hooks_override="$(printf '%s' "$cmd_flags" | sed -nE 's/.*core\.hooksPath=([^[:space:]]+).*/\1/Ip' | head -1)"
 
   # Past this point the command is being read, not executed, and four rounds of
   # review on this file have all found the same shape of bug: a construct the
@@ -258,11 +249,7 @@ $session_dir"
   # grep -o and count the matches, not grep -c: that counts matching *lines*,
   # and a compound command carrying two commits is usually one line, so it
   # always answered 1.
-  commit_count="$(
-    printf '%s' "$flat" |
-      grep -oE "${AT_COMMAND}${WRAPPERS}${GIT}${GIT_OPTIONS}[[:space:]]+commit([[:space:]]|\$)" |
-      grep -c .
-  )"
+  commit_count="$(printf '%s' "$flat" | grep -oE "${AT_COMMAND}${WRAPPERS}${GIT}${GIT_OPTIONS}[[:space:]]+commit([[:space:]]|\$)" | grep -c .)"
   if [[ -n "$hooks_override" ]] && [[ "${commit_count:-0}" -gt 1 ]]; then
     deny "This command carries a command-scoped core.hooksPath and more than one git commit, so there is no way to tell which commit the override belongs to. Run the commits as separate commands."
   fi

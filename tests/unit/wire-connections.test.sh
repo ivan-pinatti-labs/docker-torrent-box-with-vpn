@@ -53,6 +53,15 @@ readonly JELLYFIN_LIBRARIES='exec jellyfin curl -sS --max-time 60 -w \\n%\{http_
 jellyfin_library() {
   printf '{"Name": "%s", "ItemId": "%s", "LibraryOptions": {"EnableRealtimeMonitor": true, "MetadataSavers": %s, "SaveLocalMetadata": %s}}' "$@"
 }
+# A GET from Jellyfin's API as its saved key, then the path.
+readonly JELLYFIN_KEYED='exec jellyfin curl -sS --fail --max-time [0-9]+ -H Authorization: MediaBrowser Token="\S+" \S+'
+# Its repositories, read with the status apart (the body, then the status).
+readonly JELLYFIN_REPOSITORIES='exec jellyfin curl -sS --max-time 60 -w \\n%\{http_code\} -H Authorization: MediaBrowser Token="\S+" \S+/Repositories$'
+readonly JELLYFIN_REPOSITORY='{"Name": "Jellyfin Stable", "Url": "https://repo.jellyfin.org/files/plugin/manifest.json", "Enabled": true}'
+# kodi_sync_queue <status>: its /Plugins entry, the GUID as Jellyfin writes it.
+kodi_sync_queue() {
+  printf '{"Name": "Kodi Sync Queue", "Id": "771e19d653854cafb35c28a0e865cf63", "Version": "15.0.0.0", "Status": "%s"}' "${1}" # pragma: allowlist secret
+}
 readonly QBT_PREFERENCES='exec qbittorrent curl -sk --fail -b \S+ \S+/api/v2/app/preferences$'
 readonly QBT_CATEGORIES='exec qbittorrent curl -sk --fail -b \S+ \S+/api/v2/torrents/categories$'
 
@@ -213,6 +222,9 @@ EOF
     '{"BaseUrl": "/jellyfin", "Other": 1}'
   # ... and every library's metadata savers off (#528).
   rule "${JELLYFIN_LIBRARIES}" 0 "[$(jellyfin_library Movies lib-movies '[]' false)]"$'\n200'
+  # ... and its official plugin repository and Kodi Sync Queue (#527).
+  rule "${JELLYFIN_REPOSITORIES}" 0 "[${JELLYFIN_REPOSITORY}]"$'\n200'
+  rule "${JELLYFIN_KEYED}/Plugins$" 0 "[$(kodi_sync_queue Active)]"
   # The arr apps, each logged in, with both download clients where the .env
   # above says and a Jellyfin connection.
   rule 'curl -sk --fail -H X-Api-Key: \S+ \S+/config/host$' 0 '{"id": 1, "username": "someone", "certificateValidation": "disabledForLocalAddresses"}'
@@ -953,7 +965,7 @@ deployment
 calibre_web_db ""
 # Audiobookshelf refuses the placeholder login: wget exits 8 on a 401.
 rule '/login$' 8 ""
-rule 'jellyfin curl -s http://127.0.0.1:8096/System/Info/Public$' 0 '<html>redirect</html>'
+rule 'jellyfin curl -s --max-time 10 http://127.0.0.1:8096/System/Info/Public$' 0 '<html>redirect</html>'
 rule 'exec jellyfin curl .*/jellyfin/System/Info/Public$' 0 '{"StartupWizardCompleted": false}'
 rule 'jellyfin curl -s --fail -X POST .*/Startup/User$' 22 ""
 rule 'exec radarr curl -sk --fail -H X-Api-Key: \S+ \S+/downloadclient$' 0 '[
@@ -1398,11 +1410,159 @@ check "an unaccepted key skips the metadata savers" 0 out \
   "[Jellyfin] Save a key from Dashboard > API Keys there, then re-run 'make wire_connections'."
 refute "without failing the job" out "[setup]   - jellyfin"
 
-# Jellyfin stops answering between its setup and the savers.
+# Jellyfin's plugin repository and Kodi Sync Queue (#527). A migrated instance
+# with the legacy official repository (off, with a pasted leading space) and
+# another with a trailing one, and no plugin: the repository is moved, enabled
+# and trimmed, the plugin installed, and Jellyfin restarted once it landed.
+deployment
+rule "${JELLYFIN_REPOSITORIES}" 0 \
+  '[{"Name": "Old", "Url": " https://repo.jellyfin.org/releases/plugin/manifest-stable.json", "Enabled": false}, {"Name": "Other", "Url": "https://example.invalid/m.json ", "Enabled": false}]'$'\n200'
+# /Plugins: nothing, then the download landed, then Active after the restart.
+rule "${JELLYFIN_KEYED}/Plugins$" 0 "[$(kodi_sync_queue Superseded), $(kodi_sync_queue Restart)]" 1
+rule "${JELLYFIN_KEYED}/Plugins$" 0 "[$(kodi_sync_queue Superseded)]" 1
+run
+check "Jellyfin gets the repository and the plugin" 0 out \
+  "[Jellyfin] Setting the plugin repositories (Jellyfin Stable added or enabled, URLs trimmed)..." \
+  "[Jellyfin] Installing Kodi Sync Queue from Jellyfin Stable..." \
+  "[Jellyfin] Restarting to load the new plugins..."
+refute "and the job succeeds" out "[setup]   - jellyfin"
+check "the legacy repository is moved and enabled, the other trimmed" 0 log \
+  '{"Name":"Old","Url":"https://repo.jellyfin.org/files/plugin/manifest.json","Enabled":true},{"Name":"Other","Url":"https://example.invalid/m.json","Enabled":false}]'
+check "the plugin comes from the official repository" 0 log \
+  "/Packages/Installed/Kodi%20Sync%20Queue?assemblyGuid=771e19d6-5385-4caf-b35c-28a0e865cf63&repositoryUrl=https://repo.jellyfin.org/files/plugin/manifest.json"
+check "and Jellyfin restarts to load it" 0 log "podman restart jellyfin"
+
+# No repository at all: the official one is added.
+deployment
+rule "${JELLYFIN_REPOSITORIES}" 0 $'[]\n200'
+run
+check "an empty repository list gets the official one" 0 log \
+  "-d [{\"Name\":\"Jellyfin Stable\",\"Url\":\"https://repo.jellyfin.org/files/plugin/manifest.json\",\"Enabled\":true}]"
+refute "with nothing to restart for" log "podman restart jellyfin"
+
+# Both the legacy and the current official repository: one entry is kept.
+deployment
+rule "${JELLYFIN_REPOSITORIES}" 0 \
+  "[${JELLYFIN_REPOSITORY}, {\"Name\": \"Old\", \"Url\": \"https://repo.jellyfin.org/releases/plugin/manifest-stable.json\", \"Enabled\": true}]"$'\n200'
+run
+check "the legacy duplicate of the official repository is dropped" 0 log \
+  "-d [{\"Name\":\"Jellyfin Stable\",\"Url\":\"https://repo.jellyfin.org/files/plugin/manifest.json\",\"Enabled\":true}]"
+
+# Jellyfin fails to answer for its repositories: not taken for a refused key.
+deployment
+rule "${JELLYFIN_REPOSITORIES}" 0 $'oops\n500'
+run
+check "a Jellyfin that fails to list its repositories fails the job" 0 out \
+  "[Jellyfin] ERROR: could not read its plugin repositories (HTTP 500)." "[setup]   - jellyfin (exit 1)"
+
+deployment
+rule "${JELLYFIN_REPOSITORIES}" 7 ""
+run
+check "and one that cannot be reached at all" 0 out \
+  "[Jellyfin] ERROR: could not read its plugin repositories (HTTP 000)."
+
+# A disabled plugin is enabled, and a plugin that is still not Active after
+# the restart fails the job.
+deployment
+rule "${JELLYFIN_KEYED}/Plugins$" 0 "[$(kodi_sync_queue Disabled)]"
+run
+check "a disabled plugin is enabled, and checked after the restart" 0 out \
+  "[Jellyfin] Enabling Kodi Sync Queue..." "[Jellyfin] Restarting to load the new plugins..." \
+  "[Jellyfin] ERROR: Kodi Sync Queue is Disabled after the restart, not Active." "[setup]   - jellyfin (exit 1)"
+check "by its id and version" 0 log "/Plugins/771e19d653854cafb35c28a0e865cf63/15.0.0.0/Enable"
+
+deployment
+rule "${JELLYFIN_KEYED}/Plugins$" 0 "[$(kodi_sync_queue Disabled)]"
+rule 'exec jellyfin curl -sS --fail --max-time 60 -X POST .*/Enable$' 22 ""
+run
+check "a plugin that cannot be enabled fails the job" 0 out \
+  "[Jellyfin] ERROR: could not enable Kodi Sync Queue 15.0.0.0." "[setup]   - jellyfin (exit 1)"
+refute "without a restart" log "podman restart jellyfin"
+
+deployment
+rule "${JELLYFIN_KEYED}/Plugins$" 0 "[$(kodi_sync_queue Malfunctioned)]"
+run
+check "a malfunctioned plugin fails the job" 0 out \
+  "[Jellyfin] ERROR: Kodi Sync Queue 15.0.0.0 is Malfunctioned." "[setup]   - jellyfin (exit 1)"
+refute "and is not restarted for" log "podman restart jellyfin"
+
+# The repository offers no build for this Jellyfin, or cannot be reached.
+deployment
+rule "${JELLYFIN_KEYED}/Plugins$" 0 '[]'
+rule 'exec jellyfin curl -sS --fail --max-time 60 -X POST .*/Packages/Installed/' 22 ""
+run
+check "a plugin the repository cannot supply fails the job" 0 out \
+  "[Jellyfin] ERROR: Jellyfin Stable offers no Kodi Sync Queue build for this Jellyfin, or could not be reached." \
+  "[setup]   - jellyfin (exit 1)"
+
+# The download never lands, the first poll not even answered.
+deployment
+rule "${JELLYFIN_KEYED}/Plugins$" 0 '[]'
+rule "${JELLYFIN_KEYED}/Plugins$" 0 '[]' 1
+rule "${JELLYFIN_KEYED}/Plugins$" 22 "" 1
+rule "${JELLYFIN_KEYED}/Plugins$" 0 '[]' 1
+run
+check "a download that never lands fails the job" 0 out \
+  "[Jellyfin] ERROR: Kodi Sync Queue did not finish installing within 120s." "[setup]   - jellyfin (exit 1)"
+refute "before any restart" log "podman restart jellyfin"
+
+# A plugin waiting for a restart gets one; Jellyfin then never comes back.
+# /System/Info/Public answers the setup's two calls and the plugin step's own.
+deployment
+rule "${JELLYFIN_KEYED}/Plugins$" 0 "[$(kodi_sync_queue Restart)]"
+rule 'exec jellyfin curl .*/System/Info/Public$' 7 ""
+rule 'exec jellyfin curl .*/System/Info/Public$' 0 '{"StartupWizardCompleted": true}' 3
+run
+check "a pending restart is done, and Jellyfin not coming back fails the job" 0 out \
+  "[Jellyfin] Restarting to load the new plugins..." \
+  "[Jellyfin] ERROR: not reachable after the restart, plugins unchecked." "[setup]   - jellyfin (exit 1)"
+
+# ... or comes back without listing its plugins.
+deployment
+rule "${JELLYFIN_KEYED}/Plugins$" 22 ""
+rule "${JELLYFIN_KEYED}/Plugins$" 0 "[$(kodi_sync_queue Restart)]" 1
+run
+check "plugins that cannot be listed after the restart fail the job" 0 out \
+  "[Jellyfin] ERROR: could not list its plugins after the restart." "[setup]   - jellyfin (exit 1)"
+
+deployment
+rule "${JELLYFIN_KEYED}/Plugins$" 22 ""
+run
+check "plugins that cannot be listed fail the job" 0 out \
+  "[Jellyfin] ERROR: could not list its plugins." "[setup]   - jellyfin (exit 1)"
+
+deployment
+rule "${JELLYFIN_REPOSITORIES}" 0 $'[]\n200'
+rule 'exec jellyfin curl -sS --fail --max-time 60 -X POST .*/Repositories$' 22 ""
+run
+check "repositories that cannot be saved fail the job" 0 out \
+  "[Jellyfin] ERROR: could not save the plugin repositories." "[setup]   - jellyfin (exit 1)"
+
+# A key Jellyfin does not accept (a migrated instance whose admin password is
+# not the placeholder, so none could be made): skipped, with what to do.
+deployment
+rule "${JELLYFIN_REPOSITORIES}" 0 $'\n401'
+run
+check "an unaccepted key skips the plugins" 0 out \
+  "[Jellyfin] It did not accept the API key in configs/jellyfin/secrets/api_key.txt, skipping plugins." \
+  "[Jellyfin] Save a key from Dashboard > API Keys there, then re-run 'make wire_connections'."
+refute "without failing the job" out "[setup]   - jellyfin"
+
+deployment
+rule "${JELLYFIN_REPOSITORIES}" 0 $'\n403'
+run
+check "forbidden Jellyfin key skips plugins" 0 out \
+  "[Jellyfin] It did not accept the API key in configs/jellyfin/secrets/api_key.txt, skipping plugins." \
+  "[Jellyfin] Save a key from Dashboard > API Keys there, then re-run 'make wire_connections'."
+refute "and does not fail the job either" out "[setup]   - jellyfin"
+
+# Jellyfin stops answering between its setup and the plugins, and so the
+# metadata savers after them are skipped too.
 deployment
 rule 'exec jellyfin curl .*/System/Info/Public$' 7 ""
 rule 'exec jellyfin curl .*/System/Info/Public$' 0 '{"StartupWizardCompleted": true}' 2
 run
 check "an unreachable Jellyfin skips the metadata savers" 0 out "[Jellyfin] Not reachable, skipping its metadata savers."
+check "an unreachable Jellyfin skips the plugins" 0 out "[Jellyfin] Not reachable, skipping plugins."
 
 finish
