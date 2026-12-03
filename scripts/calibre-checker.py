@@ -26,11 +26,12 @@ Settings, from the environment:
     CALIBRE_CHECK_PASSWORD_FILE    that user's password (/run/secrets/calibre_password)
     CALIBRE_CHECK_INTERVAL_SECONDS between checks (604800, a week)
     CALIBRE_CHECK_RETRY_SECONDS    after a failed check (300)
-    CALIBRE_CHECKER_METRICS_PORT   where /metrics is served (9890)
+    CALIBRE_CHECKER_METRICS_PORT   where /metrics is served (9890, which Prometheus scrapes)
 """
 
 from __future__ import annotations
 
+import http.client
 import http.server
 import json
 import os
@@ -81,8 +82,10 @@ class ContentServer:
         """Whether the server can send this format of this book.
 
         The server answers 404 when the format's file is not on disk, the
-        same as for a format the book does not have. One byte is asked for,
-        and only one read, so a large book is not downloaded.
+        same as for a format the book does not have, and 416 for the byte
+        asked for when the file is empty, which no reader can open either.
+        One byte is asked for, and only one read, so a large book is not
+        downloaded. Any other error fails the whole check.
         """
         request = urllib.request.Request(
             f"{self.url}/get/{quote(fmt)}/{book_id}/{quote(library)}",
@@ -92,7 +95,7 @@ class ContentServer:
             with self.opener.open(request, timeout=self.timeout) as response:
                 response.read(1)
         except urllib.error.HTTPError as error:
-            if error.code == 404:
+            if error.code in (404, 416):
                 return False
             raise
         return True
@@ -102,30 +105,46 @@ def quote(part: str) -> str:
     return urllib.parse.quote(part, safe="")
 
 
+def books(server: ContentServer, library: str, ids: list[int]):
+    """(id, metadata) for each id, None for a book deleted meanwhile."""
+    for start in range(0, len(ids), BATCH):
+        chunk = ids[start : start + BATCH]
+        found = server.json(f"/ajax/books/{quote(library)}?ids={','.join(map(str, chunk))}")
+        for book_id in chunk:
+            yield book_id, found.get(str(book_id))
+
+
 def check(server: ContentServer) -> Result:
     """Every book in the default library, and the ones with a missing file."""
     library = server.json("/ajax/library-info")["default_library"]
     ids = server.json(f"/ajax/search/{quote(library)}?num={ALL_BOOKS}&query=")["book_ids"]
     result = Result(books=len(ids))
-    for start in range(0, len(ids), BATCH):
-        chunk = ids[start : start + BATCH]
-        books = server.json(f"/ajax/books/{quote(library)}?ids={','.join(map(str, chunk))}")
-        for book_id in chunk:
-            # None for a book deleted since the search.
-            book = books.get(str(book_id)) or {}
-            missing = [
-                fmt for fmt in book.get("formats") or [] if not server.serves(fmt, book_id, library)
-            ]
-            if missing:
-                result.broken.append((book_id, book.get("title") or "", missing))
+    suspects = []
+    for book_id, book in books(server, library, ids):
+        book = book or {}
+        missing = [
+            fmt for fmt in book.get("formats") or [] if not server.serves(fmt, book_id, library)
+        ]
+        if missing:
+            suspects.append((book_id, book.get("title") or "", missing))
+    # A book deleted, or a format removed, between the listing and its /get
+    # answers 404 too. Only a format the library still lists counts.
+    listed = {
+        book_id: set((book or {}).get("formats") or [])
+        for book_id, book in books(server, library, [s[0] for s in suspects])
+    }
+    for book_id, title, missing in suspects:
+        if still := [fmt for fmt in missing if fmt in listed[book_id]]:
+            result.broken.append((book_id, title, still))
     return result
 
 
 class Metrics:
     """The last check's numbers, in Prometheus' text format."""
 
-    def __init__(self) -> None:
+    def __init__(self, interval: int = 0) -> None:
         self.lock = threading.Lock()
+        self.interval = interval
         self.result: Result | None = None
         self.success: int | None = None
         self.finished = 0.0
@@ -163,6 +182,13 @@ class Metrics:
                     "calibre_checker_last_run_timestamp_seconds",
                     "When the last check ended, as a Unix time.",
                     self.finished,
+                )
+                # So an alert can tell a checker that stopped checking (a
+                # hang) from one between checks, whatever the interval.
+                lines += gauge(
+                    "calibre_checker_interval_seconds",
+                    "Time between checks that finish.",
+                    self.interval,
                 )
             return "".join(line + "\n" for line in lines)
 
@@ -203,7 +229,16 @@ def run_once(connect, metrics: Metrics) -> bool:
     """
     try:
         result = check(connect())
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    # HTTPException: a body cut short (IncompleteRead) when Calibre restarts
+    # mid-answer, which is not an OSError.
+    except (
+        OSError,
+        http.client.HTTPException,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+    ) as error:
         log(f"check failed: {error}")
         metrics.record(None, time.time())
         return False
@@ -229,8 +264,9 @@ def new_stop() -> threading.Event:
 
 def main(env: dict[str, str] | None = None, stop: threading.Event | None = None) -> int:
     env = os.environ if env is None else env
-    interval = int(env.get("CALIBRE_CHECK_INTERVAL_SECONDS") or 604800)
-    retry = int(env.get("CALIBRE_CHECK_RETRY_SECONDS") or 300)
+    # At least a minute each: 0 would rescan the library nonstop.
+    interval = max(60, int(env.get("CALIBRE_CHECK_INTERVAL_SECONDS") or 604800))
+    retry = max(10, int(env.get("CALIBRE_CHECK_RETRY_SECONDS") or 300))
     password_file = Path(env.get("CALIBRE_CHECK_PASSWORD_FILE") or "/run/secrets/calibre_password")
     url = env.get("CALIBRE_CHECK_URL") or "http://calibre-http:8081"
     user = env.get("CALIBRE_CHECK_USER") or "calibre"
@@ -243,7 +279,7 @@ def main(env: dict[str, str] | None = None, stop: threading.Event | None = None)
     def connect() -> ContentServer:
         return ContentServer(url, user, password_file.read_text().strip())
 
-    metrics = Metrics()
+    metrics = Metrics(interval)
     http_server = serve(metrics, int(env.get("CALIBRE_CHECKER_METRICS_PORT") or 9890))
     if stop is None:
         stop = new_stop()

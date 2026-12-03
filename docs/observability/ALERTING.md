@@ -35,7 +35,8 @@ Cleanuparr Alerts (5m).
 | Arr Cannot Reach Download Client | Sonarr, Radarr or Lidarr reports a failing download client health check | 30 m | warning |
 | Cleanuparr Cannot Reach Apps | Cleanuparr logs failed health checks or connections in every 20 minute window | 1 h | warning |
 | Calibre Broken Entries | `cron_calibre_checker` found library entries listing a format whose file is missing (docs/CALIBRE.md, "Broken entries") | 0 s (checked weekly) | warning |
-| Calibre Check Failing | `cron_calibre_checker` has not finished a check for a day: the content server is down or refused its password | 24 h | warning |
+| Calibre Check Failing | `cron_calibre_checker` has not finished a check for a day (the content server is down or refused its password), or has not tried one for an hour past its interval | 24 h | warning |
+| Calibre Checker Down | Prometheus cannot scrape `cron_calibre_checker` while its container exists | 30 m | warning |
 
 Container metrics come from `podman_exporter` rather than cAdvisor. In rootless Podman, cAdvisor
 only exposes the root cgroup and cannot provide per-container breakdowns. The CPU and memory
@@ -175,7 +176,7 @@ over days would just be noise. "Import Failed > 6 Hours" has the same daily rout
 rules under [Downloads that stop moving](#downloads-that-stop-moving) repeat daily too
 (`repeat_interval=24h`) but keep the default `group_interval=5m`, so a new outage, or a
 second torrent joining, is emailed within minutes (30 s for a new group, the next 5 minute update
-for an existing one) rather than at the group's next daily update. The two Calibre rules
+for an existing one) rather than at the group's next daily update. The three Calibre rules
 repeat daily the same way, since a broken entry stays until someone fixes it and the library is
 checked weekly.
 

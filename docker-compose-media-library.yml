@@ -326,7 +326,6 @@ services:
       CALIBRE_CHECK_INTERVAL_SECONDS: ${CALIBRE_CHECK_INTERVAL_SECONDS}
       # After a failed check. Not in .env.example: only the tests lower it.
       CALIBRE_CHECK_RETRY_SECONDS: ${CALIBRE_CHECK_RETRY_SECONDS:-300}
-      CALIBRE_CHECKER_METRICS_PORT: ${CALIBRE_CHECKER_METRICS_PORT}
     secrets: [calibre_password]
     volumes:
       - ./scripts/calibre-checker.py:/scripts/calibre-checker.py:ro,z
@@ -336,7 +335,7 @@ services:
         - CMD
         - python3
         - -c
-        - "import urllib.request as u; u.build_opener(u.ProxyHandler({})).open('http://127.0.0.1:${CALIBRE_CHECKER_METRICS_PORT}/metrics', timeout=5)"
+        - "import urllib.request as u; u.build_opener(u.ProxyHandler({})).open('http://127.0.0.1:9890/metrics', timeout=5)"
 
 networks:
   # media is the one network `make start`'s "ensure required networks exist"

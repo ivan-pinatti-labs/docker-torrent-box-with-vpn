@@ -1304,9 +1304,11 @@ groups:
         labels:
           severity: warning
         isPaused: false
-      # The check itself has failed for a day: the content server down, or
-      # its password changed outside rotate-passwords.sh. It retries every 5
-      # minutes, so a Calibre restart alone does not get here.
+      # The check itself is not working: its last attempt failed and stays
+      # failed for a day (the content server down, or its password changed
+      # outside rotate-passwords.sh; it retries every 5 minutes, so a Calibre
+      # restart alone does not get here), or no check has been tried for an
+      # hour past its interval (a hung checker still serving /metrics).
       - uid: calibre-check-failing
         title: Calibre Check Failing
         condition: C
@@ -1317,7 +1319,10 @@ groups:
               to: 0
             datasourceUid: prometheus
             model:
-              expr: max(calibre_checker_last_run_success)
+              expr: >-
+                max((1 - calibre_checker_last_run_success)
+                + (time() - calibre_checker_last_run_timestamp_seconds
+                > bool (calibre_checker_interval_seconds + 3600)))
               refId: A
               instant: true
               range: false
@@ -1338,8 +1343,8 @@ groups:
               expression: B
               conditions:
                 - evaluator:
-                    type: lt
-                    params: [1]
+                    type: gt
+                    params: [0]
                   operator:
                     type: and
                   query:
@@ -1355,7 +1360,65 @@ groups:
           description: >-
             cron_calibre_checker has not finished a check of the Calibre library for a day. Its
             log says why: usually Calibre's content server is not answering, or refused the
-            password in configs/calibre/secrets/password.txt.
+            password in configs/calibre/secrets/password.txt. With nothing in its log for that
+            long, it has hung: restart it.
+        labels:
+          severity: warning
+        isPaused: false
+      # The checker is not answering Prometheus while its container exists:
+      # it crashed, or keeps crashing, before serving a result. A checker
+      # turned off has no container, so this sees no data and stays quiet.
+      - uid: calibre-checker-down
+        title: Calibre Checker Down
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: >-
+                count(podman_container_state{name=~".*cron_calibre_checker"})
+                * (1 - max(up{job="calibre_checker"}))
+              refId: A
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              refId: B
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              refId: C
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+                  operator:
+                    type: and
+                  query:
+                    params: [C]
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 30m
+        annotations:
+          summary: "The Calibre library checker is down"
+          description: >-
+            Prometheus cannot scrape cron_calibre_checker although its container exists, so
+            broken Calibre entries go unreported. Its log (podman logs cron_calibre_checker)
+            says why it stopped.
         labels:
           severity: warning
         isPaused: false

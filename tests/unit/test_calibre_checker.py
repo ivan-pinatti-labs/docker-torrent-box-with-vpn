@@ -26,11 +26,15 @@ WRONG_PASSWORD = "wrong"  # pragma: allowlist secret
 class FakeCalibre:
     """Books by id, each {"title", "formats"}; files present unless listed."""
 
-    def __init__(self, books, missing=(), deleted=(), get_status=None):
+    def __init__(
+        self, books, missing=(), deleted=(), get_status=None, empty=(), on_get=None
+    ):
         self.books = books
         self.missing = set(missing)  # (book_id, fmt) with no file on disk
         self.deleted = set(deleted)  # found by the search, gone by /ajax/books
         self.get_status = get_status  # a status every /get answers instead
+        self.empty = set(empty)  # (book_id, fmt) whose file is 0 bytes
+        self.on_get = on_get  # called with (book_id, fmt) after each /get
         self.requests = []
         fake = self
 
@@ -67,10 +71,14 @@ class FakeCalibre:
                 if parts[0] == "get":
                     fmt, book_id, library = parts[1], int(parts[2]), parts[3]
                     assert library == "my lib"
+                    if fake.on_get:
+                        fake.on_get(book_id, fmt)
                     if fake.get_status:
                         return self.reply(fake.get_status, b"error")
                     if (book_id, fmt) in fake.missing:
                         return self.reply(404, b"No such format")
+                    if (book_id, fmt) in fake.empty:
+                        return self.reply(416, b"Range not satisfiable")
                     return self.reply(206, b"x")
                 return self.reply(404, b"unknown path")
 
@@ -161,18 +169,56 @@ def test_a_server_error_on_a_file_fails_the_check(checker, calibre):
         checker.check(server)
 
 
+def test_an_empty_file_is_broken_too(checker, calibre):
+    """A 0 byte file has no byte 0 to send: 416, and no reader opens it."""
+    fake = calibre(BOOKS, empty={(1, "EPUB")})
+
+    result = checker.check(checker.ContentServer(fake.url, USER, PASSWORD))
+
+    assert result.broken == [(1, "Complete", ["EPUB"])]
+
+
+def test_a_book_or_format_removed_during_the_check_is_not_broken(checker, calibre):
+    """Deleting a book in Calibre between the listing and its /get gives a
+    404 too; only what the library still lists once asked again counts."""
+    books = {k: dict(v) for k, v in BOOKS.items()}
+
+    def remove(book_id, fmt):
+        if (book_id, fmt) == (2, "PDF"):
+            books[2]["formats"] = ["EPUB"]
+        if book_id == 5:
+            fake.deleted.add(5)
+
+    fake = calibre(books, missing={(2, "PDF"), (5, "AZW3"), (1, "PDF")}, on_get=remove)
+
+    result = checker.check(checker.ContentServer(fake.url, USER, PASSWORD))
+
+    assert result.broken == [(1, "Complete", ["PDF"])]
+
+
+def test_a_body_cut_short_is_a_failed_check(checker, capsys):
+    """Calibre restarting mid-answer: IncompleteRead is not an OSError."""
+
+    def connect():
+        raise checker.http.client.IncompleteRead(b"{")
+
+    assert checker.run_once(connect, checker.Metrics()) is False
+    assert "check failed:" in capsys.readouterr().out
+
+
 def test_metrics_wait_for_the_first_check(checker):
     metrics = checker.Metrics()
     assert metrics.render() == ""
 
 
 def test_metrics_after_a_check_and_after_a_failed_one(checker):
-    metrics = checker.Metrics()
+    metrics = checker.Metrics(604800)
     metrics.record(checker.Result(books=7, broken=[(2, "x", ["PDF"])]), 1700000000.5)
     text = metrics.render()
     assert "calibre_checker_broken_entries 1\n" in text
     assert "calibre_checker_books_checked 7\n" in text
     assert "calibre_checker_last_run_success 1\n" in text
+    assert "calibre_checker_interval_seconds 604800\n" in text
     assert "calibre_checker_last_run_timestamp_seconds 1700000000.5\n" in text
     assert "# TYPE calibre_checker_broken_entries gauge\n" in text
 
@@ -266,7 +312,7 @@ def env_for(tmp_path, url, password=PASSWORD):  # pragma: allowlist secret
         "CALIBRE_CHECK_USER": USER,
         "CALIBRE_CHECK_PASSWORD_FILE": str(tmp_path / "password"),
         "CALIBRE_CHECK_INTERVAL_SECONDS": "3600",
-        "CALIBRE_CHECK_RETRY_SECONDS": "60",
+        "CALIBRE_CHECK_RETRY_SECONDS": "5",
         "CALIBRE_CHECKER_METRICS_PORT": "0",
     }
 
@@ -289,7 +335,7 @@ def test_main_retries_sooner_after_a_failed_check(checker, calibre, tmp_path):
 
     assert checker.main(env_for(tmp_path, fake.url, WRONG_PASSWORD), stop) == 0
 
-    assert stop.waited == [60]
+    assert stop.waited == [10]
 
 
 class TwoShots(OneShot):
@@ -318,7 +364,7 @@ def test_main_reads_the_password_again_for_every_check(checker, calibre, tmp_pat
 
     # The first check passed with the old password, the second was refused
     # with the new one the fake does not know, so it waits a retry.
-    assert stop.waited == [3600, 60]
+    assert stop.waited == [3600, 10]
 
 
 def test_a_password_file_gone_mid_run_is_a_failed_check(checker, tmp_path, capsys):

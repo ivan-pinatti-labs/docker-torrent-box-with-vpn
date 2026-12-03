@@ -145,8 +145,8 @@ podman logs cron_calibre_checker
 
 The count is published to Prometheus (`calibre_checker_broken_entries`), and the
 **Calibre Broken Entries** alert fires when it is above 0. **Calibre Check Failing** fires
-when no check has finished for a day (see
-[docs/observability/ALERTING.md](observability/ALERTING.md)).
+when no check has finished for a day, and **Calibre Checker Down** when the service stops
+answering (see [docs/observability/ALERTING.md](observability/ALERTING.md)).
 
 To fix an entry:
 

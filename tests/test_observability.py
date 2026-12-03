@@ -45,6 +45,7 @@ GRAFANA_PATH = "/admin/grafana/api"
 PROFILE_GATED_PROMETHEUS_JOBS = {
     "podman": "podman_exporter",
     "podman_limits_exporter": "podman_limits_exporter",
+    "calibre_checker": "cron_calibre_checker",
 }
 
 _ALWAYS_EXPECTED_PROMETHEUS_JOBS = {

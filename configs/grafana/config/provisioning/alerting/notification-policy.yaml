@@ -66,3 +66,8 @@ policies:
         receiver: Email
         group_interval: 5m
         repeat_interval: 24h
+      - matchers:
+          - alertname = "Calibre Checker Down"
+        receiver: Email
+        group_interval: 5m
+        repeat_interval: 24h

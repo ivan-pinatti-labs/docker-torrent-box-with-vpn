@@ -26,16 +26,19 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 pytestmark = pytest.mark.observability
 
 TIMEOUT = 10
-PORT = int(ENV.get("CALIBRE_CHECKER_METRICS_PORT", "9890"))
+# Fixed: configs/prometheus/prometheus.yml scrapes it there.
+PORT = 9890
 
 
 def _metrics() -> dict[str, float]:
+    """The checker's metrics, or none while it does not answer (a restart)."""
     status, body = container_http(
         container_name("cron_calibre_checker"),
         f"http://127.0.0.1:{PORT}/metrics",
         timeout=TIMEOUT,
     )
-    assert status == 200, f"/metrics answered {status}: {body[:200]}"
+    if status != 200:
+        return {}
     return {
         name: float(value)
         for name, _, value in (
@@ -86,6 +89,8 @@ def test_prometheus_scrapes_the_checker(checker):
     if not is_enabled("prometheus"):
         pytest.skip("prometheus profile is disabled")
     url = base_url(https=True) + "/admin/prometheus/api/v1/query"
+    # Until it holds the 1 the fixture saw: Prometheus may still have the 0
+    # from a scrape before the check finished.
     deadline = time.time() + 120
     result = []
     while time.time() < deadline:
@@ -97,8 +102,7 @@ def test_prometheus_scrapes_the_checker(checker):
         )
         response.raise_for_status()
         result = response.json()["data"]["result"]
-        if result:
-            break
+        if result and float(result[0]["value"][1]) == 1:
+            return
         time.sleep(15)
-    assert result, "Prometheus has no calibre_checker_last_run_success from the checker"
-    assert float(result[0]["value"][1]) == 1
+    pytest.fail(f"Prometheus never scraped a finished check: {result}")
