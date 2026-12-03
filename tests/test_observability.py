@@ -77,6 +77,7 @@ EXPECTED_PODMAN_DASHBOARD_STACKS = {
         "calibre",
         "calibre-web",
         "korsync",
+        "cron_calibre_checker",
     },
     "Observability": {
         "cadvisor",

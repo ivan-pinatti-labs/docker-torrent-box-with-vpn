@@ -1,0 +1,104 @@
+"""cron_calibre_checker on the running stack (#578).
+
+tests/unit/test_calibre_checker.py covers the check against a fake content
+server; this checks the service as composed: it reaches Calibre's content
+server with the stack's own secret, finds the seeded library sound, and
+Prometheus scrapes the result.
+"""
+
+import time
+
+import pytest
+import requests
+import urllib3
+
+from conftest import (
+    ENV,
+    base_url,
+    container_http,
+    container_name,
+    is_enabled,
+    skip_if_not_running_fresh,
+)
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+pytestmark = pytest.mark.observability
+
+TIMEOUT = 10
+PORT = int(ENV.get("CALIBRE_CHECKER_METRICS_PORT", "9890"))
+
+
+def _metrics() -> dict[str, float]:
+    status, body = container_http(
+        container_name("cron_calibre_checker"),
+        f"http://127.0.0.1:{PORT}/metrics",
+        timeout=TIMEOUT,
+    )
+    assert status == 200, f"/metrics answered {status}: {body[:200]}"
+    return {
+        name: float(value)
+        for name, _, value in (
+            line.partition(" ")
+            for line in body.splitlines()
+            if line and not line.startswith("#")
+        )
+    }
+
+
+@pytest.fixture(scope="module")
+def checker(docker_client):
+    if not is_enabled("cron_calibre_checker"):
+        pytest.skip("cron_calibre_checker profile is disabled")
+    if not is_enabled("calibre"):
+        pytest.skip("calibre profile is disabled, nothing to check")
+    skip_if_not_running_fresh(docker_client, "cron_calibre_checker")
+    # Calibre boots in up to 300s or more (README, Known Issues #6), and the
+    # checker retries every CALIBRE_CHECK_RETRY_SECONDS until it answers.
+    skip_if_not_running_fresh(docker_client, "calibre", timeout=300)
+    deadline = time.time() + 600
+    metrics = {}
+    while time.time() < deadline:
+        metrics = _metrics()
+        if metrics.get("calibre_checker_last_run_success") == 1:
+            return metrics
+        time.sleep(15)
+    # The content server shares port 8081 with the image's own desktop
+    # streaming (docs/ROTATION.md), and test_rotate_calibre_password skips on
+    # it for the same reason. Fail only when the server does answer.
+    port = int(ENV.get("CALIBRE_GUI_WEB_HTTP_PORT", "8081"))
+    status, _ = container_http(
+        container_name("calibre"), f"http://127.0.0.1:{port}/", timeout=TIMEOUT
+    )
+    if status in (0, 404):
+        pytest.skip(
+            f"Calibre content server unreachable on port {port} (HTTP {status})"
+        )
+    pytest.fail(f"the checker never finished a check: {metrics}")
+
+
+def test_the_seeded_library_has_no_broken_entries(checker):
+    assert checker["calibre_checker_broken_entries"] == 0
+    assert checker["calibre_checker_last_run_timestamp_seconds"] > 0
+
+
+def test_prometheus_scrapes_the_checker(checker):
+    if not is_enabled("prometheus"):
+        pytest.skip("prometheus profile is disabled")
+    url = base_url(https=True) + "/admin/prometheus/api/v1/query"
+    deadline = time.time() + 120
+    result = []
+    while time.time() < deadline:
+        response = requests.get(
+            url,
+            params={"query": 'calibre_checker_last_run_success{job="calibre_checker"}'},
+            verify=False,
+            timeout=TIMEOUT,
+        )
+        response.raise_for_status()
+        result = response.json()["data"]["result"]
+        if result:
+            break
+        time.sleep(15)
+    assert result, "Prometheus has no calibre_checker_last_run_success from the checker"
+    assert float(result[0]["value"][1]) == 1

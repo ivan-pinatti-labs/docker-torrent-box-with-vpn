@@ -123,6 +123,46 @@ To preserve reading progress from the old copy, connect via USB first and rename
 
 ---
 
+## Broken entries
+
+An import that fails halfway can leave an entry that lists a format (EPUB, PDF) while its
+folder holds only `metadata.opf`. LazyLibrarian then counts the book as owned and
+Calibre-Web lists it, and the problem only shows when a reader tries to open it.
+
+The optional `cron_calibre_checker` service finds these. Turn it on with
+`CRON_CALIBRE_CHECKER_PROFILE=enabled` in `.env` and `make start`. It checks once at start and
+then every `CALIBRE_CHECK_INTERVAL_SECONDS` (a week by default), asking Calibre's content
+server for each book's formats the way a reader would, as the content server user
+`scripts/wire-connections.sh` creates. It only reads, and never opens `metadata.db`, so it is
+safe while Calibre runs. A check that fails (Calibre still starting) is tried again five
+minutes later.
+
+Each check logs its result, with the id, title and missing formats of every broken entry:
+
+```bash
+podman logs cron_calibre_checker
+```
+
+The count is published to Prometheus (`calibre_checker_broken_entries`), and the
+**Calibre Broken Entries** alert fires when it is above 0. **Calibre Check Failing** fires
+when no check has finished for a day (see
+[docs/observability/ALERTING.md](observability/ALERTING.md)).
+
+To fix an entry:
+
+1. Remove it in Calibre. It goes to Calibre's trash, so it can be restored.
+2. In LazyLibrarian, clear the book's failed download from its history and mark the book
+   **Wanted** again.
+3. Search for it again.
+
+The alert clears at the next check. To check sooner, restart the service:
+`podman restart cron_calibre_checker`.
+
+Gaps in Calibre's book ids are normal and need no fix: ids are never reused, and folder
+names, LazyLibrarian and KOReader depend on them.
+
+---
+
 ## Audiobooks
 
 Calibre has no built-in audiobook metadata source. Options:

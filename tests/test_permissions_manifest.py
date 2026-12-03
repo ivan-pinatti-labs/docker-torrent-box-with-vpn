@@ -112,6 +112,11 @@ def test_jdownloader2_uses_manifest_identity():
         ("docker-compose-proxy.yml", "homepage", "homepage"),
         ("docker-compose-observability.yml", "alloy", "alloy"),
         ("docker-compose-observability.yml", "cron_log_rotator", "cron_log_rotator"),
+        (
+            "docker-compose-media-library.yml",
+            "cron_calibre_checker",
+            "cron_calibre_checker",
+        ),
         ("docker-compose-observability.yml", "prometheus", "prometheus"),
         ("docker-compose-observability.yml", "loki", "loki"),
         ("docker-compose-observability.yml", "grafana", "grafana"),

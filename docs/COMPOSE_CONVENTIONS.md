@@ -261,8 +261,8 @@ running container actually sees.
 
 A service that runs a job on a schedule is named `cron_<job>` (#577), so
 `podman ps --filter name=cron_` lists every one, and dashboards and alerts can
-match them together. `cron_log_rotator` is the first. Each follows the same
-pattern:
+match them together: `cron_log_rotator` and `cron_calibre_checker` (#578).
+Each follows the same pattern:
 
 - its own profile (`CRON_<JOB>_PROFILE`), uid and gid, and CPU and memory
   limits (`CRON_<JOB>_CPUS`, `CRON_<JOB>_MEMORY`) through an
@@ -270,10 +270,12 @@ pattern:
 - `no-new-privileges` and `cap_drop: [ALL]`;
 - a shell sleep loop for its schedule, with a `trap` on `TERM` and `INT` that
   kills the sleep and exits, so a stop that arrives while it sleeps ends it at
-  once; one during a run waits for the run, up to the stop timeout.
+  once; one during a run waits for the run, up to the stop timeout. A job in
+  Python (`cron_calibre_checker`) keeps the same loop in its own process, its
+  wait ended by a `TERM` or `INT` handler.
 
 Settings that describe the job rather than the service keep their own names
-(`LOG_ROTATION_INTERVAL_SECONDS`).
+(`LOG_ROTATION_INTERVAL_SECONDS`, `CALIBRE_CHECK_INTERVAL_SECONDS`).
 
 ## Shared anchors
 

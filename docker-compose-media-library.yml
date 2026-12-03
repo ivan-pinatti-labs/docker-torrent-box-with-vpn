@@ -27,6 +27,13 @@ x-limit-calibreweb: &limit-calibreweb
         memory: ${CALIBREWEB_MEMORY}
         cpus: "${CALIBREWEB_CPUS}"
 
+x-limit-cron-calibre-checker: &limit-cron-calibre-checker
+  deploy:
+    resources:
+      limits:
+        memory: ${CRON_CALIBRE_CHECKER_MEMORY}
+        cpus: "${CRON_CALIBRE_CHECKER_CPUS}"
+
 x-limit-jellyfin: &limit-jellyfin
   deploy:
     resources:
@@ -289,6 +296,47 @@ services:
     healthcheck:
       <<: *healthcheck-defaults
       test: wget -q -O /dev/null http://127.0.0.1:${KORSYNC_HTTP_PORT}/health || exit 1
+
+  # Finds library entries whose book file is missing, weekly by default, and
+  # serves the count at /metrics for Prometheus (#578, docs/CALIBRE.md
+  # "Broken entries"). Calibre's own image, for its Python and so no other
+  # image is pulled, run as a plain process: the entrypoint skips the image's
+  # s6 init and desktop. It reads only through the content server, as the
+  # user wire-connections.sh creates, never metadata.db.
+  cron_calibre_checker:
+    <<: *limit-cron-calibre-checker
+    image: docker.io/linuxserver/calibre:${CALIBRE_VERSION}
+    container_name: ${CONTAINER_PREFIX}cron_calibre_checker
+    profiles: ["${CRON_CALIBRE_CHECKER_PROFILE}"]
+    # apps, where the content server answers as calibre-http; observability,
+    # where Prometheus scrapes it.
+    networks: ["apps", "observability"]
+    sysctls:
+      - net.ipv6.conf.all.disable_ipv6=1
+      - net.ipv6.conf.default.disable_ipv6=1
+      - net.ipv6.conf.lo.disable_ipv6=1
+    restart: unless-stopped
+    user: "${CRON_CALIBRE_CHECKER_UID}:${CRON_CALIBRE_CHECKER_GID}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    entrypoint: ["python3", "/scripts/calibre-checker.py"]
+    environment:
+      CALIBRE_CHECK_URL: http://calibre-http:${CALIBRE_GUI_WEB_HTTP_PORT}
+      CALIBRE_CHECK_INTERVAL_SECONDS: ${CALIBRE_CHECK_INTERVAL_SECONDS}
+      # After a failed check. Not in .env.example: only the tests lower it.
+      CALIBRE_CHECK_RETRY_SECONDS: ${CALIBRE_CHECK_RETRY_SECONDS:-300}
+      CALIBRE_CHECKER_METRICS_PORT: ${CALIBRE_CHECKER_METRICS_PORT}
+    secrets: [calibre_password]
+    volumes:
+      - ./scripts/calibre-checker.py:/scripts/calibre-checker.py:ro,z
+    healthcheck:
+      <<: *healthcheck-defaults
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request as u; u.build_opener(u.ProxyHandler({})).open('http://127.0.0.1:${CALIBRE_CHECKER_METRICS_PORT}/metrics', timeout=5)"
 
 networks:
   # media is the one network `make start`'s "ensure required networks exist"

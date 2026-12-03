@@ -34,6 +34,7 @@ identities:
   homepage: {uid: 1401, gid: 1401}
   nginx: {uid: 101, gid: 101}
   cron_log_rotator: {uid: 1504, gid: 1504}
+  cron_calibre_checker: {uid: 1505, gid: 1505}
   prometheus: {uid: 65534, gid: 65534}
   loki: {uid: 10001, gid: 10001}
   grafana: {uid: 472, gid: 472}

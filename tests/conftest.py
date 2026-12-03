@@ -254,6 +254,13 @@ SERVICES = {
         "api_key_source": None,
         "password_var": None,
     },
+    # tests/test_calibre_checker.py covers its check and metrics (#578).
+    "cron_calibre_checker": {
+        "profile_var": "CRON_CALIBRE_CHECKER_PROFILE",
+        "api_health_path": None,
+        "api_key_source": None,
+        "password_var": None,
+    },
     "homepage": {
         "profile_var": "HOMEPAGE_PROFILE",
         "api_health_path": None,

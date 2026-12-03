@@ -5530,6 +5530,168 @@
       }
     },
     {
+      "id": 437,
+      "type": "stat",
+      "title": "cron_calibre_checker",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "podman_container_state{name=~\".*cron_calibre_checker\"}",
+          "legendFormat": "{{name}}",
+          "refId": "A",
+          "instant": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(max(podman_container_health{name=~\".*cron_calibre_checker\"}) unless on() (podman_container_state{name=~\".*cron_calibre_checker\"} != 2)) or on() vector(-1)",
+          "legendFormat": "Health",
+          "refId": "B",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Down",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Configured",
+                  "color": "blue",
+                  "index": 0
+                },
+                "1": {
+                  "text": "Created",
+                  "color": "blue",
+                  "index": 1
+                },
+                "2": {
+                  "text": "Up",
+                  "color": "green",
+                  "index": 2
+                },
+                "3": {
+                  "text": "Stopped",
+                  "color": "red",
+                  "index": 3
+                },
+                "4": {
+                  "text": "Paused",
+                  "color": "yellow",
+                  "index": 4
+                },
+                "5": {
+                  "text": "Exited",
+                  "color": "red",
+                  "index": 5
+                },
+                "6": {
+                  "text": "Removing",
+                  "color": "orange",
+                  "index": 6
+                },
+                "7": {
+                  "text": "Stopping",
+                  "color": "orange",
+                  "index": 7
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Health"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "-1": {
+                        "text": "N/A",
+                        "color": "gray",
+                        "index": 0
+                      },
+                      "0": {
+                        "text": "Healthy",
+                        "color": "green",
+                        "index": 1
+                      },
+                      "1": {
+                        "text": "Starting",
+                        "color": "yellow",
+                        "index": 2
+                      },
+                      "2": {
+                        "text": "Unhealthy",
+                        "color": "red",
+                        "index": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "noValue",
+                "value": "N/A"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "gray"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "colorMode": "background",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 16,
+        "y": 21
+      }
+    },
+    {
       "id": 411,
       "type": "stat",
       "title": "cleanuparr",
@@ -17392,6 +17554,383 @@
           "fieldConfig": {
             "defaults": {
               "unit": "ms",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10
+              }
+            }
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          }
+        },
+        {
+          "id": 438,
+          "type": "stat",
+          "title": "cron_calibre_checker | State",
+          "gridPos": {
+            "h": 4,
+            "w": 6,
+            "x": 0,
+            "y": 98
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "podman_container_state{name=~\".*cron_calibre_checker\"}",
+              "legendFormat": "{{name}}",
+              "refId": "A",
+              "instant": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "Down",
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "text": "Configured",
+                      "color": "blue",
+                      "index": 0
+                    },
+                    "1": {
+                      "text": "Created",
+                      "color": "blue",
+                      "index": 1
+                    },
+                    "2": {
+                      "text": "Up",
+                      "color": "green",
+                      "index": 2
+                    },
+                    "3": {
+                      "text": "Stopped",
+                      "color": "red",
+                      "index": 3
+                    },
+                    "4": {
+                      "text": "Paused",
+                      "color": "yellow",
+                      "index": 4
+                    },
+                    "5": {
+                      "text": "Exited",
+                      "color": "red",
+                      "index": 5
+                    },
+                    "6": {
+                      "text": "Removing",
+                      "color": "orange",
+                      "index": 6
+                    },
+                    "7": {
+                      "text": "Stopping",
+                      "color": "orange",
+                      "index": 7
+                    }
+                  }
+                }
+              ],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "red",
+                    "value": null
+                  }
+                ]
+              },
+              "color": {
+                "mode": "thresholds"
+              }
+            }
+          },
+          "options": {
+            "colorMode": "background",
+            "orientation": "horizontal",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "textMode": "value"
+          }
+        },
+        {
+          "id": 439,
+          "type": "timeseries",
+          "title": "cron_calibre_checker | CPU",
+          "gridPos": {
+            "h": 8,
+            "w": 9,
+            "x": 6,
+            "y": 98
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "rate(podman_container_cpu_seconds_total{name=~\".*cron_calibre_checker\"}[$interval]) * 100",
+              "legendFormat": "CPU %",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10
+              }
+            }
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          }
+        },
+        {
+          "id": 440,
+          "type": "timeseries",
+          "title": "cron_calibre_checker | Memory",
+          "gridPos": {
+            "h": 8,
+            "w": 9,
+            "x": 15,
+            "y": 98
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "podman_container_mem_usage_bytes{name=~\".*cron_calibre_checker\"}",
+              "legendFormat": "usage",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "podman_container_mem_limit_bytes{name=~\".*cron_calibre_checker\"}",
+              "legendFormat": "limit",
+              "refId": "B"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10
+              }
+            }
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          }
+        },
+        {
+          "id": 441,
+          "type": "timeseries",
+          "title": "cron_calibre_checker | Swap",
+          "gridPos": {
+            "h": 8,
+            "w": 6,
+            "x": 0,
+            "y": 106
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "podman_container_swap_usage_bytes{name=~\".*cron_calibre_checker\"}",
+              "legendFormat": "swap used",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "podman_container_swap_limit_bytes{name=~\".*cron_calibre_checker\"}",
+              "legendFormat": "swap limit",
+              "refId": "B"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10
+              }
+            }
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          }
+        },
+        {
+          "id": 442,
+          "type": "timeseries",
+          "title": "cron_calibre_checker | Disk IO",
+          "gridPos": {
+            "h": 8,
+            "w": 6,
+            "x": 6,
+            "y": 106
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "rate(podman_container_block_input_total{name=~\".*cron_calibre_checker\"}[$interval])",
+              "legendFormat": "read",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "rate(podman_container_block_output_total{name=~\".*cron_calibre_checker\"}[$interval])",
+              "legendFormat": "write",
+              "refId": "B"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "Bps",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10
+              }
+            }
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          }
+        },
+        {
+          "id": 443,
+          "type": "timeseries",
+          "title": "cron_calibre_checker | Network IO",
+          "gridPos": {
+            "h": 8,
+            "w": 6,
+            "x": 12,
+            "y": 106
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "rate(podman_container_net_input_total{name=~\".*cron_calibre_checker\"}[$interval])",
+              "legendFormat": "rx",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "rate(podman_container_net_output_total{name=~\".*cron_calibre_checker\"}[$interval])",
+              "legendFormat": "tx",
+              "refId": "B"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "Bps",
               "custom": {
                 "lineWidth": 1,
                 "fillOpacity": 10

@@ -51,7 +51,7 @@ Applied to containers whose init does not need Linux capabilities to function:
 | alloy | `cap_drop: ALL` + `cap_add: [DAC_READ_SEARCH]` | Needs to read log files owned by other services' PUIDs |
 | prometheus, grafana, loki | yes | Static binary / Go service |
 | node_exporter, nginx_exporter, qbittorrent_exporter, sabnzbd_exporter | yes | Read-only exporters |
-| recyclarr, flaresolverr, cleanuparr, homepage, audiobookshelf, korsync, cron_log_rotator | yes | No s6-overlay privilege switching |
+| recyclarr, flaresolverr, cleanuparr, homepage, audiobookshelf, korsync, cron_log_rotator, cron_calibre_checker | yes | No s6-overlay privilege switching (cron_calibre_checker runs Python from the Calibre image without its s6 init) |
 
 **Not applied** to linuxserver/hotio images (sonarr, radarr, jellyfin, qbittorrent, sabnzbd,
 legacy nzbget, etc.): s6-overlay needs `CAP_CHOWN` to transfer `/config` ownership to PUID,

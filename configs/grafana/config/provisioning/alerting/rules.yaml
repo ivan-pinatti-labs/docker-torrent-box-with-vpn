@@ -1242,3 +1242,120 @@ groups:
         labels:
           severity: warning
         isPaused: false
+  - orgId: 1
+    name: Calibre Library Alerts
+    folder: Torrent Box
+    interval: 5m
+    rules:
+      # cron_calibre_checker (#578) counts library entries with a format whose
+      # file the content server cannot serve. It checks weekly, so the count
+      # stays until the next check after a fix; docs/CALIBRE.md, "Broken
+      # entries", has the fix. No data (the checker off, or before its first
+      # check) is not an alert.
+      - uid: calibre-broken-entries
+        title: Calibre Broken Entries
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: max(calibre_checker_broken_entries)
+              refId: A
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              refId: B
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              refId: C
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+                  operator:
+                    type: and
+                  query:
+                    params: [C]
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        annotations:
+          summary: "Calibre has entries whose book file is missing"
+          description: >-
+            {{ $values.B }} Calibre entries list a format whose file is not in the library, so a
+            reader cannot open them. The cron_calibre_checker log names each one; docs/CALIBRE.md,
+            Broken entries, has the fix.
+        labels:
+          severity: warning
+        isPaused: false
+      # The check itself has failed for a day: the content server down, or
+      # its password changed outside rotate-passwords.sh. It retries every 5
+      # minutes, so a Calibre restart alone does not get here.
+      - uid: calibre-check-failing
+        title: Calibre Check Failing
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: max(calibre_checker_last_run_success)
+              refId: A
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              refId: B
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              refId: C
+              expression: B
+              conditions:
+                - evaluator:
+                    type: lt
+                    params: [1]
+                  operator:
+                    type: and
+                  query:
+                    params: [C]
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 24h
+        annotations:
+          summary: "The Calibre library check keeps failing"
+          description: >-
+            cron_calibre_checker has not finished a check of the Calibre library for a day. Its
+            log says why: usually Calibre's content server is not answering, or refused the
+            password in configs/calibre/secrets/password.txt.
+        labels:
+          severity: warning
+        isPaused: false
