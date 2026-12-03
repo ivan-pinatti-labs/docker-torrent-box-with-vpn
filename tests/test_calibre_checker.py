@@ -18,6 +18,7 @@ from conftest import (
     container_http,
     container_name,
     is_enabled,
+    read_secret,
     skip_if_not_running_fresh,
 )
 
@@ -66,14 +67,20 @@ def checker(docker_client):
         if metrics.get("calibre_checker_last_run_success") == 1:
             return metrics
         time.sleep(15)
-    # The content server shares port 8081 with the image's own desktop
-    # streaming (docs/ROTATION.md), and test_rotate_calibre_password skips on
-    # it for the same reason. Fail only when the server does answer.
+    # The content server is off until started in Calibre, and shares port
+    # 8081 with the image's own desktop streaming (docs/ROTATION.md).
+    # test_rotate_calibre_password skips on the same probe; fail only when the
+    # server does answer the checker's own request.
     port = int(ENV.get("CALIBRE_GUI_WEB_HTTP_PORT", "8081"))
+    password = read_secret("calibre", "password.txt") or ""
     status, _ = container_http(
-        container_name("calibre"), f"http://127.0.0.1:{port}/", timeout=TIMEOUT
+        container_name("calibre"),
+        f"http://127.0.0.1:{port}/ajax/library-info",
+        # --anyauth: over plain HTTP the server asks for Digest, not Basic.
+        extra_args=["--anyauth", "-u", f"calibre:{password}"],
+        timeout=TIMEOUT,
     )
-    if status in (0, 404):
+    if status != 200:
         pytest.skip(
             f"Calibre content server unreachable on port {port} (HTTP {status})"
         )

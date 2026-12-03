@@ -137,6 +137,12 @@ server for each book's formats the way a reader would, as the content server use
 safe while Calibre runs. A check that fails (Calibre still starting) is tried again five
 minutes later.
 
+A new install starts the content server with Calibre, on port 8081 with password
+authentication (`server-config.txt`, seeded by `make bootstrap`). An install from before
+that has the server off: in Calibre, open **Preferences > Sharing over the net**, set the
+port to `8081`, tick **Require username and password** and **Run server automatically when
+calibre starts**, and start the server.
+
 Each check logs its result, with the id, title and missing formats of every broken entry:
 
 ```bash

@@ -26,6 +26,7 @@ config/.config/calibre/*
 !config/.config/calibre/gui.py.json.example
 !config/.config/calibre/global.py.json.example
 !config/.config/calibre/dynamic.pickle.json.example
+!config/.config/calibre/server-config.txt.example
 
 # pre-start init scripts
 !custom-cont-init.d/

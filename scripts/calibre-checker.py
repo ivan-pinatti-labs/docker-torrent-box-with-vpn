@@ -53,7 +53,7 @@ ALL_BOOKS = 10**9
 class Result:
     """One check: how many books it saw, and each broken one."""
 
-    def __init__(self, books: int = 0, broken: list[tuple[int, str, list[str]]] | None = None):
+    def __init__(self, books: int = 0, broken: list[tuple[str, int, str, list[str]]] | None = None):
         self.books = books
         self.broken = broken or []
 
@@ -115,39 +115,45 @@ def books(server: ContentServer, library: str, ids: list[int]):
 
 
 def check(server: ContentServer) -> Result:
-    """Every book in the default library, and the ones with a missing file."""
-    library = server.json("/ajax/library-info")["default_library"]
-    ids = server.json(f"/ajax/search/{quote(library)}?num={ALL_BOOKS}&query=")["book_ids"]
-    result = Result(books=len(ids))
-    suspects = []
-    for book_id, book in books(server, library, ids):
-        book = book or {}
-        missing = [
-            fmt for fmt in book.get("formats") or [] if not server.serves(fmt, book_id, library)
-        ]
-        if missing:
-            suspects.append((book_id, book.get("title") or "", missing))
-    # A book deleted, or a format removed, between the listing and its /get
-    # answers 404 too. Only a format the library still lists counts.
-    listed = {
-        book_id: set((book or {}).get("formats") or [])
-        for book_id, book in books(server, library, [s[0] for s in suspects])
-    }
-    for book_id, title, missing in suspects:
-        if still := [fmt for fmt in missing if fmt in listed[book_id]]:
-            result.broken.append((book_id, title, still))
+    """Every book in every library the server shares, and the ones with a
+    missing file, each as (library, id, title, formats)."""
+    result = Result()
+    for library in server.json("/ajax/library-info")["library_map"]:
+        ids = server.json(f"/ajax/search/{quote(library)}?num={ALL_BOOKS}&query=")["book_ids"]
+        result.books += len(ids)
+        suspects = []
+        for book_id, book in books(server, library, ids):
+            book = book or {}
+            missing = [
+                fmt
+                for fmt in book.get("formats") or []
+                if not server.serves(fmt, book_id, library)
+            ]
+            if missing:
+                suspects.append((book_id, book.get("title") or "", missing))
+        # A book deleted, or a format removed, between the listing and its
+        # /get answers 404 too. Only a format the library still lists counts.
+        listed = {
+            book_id: set((book or {}).get("formats") or [])
+            for book_id, book in books(server, library, [s[0] for s in suspects])
+        }
+        for book_id, title, missing in suspects:
+            if still := [fmt for fmt in missing if fmt in listed[book_id]]:
+                result.broken.append((library, book_id, title, still))
     return result
 
 
 class Metrics:
     """The last check's numbers, in Prometheus' text format."""
 
-    def __init__(self, interval: int = 0) -> None:
+    def __init__(self, interval: int = 0, started: float = 0.0) -> None:
         self.lock = threading.Lock()
         self.interval = interval
         self.result: Result | None = None
         self.success: int | None = None
-        self.finished = 0.0
+        # The start until a check ends, so a first check that hangs still
+        # grows stale for the alert.
+        self.finished = started
 
     def record(self, result: Result | None, finished: float) -> None:
         with self.lock:
@@ -178,18 +184,18 @@ class Metrics:
                     "1 when the last check finished, 0 when it failed.",
                     self.success,
                 )
-                lines += gauge(
-                    "calibre_checker_last_run_timestamp_seconds",
-                    "When the last check ended, as a Unix time.",
-                    self.finished,
-                )
-                # So an alert can tell a checker that stopped checking (a
-                # hang) from one between checks, whatever the interval.
-                lines += gauge(
-                    "calibre_checker_interval_seconds",
-                    "Time between checks that finish.",
-                    self.interval,
-                )
+            lines += gauge(
+                "calibre_checker_last_run_timestamp_seconds",
+                "When the last check ended (the start before the first), as a Unix time.",
+                self.finished,
+            )
+            # So an alert can tell a checker that stopped checking (a hang)
+            # from one between checks, whatever the interval.
+            lines += gauge(
+                "calibre_checker_interval_seconds",
+                "Time between checks that finish.",
+                self.interval,
+            )
             return "".join(line + "\n" for line in lines)
 
 
@@ -242,8 +248,8 @@ def run_once(connect, metrics: Metrics) -> bool:
         log(f"check failed: {error}")
         metrics.record(None, time.time())
         return False
-    for book_id, title, formats in result.broken:
-        log(f"broken: id {book_id} {title!r}, no file for {', '.join(formats)}")
+    for library, book_id, title, formats in result.broken:
+        log(f"broken: {library} id {book_id} {title!r}, no file for {', '.join(formats)}")
     log(f"checked {result.books} book(s), {len(result.broken)} broken")
     metrics.record(result, time.time())
     return True
@@ -253,16 +259,41 @@ def log(message: str) -> None:
     print(f"[calibre-checker] {message}", flush=True)
 
 
-def new_stop() -> threading.Event:
+class Stop:
+    """A stop flag a signal handler can set.
+
+    Not threading.Event: its set() takes the lock its wait() holds, so a
+    signal landing inside wait() would deadlock the main thread on itself.
+    A flag and one second sleeps take no lock, and a signal ends the sleep
+    it lands in, so a stop still takes effect at once.
+    """
+
+    def __init__(self) -> None:
+        self.flag = False
+
+    def set(self) -> None:
+        self.flag = True
+
+    def is_set(self) -> bool:
+        return self.flag
+
+    def wait(self, timeout: float) -> bool:
+        end = time.monotonic() + timeout
+        while not self.flag and (left := end - time.monotonic()) > 0:
+            time.sleep(min(1.0, left))
+        return self.flag
+
+
+def new_stop() -> Stop:
     """Set by TERM or INT, so a stop that arrives while the checker waits
     ends it at once; one during a check waits for the check."""
-    stop = threading.Event()
+    stop = Stop()
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, lambda *_: stop.set())
     return stop
 
 
-def main(env: dict[str, str] | None = None, stop: threading.Event | None = None) -> int:
+def main(env: dict[str, str] | None = None, stop: Stop | None = None) -> int:
     env = os.environ if env is None else env
     # At least a minute each: 0 would rescan the library nonstop.
     interval = max(60, int(env.get("CALIBRE_CHECK_INTERVAL_SECONDS") or 604800))
@@ -279,7 +310,7 @@ def main(env: dict[str, str] | None = None, stop: threading.Event | None = None)
     def connect() -> ContentServer:
         return ContentServer(url, user, password_file.read_text().strip())
 
-    metrics = Metrics(interval)
+    metrics = Metrics(interval, time.time())
     http_server = serve(metrics, int(env.get("CALIBRE_CHECKER_METRICS_PORT") or 9890))
     if stop is None:
         stop = new_stop()

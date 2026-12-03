@@ -1319,10 +1319,12 @@ groups:
               to: 0
             datasourceUid: prometheus
             model:
+              # `or`, not `+`: before its first check ends the checker has no
+              # success series, and a sum would then be empty.
               expr: >-
-                max((1 - calibre_checker_last_run_success)
-                + (time() - calibre_checker_last_run_timestamp_seconds
-                > bool (calibre_checker_interval_seconds + 3600)))
+                max(((1 - calibre_checker_last_run_success) > 0)
+                or (time() - calibre_checker_last_run_timestamp_seconds
+                > (calibre_checker_interval_seconds + 3600)))
               refId: A
               instant: true
               range: false
@@ -1368,6 +1370,9 @@ groups:
       # The checker is not answering Prometheus while its container exists:
       # it crashed, or keeps crashing, before serving a result. A checker
       # turned off has no container, so this sees no data and stays quiet.
+      # The container state comes from podman_exporter, so without it this
+      # sees no data either: Prometheus alone cannot tell a checker that is
+      # down from one that is off.
       - uid: calibre-checker-down
         title: Calibre Checker Down
         condition: C

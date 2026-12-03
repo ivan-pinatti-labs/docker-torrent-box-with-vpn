@@ -424,6 +424,7 @@ seed_all: seed_flaresolverr_chromedriver
 	@./scripts/seed-configs.sh configs/calibre/config/.config/calibre/gui.py.json
 	@./scripts/seed-configs.sh configs/calibre/config/.config/calibre/global.py.json
 	@./scripts/seed-configs.sh configs/calibre/config/.config/calibre/dynamic.pickle.json
+	@./scripts/seed-configs.sh configs/calibre/config/.config/calibre/server-config.txt
 	@./scripts/seed-configs.sh configs/recyclarr/config/recyclarr.yml
 	@./scripts/seed-configs.sh configs/recyclarr/config/secrets.yml
 	@./scripts/permissions.py repair --runtime $(RUNTIME) --recursive
@@ -1156,6 +1157,8 @@ start_library: storage_guard calibre_library permissions_repair nginx_disabled_a
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_apps || $(RUNTIME) network create --subnet ${APPS_SUBNET} --ip-range ${APPS_DYNAMIC_IP_RANGE} $(COMPOSE_PROJECT_NAME)_apps
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_services || $(RUNTIME) network create --internal --subnet ${SERVICES_SUBNET} --ip-range ${SERVICES_DYNAMIC_IP_RANGE} $(COMPOSE_PROJECT_NAME)_services
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_media || $(RUNTIME) network create --subnet ${MEDIA_SUBNET} --ip-range ${MEDIA_DYNAMIC_IP_RANGE} $(COMPOSE_PROJECT_NAME)_media
+	# cron_calibre_checker is scraped there (#578).
+	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_observability || $(RUNTIME) network create --internal --subnet ${OBSERVABILITY_SUBNET} $(COMPOSE_PROJECT_NAME)_observability
 	@$(COMPOSE) --file docker-compose.yml --file docker-compose-media-library.yml --profile enabled up --detach --no-recreate
 
 start_observability: storage_guard podman_userns_guard permissions_repair nginx_disabled_apps remove_legacy_log_rotator

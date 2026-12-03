@@ -11,6 +11,7 @@ import http.server
 import json
 import signal
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -27,9 +28,18 @@ class FakeCalibre:
     """Books by id, each {"title", "formats"}; files present unless listed."""
 
     def __init__(
-        self, books, missing=(), deleted=(), get_status=None, empty=(), on_get=None
+        self,
+        books,
+        missing=(),
+        deleted=(),
+        get_status=None,
+        empty=(),
+        on_get=None,
+        other=None,
     ):
         self.books = books
+        # A second shared library, "other", with books of its own.
+        self.libraries = {"my lib": books} | ({"other": other} if other else {})
         self.missing = set(missing)  # (book_id, fmt) with no file on disk
         self.deleted = set(deleted)  # found by the search, gone by /ajax/books
         self.get_status = get_status  # a status every /get answers instead
@@ -56,21 +66,22 @@ class FakeCalibre:
                 ]
                 if url.path == "/ajax/library-info":
                     return self.json(
-                        {"default_library": "my lib", "library_map": {"my lib": "x"}}
+                        {
+                            "default_library": "my lib",
+                            "library_map": {name: name for name in fake.libraries},
+                        }
                     )
-                if parts[:2] == ["ajax", "search"] and parts[2] == "my lib":
-                    return self.json({"book_ids": sorted(fake.books)})
+                if parts[:2] == ["ajax", "search"]:
+                    return self.json({"book_ids": sorted(fake.libraries[parts[2]])})
                 if parts[:2] == ["ajax", "books"]:
+                    books = fake.libraries[parts[2]]
                     ids = [int(i) for i in query["ids"][0].split(",")]
                     return self.json(
-                        {
-                            str(i): None if i in fake.deleted else fake.books[i]
-                            for i in ids
-                        }
+                        {str(i): None if i in fake.deleted else books[i] for i in ids}
                     )
                 if parts[0] == "get":
                     fmt, book_id, library = parts[1], int(parts[2]), parts[3]
-                    assert library == "my lib"
+                    assert book_id in fake.libraries[library]
                     if fake.on_get:
                         fake.on_get(book_id, fmt)
                     if fake.get_status:
@@ -138,8 +149,8 @@ def test_finds_every_entry_with_a_missing_file(checker, calibre):
 
     assert result.books == 5
     assert result.broken == [
-        (2, "Half Imported", ["PDF"]),
-        (5, "Nothing Left", ["AZW3"]),
+        ("my lib", 2, "Half Imported", ["PDF"]),
+        ("my lib", 5, "Nothing Left", ["AZW3"]),
     ]
     # One byte of each format, never the whole file.
     gets = [(path, rng) for path, rng in fake.requests if path.startswith("/get/")]
@@ -175,7 +186,7 @@ def test_an_empty_file_is_broken_too(checker, calibre):
 
     result = checker.check(checker.ContentServer(fake.url, USER, PASSWORD))
 
-    assert result.broken == [(1, "Complete", ["EPUB"])]
+    assert result.broken == [("my lib", 1, "Complete", ["EPUB"])]
 
 
 def test_a_book_or_format_removed_during_the_check_is_not_broken(checker, calibre):
@@ -193,7 +204,7 @@ def test_a_book_or_format_removed_during_the_check_is_not_broken(checker, calibr
 
     result = checker.check(checker.ContentServer(fake.url, USER, PASSWORD))
 
-    assert result.broken == [(1, "Complete", ["PDF"])]
+    assert result.broken == [("my lib", 1, "Complete", ["PDF"])]
 
 
 def test_a_body_cut_short_is_a_failed_check(checker, capsys):
@@ -206,9 +217,24 @@ def test_a_body_cut_short_is_a_failed_check(checker, capsys):
     assert "check failed:" in capsys.readouterr().out
 
 
+def test_every_shared_library_is_checked(checker, calibre):
+    other = {7: {"title": "Elsewhere", "formats": ["EPUB"]}}
+    fake = calibre(BOOKS, missing={(7, "EPUB")}, other=other)
+
+    result = checker.check(checker.ContentServer(fake.url, USER, PASSWORD))
+
+    assert result.books == 6
+    assert result.broken == [("other", 7, "Elsewhere", ["EPUB"])]
+
+
 def test_metrics_wait_for_the_first_check(checker):
-    metrics = checker.Metrics()
-    assert metrics.render() == ""
+    """No count and no verdict before a check ends, but the start time and
+    the interval, so a first check that hangs still grows stale."""
+    text = checker.Metrics(604800, 1764720000).render()
+    assert "calibre_checker_broken_entries" not in text
+    assert "calibre_checker_last_run_success" not in text
+    assert "calibre_checker_last_run_timestamp_seconds 1764720000\n" in text
+    assert "calibre_checker_interval_seconds 604800\n" in text
 
 
 def test_metrics_after_a_check_and_after_a_failed_one(checker):
@@ -268,7 +294,8 @@ def test_run_once_logs_and_records(checker, calibre, capsys):
 
     out = capsys.readouterr().out
     assert (
-        "[calibre-checker] broken: id 2 'Half Imported', no file for EPUB, PDF\n" in out
+        "[calibre-checker] broken: my lib id 2 'Half Imported', no file for EPUB, PDF\n"
+        in out
     )
     assert "[calibre-checker] checked 5 book(s), 1 broken\n" in out
     assert "calibre_checker_broken_entries 1\n" in metrics.render()
@@ -290,6 +317,16 @@ def test_run_once_records_a_refused_password_as_a_failed_check(
     assert "[calibre-checker] check failed: HTTP Error 401" in capsys.readouterr().out
     assert "calibre_checker_last_run_success 0\n" in metrics.render()
     assert "calibre_checker_broken_entries" not in metrics.render()
+
+
+def test_the_stop_flag_waits_until_set(checker):
+    stop = checker.Stop()
+    started = time.monotonic()
+    assert stop.wait(0.05) is False
+    assert time.monotonic() - started >= 0.05
+    stop.set()
+    assert stop.is_set()
+    assert stop.wait(3600) is True
 
 
 class OneShot(threading.Event):
