@@ -46,6 +46,13 @@ readonly CLEANUPARR_NAME CLEANUPARR_URL
 readonly QUEUE_CLEANER_WIRED='{"enabled":true,"cronExpression":"0 0/5 * * * ?","failedImport":{"maxStrikes":3,"patternMode":"Include","patterns":[".exe",".scr",".bat",".cmd",".pif",".msi",".lnk",".vbs",".ps1"]}}'
 # What bootstrap seeds Jellyfin's key file with, a key Jellyfin never issued.
 readonly JELLYFIN_PLACEHOLDER=0123456789abcdef0123456789abcdef # pragma: allowlist secret
+# Jellyfin's libraries, read as its saved key with the status apart (the body,
+# then the status), and one library's options as it lists them.
+readonly JELLYFIN_LIBRARIES='exec jellyfin curl -sS --max-time 60 -w \\n%\{http_code\} -H Authorization: MediaBrowser Token="\S+" \S+/Library/VirtualFolders$'
+# jellyfin_library <name> <id> <savers JSON> <save local metadata>
+jellyfin_library() {
+  printf '{"Name": "%s", "ItemId": "%s", "LibraryOptions": {"EnableRealtimeMonitor": true, "MetadataSavers": %s, "SaveLocalMetadata": %s}}' "$@"
+}
 # A GET from Jellyfin's API as its saved key, then the path.
 readonly JELLYFIN_KEYED='exec jellyfin curl -sS --fail --max-time [0-9]+ -H Authorization: MediaBrowser Token="\S+" \S+'
 # Its repositories, read with the status apart (the body, then the status).
@@ -213,6 +220,8 @@ EOF
     '{"Items": [{"AccessToken": "other-key", "DateCreated": "2"}, {"AccessToken": "jellyfin-key", "DateCreated": "1"}]}'
   rule 'jellyfin curl -sS --fail -H Authorization: MediaBrowser Token="jellyfin-token" \S+/System/Configuration/network$' 0 \
     '{"BaseUrl": "/jellyfin", "Other": 1}'
+  # ... and every library's metadata savers off (#528).
+  rule "${JELLYFIN_LIBRARIES}" 0 "[$(jellyfin_library Movies lib-movies '[]' false)]"$'\n200'
   # ... and its official plugin repository and Kodi Sync Queue (#527).
   rule "${JELLYFIN_REPOSITORIES}" 0 "[${JELLYFIN_REPOSITORY}]"$'\n200'
   rule "${JELLYFIN_KEYED}/Plugins$" 0 "[$(kodi_sync_queue Active)]"
@@ -1327,6 +1336,80 @@ if [[ "$(query configs/calibre-web/config/app.db 'SELECT config_calibre_dir, con
 fi
 refute "nor is Calibre-Web started again" log "podman start calibre-web"
 
+# Jellyfin's metadata savers (#528): a library with no saver list (Jellyfin's
+# defaults, the Nfo saver among them) and one with the Nfo saver ticked and
+# artwork saved into the folders get both turned off, with their other
+# options sent back as they were; one already off is left alone.
+deployment
+rule "${JELLYFIN_LIBRARIES}" 0 "[$(jellyfin_library Movies lib-movies null false), $(jellyfin_library 'TV Shows' lib-tv '["Nfo"]' true), $(jellyfin_library Music lib-music '[]' false)]"$'\n200'
+run
+check "libraries that write metadata stop" 0 out \
+  "[Jellyfin] Turning off the metadata savers of library 'Movies'..." \
+  "[Jellyfin] Turning off the metadata savers of library 'TV Shows'..."
+check "with only the savers changed" 0 log \
+  '-d {"Id":"lib-movies","LibraryOptions":{"EnableRealtimeMonitor":true,"MetadataSavers":[],"SaveLocalMetadata":false}}' \
+  '-d {"Id":"lib-tv","LibraryOptions":{"EnableRealtimeMonitor":true,"MetadataSavers":[],"SaveLocalMetadata":false}}'
+refute "a library already off is left alone" log '"Id":"lib-music"'
+refute "and the job succeeds" out "[setup]   - jellyfin"
+refute "with no restart" log "podman restart jellyfin"
+
+# A library without an options object is left out (posting two fields would
+# reset its others), and a name with a tab does not cut the body short.
+deployment
+rule "${JELLYFIN_LIBRARIES}" 0 \
+  "[{\"Name\": \"Broken\", \"ItemId\": \"lib-broken\", \"LibraryOptions\": null}, $(jellyfin_library 'Kids\tTV' lib-kids null false)]"$'\n200'
+run
+check "a name with a tab is posted whole, by id" 0 log \
+  '-d {"Id":"lib-kids","LibraryOptions":{"EnableRealtimeMonitor":true,"MetadataSavers":[],"SaveLocalMetadata":false}}'
+refute "a library without options is not posted" log '"Id":"lib-broken"'
+
+# A 200 that is not a library list fails the job rather than passing as empty.
+deployment
+rule "${JELLYFIN_LIBRARIES}" 0 $'<html>\n200'
+run
+check "a library list that cannot be read fails the job" 0 out \
+  "[Jellyfin] ERROR: could not read its library list." "[setup]   - jellyfin (exit 1)"
+
+deployment
+rule "${JELLYFIN_LIBRARIES}" 0 $'{}\n200'
+run
+check "and so does an answer that is not a list" 0 out "[Jellyfin] ERROR: could not read its library list."
+
+# A list jq can read but whose libraries it cannot walk.
+deployment
+rule "${JELLYFIN_LIBRARIES}" 0 $'[1]\n200'
+run
+check "and a list it cannot walk" 0 out "[Jellyfin] ERROR: could not read its library list."
+
+deployment
+rule "${JELLYFIN_LIBRARIES}" 0 "[$(jellyfin_library 'TV Shows' lib-tv '["Nfo"]' true)]"$'\n200'
+rule 'exec jellyfin curl -sS --fail --max-time 60 -X POST .*/Library/VirtualFolders/LibraryOptions$' 22 ""
+run
+check "a library whose options cannot be saved fails the job" 0 out \
+  "[Jellyfin] ERROR: could not save the options of library 'TV Shows'." "[setup]   - jellyfin (exit 1)"
+
+deployment
+rule "${JELLYFIN_LIBRARIES}" 0 $'oops\n500'
+run
+check "libraries that cannot be listed fail the job" 0 out \
+  "[Jellyfin] ERROR: could not list its libraries (HTTP 500)." "[setup]   - jellyfin (exit 1)"
+
+deployment
+rule "${JELLYFIN_LIBRARIES}" 7 ""
+run
+check "and so does a Jellyfin that cannot be reached for them" 0 out \
+  "[Jellyfin] ERROR: could not list its libraries (HTTP 000)."
+
+# A key Jellyfin does not accept (one whose admin password is not the
+# placeholder, so none could be made): skipped, with what to do.
+deployment
+rule "${JELLYFIN_LIBRARIES}" 0 $'\n401'
+run
+check "an unaccepted key skips the metadata savers" 0 out \
+  "[Jellyfin] It did not accept the API key in configs/jellyfin/secrets/api_key.txt, skipping its metadata savers." \
+  "[Jellyfin] Save a key from Dashboard > API Keys there, then re-run 'make wire_connections'."
+refute "without failing the job" out "[setup]   - jellyfin"
+
 # Jellyfin's plugin repository and Kodi Sync Queue (#527). A migrated instance
 # with the legacy official repository (off, with a pasted leading space) and
 # another with a trailing one, and no plugin: the repository is moved, enabled
@@ -1473,11 +1556,13 @@ check "forbidden Jellyfin key skips plugins" 0 out \
   "[Jellyfin] Save a key from Dashboard > API Keys there, then re-run 'make wire_connections'."
 refute "and does not fail the job either" out "[setup]   - jellyfin"
 
-# Jellyfin stops answering between its setup and the plugins.
+# Jellyfin stops answering between its setup and the plugins, and so the
+# metadata savers after them are skipped too.
 deployment
 rule 'exec jellyfin curl .*/System/Info/Public$' 7 ""
 rule 'exec jellyfin curl .*/System/Info/Public$' 0 '{"StartupWizardCompleted": true}' 2
 run
+check "an unreachable Jellyfin skips the metadata savers" 0 out "[Jellyfin] Not reachable, skipping its metadata savers."
 check "an unreachable Jellyfin skips the plugins" 0 out "[Jellyfin] Not reachable, skipping plugins."
 
 finish

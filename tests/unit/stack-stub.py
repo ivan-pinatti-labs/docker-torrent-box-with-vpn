@@ -243,6 +243,33 @@ def cleanuparr_queue_cleaner(doc: dict, a: dict) -> list:
     return [set_keys(doc, enabled=True, failedImport=failed)]
 
 
+def jellyfin_metadata_savers(doc: list, _a: dict) -> list:
+    """The ids of the libraries whose savers are not all off."""
+    return [
+        library["ItemId"]
+        for library in doc
+        if isinstance(library.get("LibraryOptions"), dict)
+        and (
+            library["LibraryOptions"].get("MetadataSavers") != []
+            or library["LibraryOptions"].get("SaveLocalMetadata") is not False
+        )
+    ]
+
+
+def jellyfin_library_options(doc: list, a: dict) -> list:
+    """One library's options with its savers off, as posted."""
+    return [
+        {
+            "Id": library["ItemId"],
+            "LibraryOptions": set_keys(
+                library["LibraryOptions"], MetadataSavers=[], SaveLocalMetadata=False
+            ),
+        }
+        for library in doc
+        if library["ItemId"] == a["id"]
+    ]
+
+
 def jellyfin_repositories(doc: list, a: dict) -> list:
     """Every URL trimmed, the legacy official one moved, the official one on."""
     repositories = []
@@ -545,6 +572,16 @@ FILTERS = {
     "([.failedImport.maxStrikes, 3] | max) | .failedImport.patterns += ($patterns - .failedImport.patterns)": (
         cleanuparr_queue_cleaner
     ),
+    '.[] | select(.LibraryOptions | type == "object") | '
+    "select(.LibraryOptions.MetadataSavers != [] or .LibraryOptions.SaveLocalMetadata != false) | .ItemId": (
+        jellyfin_metadata_savers
+    ),
+    'type == "array"': lambda d, a: [isinstance(d, list)],
+    ".[] | select(.ItemId == $id) | .Name": lambda d, a: [
+        lib["Name"] for lib in d if lib["ItemId"] == a["id"]
+    ],
+    ".[] | select(.ItemId == $id) | {Id: .ItemId, LibraryOptions: (.LibraryOptions | "
+    ".MetadataSavers = [] | .SaveLocalMetadata = false)}": jellyfin_library_options,
     'map(.Url |= ((. // "") | gsub("^\\\\s+|\\\\s+$"; "") | if . == $legacy then $url else . end)) | '
     "reduce .[] as $r ([]; if $r.Url == $url and any(.[]; .Url == $url) then . else . + [$r] end) | "
     "if any(.[]; .Url == $url) then map(if .Url == $url then .Enabled = true else . end) "

@@ -1021,3 +1021,25 @@ def test_jellyfin_kodi_sync_queue_is_active(running_containers):
         if p["Id"].replace("-", "").lower() == KODI_SYNC_QUEUE
     ]
     assert "Active" in statuses, f"Kodi Sync Queue is {statuses or 'not installed'}"
+
+
+@pytest.mark.wiring_readonly
+def test_jellyfin_libraries_write_no_metadata(running_containers):
+    """The Servarr apps are the only NFO writers (#528): every library has an
+    empty saver list (not null, which falls back to the Nfo saver) and saves
+    no artwork into the media folders."""
+    libraries = _jellyfin_api("Library/VirtualFolders", running_containers)
+    assert isinstance(libraries, list), (
+        f"[jellyfin] VirtualFolders is not a list: {str(libraries)[:200]}"
+    )
+    # A library listed without options is one the wiring leaves alone.
+    writing = [
+        library["Name"]
+        for library in libraries
+        if isinstance(options := library.get("LibraryOptions"), dict)
+        and (
+            options.get("MetadataSavers") != []
+            or options.get("SaveLocalMetadata") is not False
+        )
+    ]
+    assert not writing, f"libraries that still write metadata: {writing}"
