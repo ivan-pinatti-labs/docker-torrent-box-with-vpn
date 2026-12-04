@@ -86,10 +86,10 @@ def test_the_qbittorrent_connection_rule_is_named_for_qbittorrent():
     assert " ".join(expr.split()) == (
         '(max_over_time((max(qbittorrent_connected{job="qbittorrent"}'
         ' + qbittorrent_firewalled{job="qbittorrent"})'
-        ' and on() (max(qbittorrent_up{job="qbittorrent"}) == 1))[5m:10s])'
+        ' and on() (max(qbittorrent_up{job="qbittorrent"}) == 1))[5m:5s])'
         f" and on() ({answered} == 1))"
         f" or on() (({answered} < 1) * 0 + 1)"
-        ' or on() (absent_over_time(qbittorrent_up{job="qbittorrent"}[1m]) * 0 + 1)'
+        ' or on() (max(absent_over_time(qbittorrent_up{job="qbittorrent"}[1m])) * 0 + 1)'
     )
     assert rule["noDataState"] == "NoData"
     assert rule["for"] == "2m"

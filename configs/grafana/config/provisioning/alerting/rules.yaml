@@ -882,7 +882,7 @@ groups:
       # working VPN, qBittorrent can stay disconnected on its own (#608). The
       # uid keeps its old name so it stays the same rule; its alertname label
       # is the title, so the rename starts a new alert instance (a pending one
-      # waits its 5 minutes again) and a matcher on the old title stops matching.
+      # waits its pending period again) and a matcher on the old title stops matching.
       - uid: gluetun-vpn-disconnected
         title: qBittorrent Disconnected
         condition: C
@@ -895,8 +895,8 @@ groups:
             model:
               # Firewalled is connected too (qBittorrent Firewalled covers it).
               # Judged only while qBittorrent has answered its exporter in the
-              # last minute; then, over the last 5 minutes (at the 10 second
-              # scrape interval), only the samples where it answered count, as
+              # last minute; then, over the last 5 minutes (read every 5 seconds,
+              # half the scrape interval), only the samples where it answered count, as
               # an unanswered scrape reads both gauges as 0. 1 if any counted
               # sample was connected, 0 if none was. Not answering, or no
               # exporter at all, reads 1: quiet, as qBittorrent Down reports
@@ -905,10 +905,10 @@ groups:
               # which NoData reports (until then, the last readings stand).
               expr: >-
                 (max_over_time((max(qbittorrent_connected{job="qbittorrent"} + qbittorrent_firewalled{job="qbittorrent"})
-                and on() (max(qbittorrent_up{job="qbittorrent"}) == 1))[5m:10s])
+                and on() (max(qbittorrent_up{job="qbittorrent"}) == 1))[5m:5s])
                 and on() (max(max_over_time(qbittorrent_up{job="qbittorrent"}[1m])) == 1))
                 or on() ((max(max_over_time(qbittorrent_up{job="qbittorrent"}[1m])) < 1) * 0 + 1)
-                or on() (absent_over_time(qbittorrent_up{job="qbittorrent"}[1m]) * 0 + 1)
+                or on() (max(absent_over_time(qbittorrent_up{job="qbittorrent"}[1m])) * 0 + 1)
               refId: A
               instant: true
               range: false
