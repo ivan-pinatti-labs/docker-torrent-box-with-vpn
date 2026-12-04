@@ -306,14 +306,16 @@ def _package_rule_names() -> list[str]:
     return sorted(names)
 
 
-# The Python requirement files Renovate's pip managers keep, where a package
-# is named by its pin (`pytest==9.1.1`) rather than by an annotation.
+# The Python requirements Renovate's pip managers update, where a package is
+# named by its pin (`pytest==9.1.1`) rather than by an annotation: the
+# integration file pip_requirements reads, and the `.in` files pip-compile
+# reads (their locks also list transitive packages, which nothing updates).
 PIP_REQUIREMENTS = [
     REPO_ROOT / "tests" / "requirements.txt",
-    REPO_ROOT / "tests" / "unit" / "requirements.txt",
-    REPO_ROOT / "scripts" / "requirements.txt",
+    REPO_ROOT / "tests" / "unit" / "requirements.in",
+    REPO_ROOT / "scripts" / "requirements.in",
 ]
-PIP_PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==", re.MULTILINE)
+PIP_PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*==", re.MULTILINE)
 
 
 def _annotated_dependency_names() -> set[str]:
@@ -422,7 +424,8 @@ def test_renovate_regex_matches_every_annotation():
 
 @pytest.mark.parametrize("package", _package_rule_names())
 def test_package_rule_names_a_real_dependency(package):
-    """A packageRules entry has to name a package some annotation declares.
+    """A packageRules entry has to name a package some annotation declares, or
+    a Python requirement pins.
 
     A name that matches nothing costs nothing to write and silently disables
     whatever the rule was for. The observability group listed five images by
@@ -434,9 +437,11 @@ def test_package_rule_names_a_real_dependency(package):
     assert package in _annotated_dependency_names(), (
         f"packageRules in {RENOVATE_CONFIG.name} matches on {package!r}, which "
         f"no `# renovate:` annotation declares in {VERSIONS_FILE.name}, "
-        f"{PRE_COMMIT_CONFIG.name}, {MAKEFILE.name} or .github/workflows/. The "
-        f"rule therefore applies to nothing. depName is the authority: match on the exact "
-        f"string the pin's own annotation carries, registry and all."
+        f"{PRE_COMMIT_CONFIG.name}, {MAKEFILE.name} or .github/workflows/, and "
+        f"no Python requirement pins ({', '.join(str(p.relative_to(REPO_ROOT)) for p in PIP_REQUIREMENTS)}). "
+        f"The rule therefore applies to nothing. depName is the authority: match on "
+        f"the exact string the pin's own annotation carries, registry and all, or "
+        f"the package name a requirement pins."
     )
 
 
