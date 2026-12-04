@@ -880,8 +880,9 @@ groups:
 
       # Named after what it reads, qBittorrent's own connection state: behind a
       # working VPN, qBittorrent can stay disconnected on its own (#608). The
-      # uid keeps its old name so the rule's state and history carry over; its
-      # alertname label is the title, so a silence on the old title stops matching.
+      # uid keeps its old name so it stays the same rule; its alertname label
+      # is the title, so the rename starts a new alert instance (a pending one
+      # waits its 5 minutes again) and a matcher on the old title stops matching.
       - uid: gluetun-vpn-disconnected
         title: qBittorrent Disconnected
         condition: C
