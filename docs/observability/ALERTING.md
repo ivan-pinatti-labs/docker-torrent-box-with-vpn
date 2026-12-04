@@ -28,7 +28,7 @@ Cleanuparr Alerts (5m).
 | Torrent Not Started > 3 Days | A torrent is queued (`queuedDL`) or waiting for metadata (`metaDL`, `forcedMetaDL`) with no activity for three days, or since it was added | 0 s (checked hourly) | warning |
 | qBittorrent DHT Nodes Low | DHT node count drops below 200 | 0 s (checked hourly) | warning |
 | Gluetun Container Down | Gluetun container state is not `running`, or no state is reported for it | 2 m | critical |
-| qBittorrent Disconnected | qBittorrent reports no BitTorrent network connectivity: the VPN tunnel is down, or qBittorrent did not reconnect after gluetun restarted it | 5 m | critical |
+| qBittorrent Disconnected | qBittorrent reports no BitTorrent network connectivity: the VPN tunnel may be down, or qBittorrent did not reconnect after gluetun restarted the VPN | 5 m | critical |
 | Gluetun NAT PMP Port Lost | qBittorrent is firewalled, the forwarded-port lease may have expired | 15 m | warning |
 | qBittorrent Port Mismatch | qBittorrent's listen port is not the port gluetun forwards | 15 m | warning |
 | Import Failed > 6 Hours | An arr app has a finished download waiting in `importFailed` or `importBlocked` | 6 h | warning |
@@ -37,6 +37,10 @@ Cleanuparr Alerts (5m).
 | Calibre Broken Entries | `cron_calibre_checker` found library entries listing a format whose file is missing (docs/CALIBRE.md, "Broken entries") | 0 s (checked weekly) | warning |
 | Calibre Check Failing | `cron_calibre_checker`'s checks keep failing (the content server is down or refused its password), or it has not tried one for an hour past its interval (a hang) | 24 h | warning |
 | Calibre Checker Down | Prometheus cannot scrape `cron_calibre_checker` while its container exists (needs `podman_exporter` to see the container) | 30 m | warning |
+
+qBittorrent Disconnected was titled Gluetun VPN Disconnected until #609. A rule's
+`alertname` label is its title, so a silence or mute timing made on the old title no
+longer matches; recreate it on the new one.
 
 Container metrics come from `podman_exporter` rather than cAdvisor. In rootless Podman, cAdvisor
 only exposes the root cgroup and cannot provide per-container breakdowns. The CPU and memory
