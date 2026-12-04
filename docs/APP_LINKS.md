@@ -173,6 +173,18 @@ The bundled config seeds new installs. On an existing one, turn the feed on in
 the WebUI's BitTorrent options, where adding trackers from a URL needs both
 the URL and its checkbox: a URL with the box unchecked adds nothing (#515).
 
+The feed includes a WebTorrent tracker, and since qBittorrent 5.3 every
+WebTorrent connection looks up its STUN server again, with no cache, so
+DNS queries through gluetun grow with the number of torrents (#606). The
+bundled config sets no STUN server, so WebTorrent offers still go out,
+without the lookups. The trade-off: without STUN, qBittorrent offers only
+its address inside the VPN tunnel, which browser peers cannot reach, so
+most WebTorrent connections to it fail; ordinary BitTorrent peers are not
+affected. If WebTorrent peers matter to you, give the STUN server as a
+numeric `ip:port`, which needs no lookup. On an existing install, clear
+"STUN server for WebTorrent NAT traversal" in the WebUI's Advanced
+options.
+
 ### Usenet
 
 LazyLibrarian ---> SABnzbd\

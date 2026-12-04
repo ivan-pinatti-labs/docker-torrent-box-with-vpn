@@ -838,6 +838,7 @@
     "webdir",
     "webserve",
     "webstart",
+    "webtorrent",
     "webui",
     "weekfolder",
     "werkzeug",

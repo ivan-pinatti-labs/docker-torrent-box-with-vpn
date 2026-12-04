@@ -777,6 +777,17 @@ QBITTORRENT_TRACKER_LIST = [
     ),
 ]
 
+# The feed adds a WebTorrent tracker, and since qBittorrent 5.3 each
+# WebTorrent connection looks its STUN server up again, with no cache, so DNS
+# queries through gluetun grow with the torrents (#606). The seed sets no STUN
+# server: the offers still go out, without the lookups. As (seed key, WebUI
+# preference, value).
+QBITTORRENT_WEBTORRENT_STUN = (
+    "Session\\WebTorrentSTUNServer",
+    "webtorrent_stun_server",
+    "",
+)
+
 
 # The file names qBittorrent.conf.example tells qBittorrent never to write
 # (#125): Windows executables, installers, shortcuts and script types. The
