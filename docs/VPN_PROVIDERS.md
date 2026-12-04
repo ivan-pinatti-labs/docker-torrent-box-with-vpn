@@ -111,7 +111,9 @@ looked up first, so a slow DNS lookup right after a reconnect failed the check
 and restarted the VPN again every 6 seconds (#607). `docker-compose-vpn.yml`
 sets addresses instead (`1.1.1.1:443,8.8.8.8:443`), there rather than in
 `configs/gluetun/.env` so it reaches existing installs too, and it overrides a
-value in that file. gluetun takes it the next time its container is created.
+value in that file. A VPN that blocks those addresses sets its own as
+`GLUETUN_HEALTH_TARGET_ADDRESSES` in `.env`. gluetun takes either the next time
+its container is created.
 
 If upgrading from the old dedicated ProtonVPN container, do not delete the old
 values until they are migrated. Copy the legacy Proton WireGuard private key or

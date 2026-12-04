@@ -616,9 +616,11 @@ def test_gluetun_health_check_needs_no_dns():
     (gluetun dials them over tcp4), set in the compose file so it reaches
     installs whose seeded configs/gluetun/.env predates it."""
     compose = yaml.safe_load((REPO_ROOT / "docker-compose-vpn.yml").read_text())
-    targets = compose["services"]["gluetun"]["environment"]["HEALTH_TARGET_ADDRESSES"]
-    assert targets
-    for target in targets.split(","):
+    value = compose["services"]["gluetun"]["environment"]["HEALTH_TARGET_ADDRESSES"]
+    # The default, which .env can replace for a VPN that blocks these.
+    default = re.fullmatch(r"\$\{GLUETUN_HEALTH_TARGET_ADDRESSES:-([^}]+)\}", value)
+    assert default
+    for target in default.group(1).split(","):
         host, port = target.rsplit(":", 1)
         assert isinstance(ipaddress.ip_address(host), ipaddress.IPv4Address)
         assert port == "443"
