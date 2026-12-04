@@ -87,6 +87,12 @@ export APPS_SUBNET APPS_DYNAMIC_IP_RANGE NGINX_APPS_IP NGINX_SERVICES_IP \
 	CRON_CALIBRE_CHECKER_UID CRON_CALIBRE_CHECKER_GID CRON_CALIBRE_CHECKER_PROFILE \
 	CRON_CALIBRE_CHECKER_CPUS CRON_CALIBRE_CHECKER_MEMORY CALIBRE_CHECK_INTERVAL_SECONDS \
 	CALIBRE_CHECK_URL
+# scripts/migrate-configs.py reads these from its environment. Exported, not
+# written into the recipe, so a .env value is never parsed as shell, and
+# under names of their own: compose reads CONFIG_FOLDER from .env itself,
+# unquoting it, and an exported CONFIG_FOLDER would win with its quotes.
+export MIGRATE_CONFIG_FOLDER := $(CONFIG_FOLDER)
+export MIGRATE_GLUETUN_HEALTH_TARGET_ADDRESSES := $(GLUETUN_HEALTH_TARGET_ADDRESSES)
 
 # CONTAINER_RUNTIME can be set in .env to 'podman' or 'docker'.
 # If not set, auto-detect: Podman takes priority when available.
@@ -171,7 +177,7 @@ STOP_COMPOSE_FILES := --file docker-compose.yml $(foreach route_file,$(STOP_ROUT
 .PHONY: install_requirements pull_docker_images pre_commit
 .PHONY: restore-configs restore-full
 .PHONY: nginx_disabled_apps restart sanity_fast sanity_full start start_library start_observability
-.PHONY: stop stop_all update update_containers update-schedule update_pre_commit migrate_versions test test_ci test_nested test_extended test_prerequisites
+.PHONY: stop stop_all update update_containers update-schedule update_pre_commit migrate_versions migrate_configs test test_ci test_nested test_extended test_prerequisites
 .PHONY: test_bootstrap test_no_rotate_passwords nested_only suite_ci suite_full suite_no_rotate_passwords suite_prerequisites suite_rinse
 .PHONY: suite_marker test_marker
 .PHONY: coverage print-shell-scripts cross-review
@@ -1108,6 +1114,9 @@ start: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_
 	@# Says so when .env still carries pins that override versions.env, the
 	@# reason a deployment that pulled would otherwise keep its old images.
 	@./scripts/migrate-versions.py --check
+	@# Adds a setting a seeded configs/<service>/.env lacks that its example
+	@# gained, so a pull and a start get it without `make update` (#607).
+	@./scripts/migrate-configs.py
 	@echo "Generating Homepage's services.yaml for the currently enabled profiles..."
 	@./scripts/generate-homepage-services.py
 	@if [ "$(RUNTIME)" = "podman" ]; then \
@@ -1190,7 +1199,7 @@ stop_all: remove_legacy_log_rotator
 
 # The whole update routine, stopping at the first step that fails: refuse a
 # dirty or diverged tree, down, backup-full, fast forward, migrate_versions,
-# pull images, start, wire. Prints the old and new commit, the images that
+# migrate_configs, pull images, start, wire. Prints the old and new commit, the images that
 # moved, the backup and how to roll back. See scripts/update.sh and
 # docs/MAKE_COMMANDS.md, "Updating".
 update:
@@ -1210,6 +1219,12 @@ update-schedule:
 # scripts/migrate-versions.py.
 migrate_versions:
 	@./scripts/migrate-versions.py
+
+# Adds the settings a service's .env.example gained since its live copy was
+# seeded, keeping any value already set. Backs each changed file up first.
+# See scripts/migrate-configs.py.
+migrate_configs:
+	@./scripts/migrate-configs.py
 
 update_pre_commit:
 	@echo "Updating pre-commit hooks..."

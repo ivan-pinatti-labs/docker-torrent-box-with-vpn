@@ -628,19 +628,21 @@ def test_gluetun_health_check_needs_no_dns():
     """gluetun restarts the VPN on a failed health check, and a target given
     by name is looked up first: a slow lookup after a reconnect restarted the
     VPN every 6 seconds (#607). Every target is an IPv4 address and a port
-    (gluetun dials them over tcp4), set in the compose file so it reaches
-    installs whose seeded configs/gluetun/.env predates it."""
-    compose = yaml.safe_load((REPO_ROOT / "docker-compose-vpn.yml").read_text())
-    value = compose["services"]["gluetun"]["environment"]["HEALTH_TARGET_ADDRESSES"]
-    # The default, which .env can replace for a VPN that blocks these.
-    default = re.fullmatch(r"\$\{GLUETUN_HEALTH_TARGET_ADDRESSES:-([^}]+)\}", value)
-    assert default
-    for target in default.group(1).split(","):
+    (gluetun dials them over tcp4), seeded in configs/gluetun/.env, where a
+    VPN that blocks them sets its own: nothing in compose overrides it."""
+    example = dotenv_values(REPO_ROOT / "configs/gluetun/.env.example")
+    targets = example["HEALTH_TARGET_ADDRESSES"]
+    for target in targets.split(","):
         host, port = target.rsplit(":", 1)
         assert isinstance(ipaddress.ip_address(host), ipaddress.IPv4Address)
         assert port == "443"
-    example = (REPO_ROOT / "configs/gluetun/.env.example").read_text()
-    assert "\nHEALTH_TARGET_ADDRESSES=" not in example
+    compose = yaml.safe_load((REPO_ROOT / "docker-compose-vpn.yml").read_text())
+    assert (
+        "HEALTH_TARGET_ADDRESSES" not in compose["services"]["gluetun"]["environment"]
+    )
+    # make update adds the same line to an install seeded before it.
+    migrate = (REPO_ROOT / "scripts/migrate-configs.py").read_text()
+    assert f'"{targets}"' in migrate
 
 
 # The services given longer than the default ten seconds between SIGTERM and

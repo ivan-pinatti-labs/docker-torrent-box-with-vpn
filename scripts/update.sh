@@ -13,10 +13,12 @@ set -euo pipefail
 #   4. fast forward to the upstream branch
 #   5. make migrate_versions, so pins an older .env still carries stop
 #      overriding versions.env (holds stay, see versions.env)
-#   6. make pull_docker_images
-#   7. make build_images, for the LazyLibrarian and Mylar wrappers
-#   8. make start
-#   9. make wire_connections
+#   6. make migrate_configs, so settings a service's .env.example gained
+#      reach its seeded configs/<service>/.env (values already set stay)
+#   7. make pull_docker_images
+#   8. make build_images, for the LazyLibrarian and Mylar wrappers
+#   9. make start
+#  10. make wire_connections
 #
 # and then prints the old and new commit, the images that changed, the backup
 # and the commands that roll all of it back. Every make step is a new make,
@@ -109,6 +111,9 @@ git merge --ff-only --quiet "$new" || {
 
 step "make migrate_versions"
 "$MAKE_CMD" --no-print-directory migrate_versions || fail "make migrate_versions failed."
+
+step "make migrate_configs"
+"$MAKE_CMD" --no-print-directory migrate_configs || fail "make migrate_configs failed."
 
 step "make pull_docker_images"
 "$MAKE_CMD" --no-print-directory pull_docker_images || fail "make pull_docker_images failed."
