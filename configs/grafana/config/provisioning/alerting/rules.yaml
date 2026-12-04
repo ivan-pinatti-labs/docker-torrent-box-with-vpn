@@ -894,7 +894,12 @@ groups:
             datasourceUid: prometheus
             model:
               # Firewalled is connected too (qBittorrent Firewalled covers it).
-              expr: max(qbittorrent_connected{job="qbittorrent"} + qbittorrent_firewalled{job="qbittorrent"})
+              # Read only while the exporter reaches qBittorrent: when it cannot
+              # (down, or a stale password), both gauges read 0 and qBittorrent
+              # Down reports that instead. The query is then empty, which
+              # noDataState OK below keeps quiet; once qBittorrent answers again
+              # the rule re-checks, and fires only if it stays disconnected.
+              expr: max(qbittorrent_connected{job="qbittorrent"} + qbittorrent_firewalled{job="qbittorrent"}) and on() (max(qbittorrent_up{job="qbittorrent"}) == 1)
               refId: A
               instant: true
               range: false
@@ -924,7 +929,7 @@ groups:
                   reducer:
                     type: last
                     params: []
-        noDataState: NoData
+        noDataState: OK
         execErrState: Error
         for: 5m
         annotations:

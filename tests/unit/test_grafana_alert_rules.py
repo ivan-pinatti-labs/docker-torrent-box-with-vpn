@@ -76,10 +76,14 @@ def test_the_qbittorrent_connection_rule_is_named_for_qbittorrent():
     # (#609).
     rule = next(r for r in _rules() if r["uid"] == "gluetun-vpn-disconnected")
     # A firewalled qBittorrent is connected, and has a warning of its own.
+    # Read only while the exporter reaches qBittorrent: otherwise both gauges
+    # read 0, qBittorrent Down reports it, and the empty query stays quiet.
     assert _exprs(rule) == [
         'max(qbittorrent_connected{job="qbittorrent"}'
         ' + qbittorrent_firewalled{job="qbittorrent"})'
+        ' and on() (max(qbittorrent_up{job="qbittorrent"}) == 1)'
     ]
+    assert rule["noDataState"] == "OK"
     assert rule["title"] == "qBittorrent Disconnected"
     assert "gluetun" not in rule["annotations"]["summary"].lower()
 
