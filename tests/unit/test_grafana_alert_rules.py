@@ -79,7 +79,8 @@ def test_the_qbittorrent_connection_rule_is_named_for_qbittorrent():
     # Over 5 minutes, only samples where the exporter reached qBittorrent
     # count (otherwise both gauges read 0 and qBittorrent Down reports it); a
     # whole window unreachable reads as connected. A missing gauge while
-    # qBittorrent answers leaves the query empty, which NoData reports.
+    # qBittorrent answers leaves the query empty once the window has no
+    # reading left, which NoData reports.
     [expr] = _exprs(rule)
     answered = 'max(max_over_time(qbittorrent_up{job="qbittorrent"}[1m]))'
     assert " ".join(expr.split()) == (

@@ -901,7 +901,8 @@ groups:
               # sample was connected, 0 if none was. Not answering, or no
               # exporter at all, reads 1: quiet, as qBittorrent Down reports
               # it, and re-checked once qBittorrent answers again. Empty only
-              # when it answers but a gauge is missing, which NoData reports.
+              # when it answers but a gauge has been missing for the whole window,
+              # which NoData reports (until then, the last readings stand).
               expr: >-
                 (max_over_time((max(qbittorrent_connected{job="qbittorrent"} + qbittorrent_firewalled{job="qbittorrent"})
                 and on() (max(qbittorrent_up{job="qbittorrent"}) == 1))[5m:10s])
