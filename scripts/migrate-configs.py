@@ -129,13 +129,13 @@ def write_atomically(path: Path, text: str, mode: int, group: int, new: bool = F
         if new:
             # link() refuses an existing name, where replace() would overwrite it.
             os.link(temporary, path)
-            os.unlink(temporary)
         else:
             os.replace(temporary, path)
     except BaseException:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+        os.unlink(temporary)
         raise
+    if new:
+        os.unlink(temporary)
 
 
 def write_backup(path: Path, stamp: str, text: str, mode: int, group: int) -> Path:
