@@ -87,6 +87,9 @@ export APPS_SUBNET APPS_DYNAMIC_IP_RANGE NGINX_APPS_IP NGINX_SERVICES_IP \
 	CRON_CALIBRE_CHECKER_UID CRON_CALIBRE_CHECKER_GID CRON_CALIBRE_CHECKER_PROFILE \
 	CRON_CALIBRE_CHECKER_CPUS CRON_CALIBRE_CHECKER_MEMORY CALIBRE_CHECK_INTERVAL_SECONDS \
 	CALIBRE_CHECK_URL
+# scripts/migrate-configs.py reads these from its environment. Exported, not
+# written into the recipe, so a .env value is never parsed as shell.
+export CONFIG_FOLDER GLUETUN_HEALTH_TARGET_ADDRESSES
 
 # CONTAINER_RUNTIME can be set in .env to 'podman' or 'docker'.
 # If not set, auto-detect: Podman takes priority when available.
@@ -1110,7 +1113,7 @@ start: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_
 	@./scripts/migrate-versions.py --check
 	@# Adds a setting a seeded configs/<service>/.env lacks that its example
 	@# gained, so a pull and a start get it without `make update` (#607).
-	@CONFIG_FOLDER="$(CONFIG_FOLDER)" GLUETUN_HEALTH_TARGET_ADDRESSES="$(GLUETUN_HEALTH_TARGET_ADDRESSES)" ./scripts/migrate-configs.py
+	@./scripts/migrate-configs.py
 	@echo "Generating Homepage's services.yaml for the currently enabled profiles..."
 	@./scripts/generate-homepage-services.py
 	@if [ "$(RUNTIME)" = "podman" ]; then \
@@ -1218,7 +1221,7 @@ migrate_versions:
 # seeded, keeping any value already set. Backs each changed file up first.
 # See scripts/migrate-configs.py.
 migrate_configs:
-	@CONFIG_FOLDER="$(CONFIG_FOLDER)" GLUETUN_HEALTH_TARGET_ADDRESSES="$(GLUETUN_HEALTH_TARGET_ADDRESSES)" ./scripts/migrate-configs.py
+	@./scripts/migrate-configs.py
 
 update_pre_commit:
 	@echo "Updating pre-commit hooks..."

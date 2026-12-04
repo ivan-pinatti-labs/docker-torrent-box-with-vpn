@@ -241,3 +241,18 @@ def test_keeps_the_group_and_its_mode(migrate, gluetun_env):
     migrate.main([])
     assert gluetun_env.stat().st_gid == group
     assert stat.S_IMODE(gluetun_env.stat().st_mode) == 0o640
+
+
+@pytest.mark.parametrize("names", [["system.posix_acl_access"], OSError("unsupported")])
+def test_owner_only_for_a_file_with_an_acl(migrate, gluetun_env, monkeypatch, names):
+    # The group bits of a file with an ACL are its mask, not the group's.
+    os.chmod(gluetun_env, 0o640)
+
+    def listxattr(path):
+        if isinstance(names, Exception):
+            raise names
+        return names
+
+    monkeypatch.setattr(migrate.os, "listxattr", listxattr)
+    migrate.main([])
+    assert stat.S_IMODE(gluetun_env.stat().st_mode) == 0o600

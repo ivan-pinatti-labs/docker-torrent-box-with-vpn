@@ -98,6 +98,14 @@ def unquoted(value: str) -> str:
     return "" if value.startswith("#") else value.split(" #", 1)[0].strip()
 
 
+def has_acl(path: Path) -> bool:
+    """Whether path carries a POSIX access ACL (or the check cannot tell)."""
+    try:
+        return "system.posix_acl_access" in os.listxattr(path)
+    except OSError:
+        return True
+
+
 def write_atomically(path: Path, text: str, mode: int, group: int) -> None:
     """Write path with text, mode and group, never leaving it half written or,
     while it is written, readable beyond its owner. Where the group cannot be
@@ -143,6 +151,10 @@ def main(argv: list[str]) -> int:
         original = target.read_text()
         status = target.stat()
         mode, group = status.st_mode & 0o7777, status.st_gid
+        # With an ACL, the group bits are its mask, not what the group may
+        # read; a new file would not carry the ACL, so it is owner only.
+        if has_acl(target):
+            mode &= 0o700
         text = original if not original or original.endswith("\n") else original + "\n"
         text += "".join(line + "\n" for added in entries for line in added.lines())
         backup = path.with_name(f"{path.name}.backup.{stamp}")
