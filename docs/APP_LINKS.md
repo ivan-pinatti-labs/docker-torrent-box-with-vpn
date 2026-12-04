@@ -177,8 +177,12 @@ The feed includes a WebTorrent tracker, and since qBittorrent 5.3 every
 WebTorrent connection looks up its STUN server again, with no cache: a few
 hundred torrents sent hundreds of DNS queries a minute through gluetun
 (#606). The bundled config sets no STUN server, so WebTorrent offers still
-go out, without the lookups. On an existing install, clear "STUN server for
-WebTorrent NAT traversal" in the WebUI's Advanced options.
+go out, without the lookups. The trade-off: without STUN, a browser peer
+behind a NAT of its own may not manage to connect. WebTorrent peers were a
+tiny share of the swarms measured there; if they matter to you, give the
+STUN server as a numeric `ip:port`, which needs no lookup. On an existing
+install, clear "STUN server for WebTorrent NAT traversal" in the WebUI's
+Advanced options.
 
 ### Usenet
 
