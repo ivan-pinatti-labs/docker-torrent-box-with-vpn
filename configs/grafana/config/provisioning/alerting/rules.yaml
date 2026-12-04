@@ -878,8 +878,11 @@ groups:
           severity: critical
         isPaused: false
 
+      # Named after what it reads, qBittorrent's own connection state: behind a
+      # working VPN, qBittorrent can stay disconnected on its own (#608). The
+      # uid keeps its old name so the rule's state and history carry over.
       - uid: gluetun-vpn-disconnected
-        title: Gluetun VPN Disconnected
+        title: qBittorrent Disconnected
         condition: C
         data:
           - refId: A
@@ -922,8 +925,8 @@ groups:
         execErrState: Error
         for: 5m
         annotations:
-          summary: "Gluetun VPN network is disconnected"
-          description: "qBittorrent reports no BitTorrent network connectivity (VPN tunnel may be down)."
+          summary: "qBittorrent is disconnected from the BitTorrent network"
+          description: "qBittorrent reports no BitTorrent network connectivity: the VPN tunnel may be down, or qBittorrent did not reconnect after gluetun restarted the VPN."
         labels:
           severity: critical
         isPaused: false

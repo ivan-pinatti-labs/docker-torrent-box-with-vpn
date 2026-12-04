@@ -70,6 +70,16 @@ def test_gluetun_container_down_matches_any_prefix():
     assert "its state is unknown" in description
 
 
+def test_the_qbittorrent_connection_rule_is_named_for_qbittorrent():
+    # It read qbittorrent_connected but was titled for gluetun, so a
+    # qBittorrent stuck disconnected behind a working VPN pointed at gluetun
+    # (#609).
+    rule = next(r for r in _rules() if r["uid"] == "gluetun-vpn-disconnected")
+    assert _exprs(rule) == ['max(qbittorrent_connected{job="qbittorrent"})']
+    assert rule["title"] == "qBittorrent Disconnected"
+    assert "gluetun" not in rule["annotations"]["summary"].lower()
+
+
 def _port_mismatch_rule() -> dict:
     return next(r for r in _rules() if r["uid"] == "qbittorrent-port-mismatch")
 
