@@ -1657,5 +1657,24 @@ check "a recorded default removed by hand is not set up again" 0 out \
   "[Prowlarr] prowlarr.indexer.internetarchive was set up before and is not set up again; remove its line from configs/.seeded-defaults to have it set up again."
 refute "nor added" out "Adding indexer 'Internet Archive'"
 refute "nor recorded twice" out "[defaults] Recorded"
+check "and with no indexer left, nothing is synced" 0 out \
+  "[Prowlarr] No indexers in Prowlarr, nothing to sync to the arr apps."
+
+# Not recorded yet and disabled: a create whose enable failed, finished now.
+deployment
+rule 'prowlarr curl -sk --fail -H X-Api-Key: \S+ \S+/prowlarr/api/v1/indexer$' 0 '[{"id": 3, "name": "Internet Archive", "enable": false}]' 1
+run
+check "a half made default indexer is enabled and recorded" 0 out \
+  "[Prowlarr] Indexer 'Internet Archive' exists but is disabled, enabling it..." "[Prowlarr] Added."
+check "through its forced save" 0 log "/prowlarr/api/v1/indexer/3?forceSave=true"
+check "in the ledger" 0 configs/.seeded-defaults prowlarr.indexer.internetarchive
+
+# A ledger that cannot be written is reported, not passed over.
+deployment
+rm "${__repo}/configs/.seeded-defaults"
+mkdir "${__repo}/configs/.seeded-defaults"
+run
+check "a default it could not record is reported" 0 out \
+  "[Prowlarr] WARNING: could not record prowlarr.indexer.internetarchive in configs/.seeded-defaults"
 
 finish

@@ -285,7 +285,10 @@ seed_once() {
     return 0
   fi
   "$@" || return 1
-  echo "$key" >>"$SEEDED_DEFAULTS_FILE"
+  if ! echo "$key" >>"$SEEDED_DEFAULTS_FILE"; then
+    echo "${label} WARNING: could not record ${key} in ${SEEDED_DEFAULTS_FILE}; if it is removed by hand, the next run sets it up again."
+    return 1
+  fi
 }
 
 # An install from before the ledger has no SEEDED_DEFAULTS_FILE: its optional
@@ -2323,35 +2326,21 @@ ensure_prowlarr_indexer() {
 
   local existing
   existing=$(container_curl prowlarr -sk --fail -H "X-Api-Key: ${prowlarr_api_key}" "$indexer_url" | jq --arg name "$display_name" 'map(select(.name == $name)) | first')
-  if [[ -n "$existing" && "$existing" != "null" ]]; then
-    echo "[Prowlarr] Indexer '${display_name}' already exists, skipping."
-    return 0
-  fi
-
-  echo "[Prowlarr] Adding indexer '${display_name}'..."
-  local schema
-  schema=$(container_curl prowlarr -sk --fail -H "X-Api-Key: ${prowlarr_api_key}" "${indexer_url}/schema" | jq --arg def "$definition_name" 'map(select(.definitionName == $def)) | first')
-
-  # Created disabled first, then enabled, and both halves matter.
-  #
-  # Prowlarr only runs its live connectivity test when the provider being
-  # saved is enabled, and forceSave does not skip it on a normal create. That
-  # test fans out one heavy query per category and archive.org throttles the
-  # burst: measured live, the enabled create sat for exactly 100s and then
-  # returned 400 "indexer's server is unavailable", even though a single one
-  # of those same queries answers in 0.4s from this very container. Under
-  # `set -e` that failure also killed this whole background job before the
-  # sync below ever ran, leaving Prowlarr with no indexer at all. Creating
-  # disabled skips the test entirely (201 in 0.009s measured) and the
-  # follow-up enable with forceSave=true skips it too (202 in 0.012s), so the
-  # indexer reliably ends up present and enabled. Whether it exists is a
-  # local database write; it should not hinge on a third party's rate limiter.
-  local payload
-  payload=$(echo "$schema" | jq --arg baseUrl "$base_url" '.appProfileId = 1 | .enable = false | .fields |= (map(select(.name != "baseUrl")) + [{"name": "baseUrl", "value": $baseUrl}])')
-
   local created new_id
-  created=$(container_curl prowlarr -sk --fail -X POST -H "X-Api-Key: ${prowlarr_api_key}" -H "Content-Type: application/json" -d "$payload" "$indexer_url" 2>/dev/null) || true
-  new_id=$(echo "$created" | jq -r '.id // empty' 2>/dev/null)
+  if [[ -n "$existing" && "$existing" != "null" ]]; then
+    if [[ "$(echo "$existing" | jq '.enable != true')" == "false" ]]; then
+      echo "[Prowlarr] Indexer '${display_name}' already exists, skipping."
+      return 0
+    fi
+    # Disabled, and not recorded as set up (seed_once runs this only then):
+    # one this script created whose enable below failed, so finish it.
+    echo "[Prowlarr] Indexer '${display_name}' exists but is disabled, enabling it..."
+    created="$existing"
+    new_id=$(echo "$existing" | jq -r '.id // empty')
+  else
+    echo "[Prowlarr] Adding indexer '${display_name}'..."
+    create_prowlarr_indexer
+  fi
 
   if [[ -n "$new_id" ]]; then
     container_curl prowlarr -sk --fail -X PUT \
@@ -2373,6 +2362,33 @@ ensure_prowlarr_indexer() {
     PROWLARR_FAILED+=("indexer ${display_name}")
     return 1
   fi
+}
+
+# Creates the indexer disabled, for ensure_prowlarr_indexer, setting its
+# created and new_id (dynamic scope: they are that function's locals).
+create_prowlarr_indexer() {
+  local schema
+  schema=$(container_curl prowlarr -sk --fail -H "X-Api-Key: ${prowlarr_api_key}" "${indexer_url}/schema" | jq --arg def "$definition_name" 'map(select(.definitionName == $def)) | first')
+
+  # Created disabled first, then enabled, and both halves matter.
+  #
+  # Prowlarr only runs its live connectivity test when the provider being
+  # saved is enabled, and forceSave does not skip it on a normal create. That
+  # test fans out one heavy query per category and archive.org throttles the
+  # burst: measured live, the enabled create sat for exactly 100s and then
+  # returned 400 "indexer's server is unavailable", even though a single one
+  # of those same queries answers in 0.4s from this very container. Under
+  # `set -e` that failure also killed this whole background job before the
+  # sync below ever ran, leaving Prowlarr with no indexer at all. Creating
+  # disabled skips the test entirely (201 in 0.009s measured) and the
+  # follow-up enable with forceSave=true skips it too (202 in 0.012s), so the
+  # indexer reliably ends up present and enabled. Whether it exists is a
+  # local database write; it should not hinge on a third party's rate limiter.
+  local payload
+  payload=$(echo "$schema" | jq --arg baseUrl "$base_url" '.appProfileId = 1 | .enable = false | .fields |= (map(select(.name != "baseUrl")) + [{"name": "baseUrl", "value": $baseUrl}])')
+
+  created=$(container_curl prowlarr -sk --fail -X POST -H "X-Api-Key: ${prowlarr_api_key}" -H "Content-Type: application/json" -d "$payload" "$indexer_url" 2>/dev/null) || true
+  new_id=$(echo "$created" | jq -r '.id // empty' 2>/dev/null)
 }
 
 # True when no indexer is currently in Prowlarr's failure backoff. An entry in
@@ -2409,6 +2425,16 @@ arr_has_indexer() {
 # the same sync succeeding for all four arr apps once the backoff cleared.
 sync_prowlarr_indexers() {
   local prowlarr_api_key="$1"
+
+  # None to sync: the default indexer, set up before, removed by hand (#611)
+  # and no other added. Waiting for apps to receive indexers would only warn
+  # every run. A default that just failed to set up still gets the warnings.
+  if seeded prowlarr.indexer.internetarchive &&
+    container_curl prowlarr -sk --fail -H "X-Api-Key: ${prowlarr_api_key}" \
+      "https://127.0.0.1:${PROWLARR_HTTPS_PORT}/prowlarr/api/v1/indexer" | jq -e 'length == 0' >/dev/null 2>&1; then
+    echo "[Prowlarr] No indexers in Prowlarr, nothing to sync to the arr apps."
+    return 0
+  fi
 
   if ! retry 300 "[Prowlarr] waiting for indexer failure backoff to clear" \
     prowlarr_indexers_healthy "$prowlarr_api_key"; then
