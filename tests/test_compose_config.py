@@ -1,4 +1,5 @@
 import configparser
+import ipaddress
 import re
 from pathlib import Path
 
@@ -606,6 +607,23 @@ def test_gluetun_logs_in_to_set_the_qbittorrent_port():
     }
     example = (REPO_ROOT / "configs/gluetun/.env.example").read_text()
     assert "\nVPN_PORT_FORWARDING_UP_COMMAND=" not in example
+
+
+def test_gluetun_health_check_needs_no_dns():
+    """gluetun restarts the VPN on a failed health check, and a target given
+    by name is looked up first: a slow lookup after a reconnect restarted the
+    VPN every 6 seconds (#607). Every seeded target is an IP and a port."""
+    example = (REPO_ROOT / "configs/gluetun/.env.example").read_text()
+    lines = [
+        x for x in example.splitlines() if x.startswith("HEALTH_TARGET_ADDRESSES=")
+    ]
+    assert len(lines) == 1
+    targets = lines[0].split("=", 1)[1].split(",")
+    assert targets
+    for target in targets:
+        host, port = target.rsplit(":", 1)
+        ipaddress.ip_address(host)
+        assert port == "443"
 
 
 # The services given longer than the default ten seconds between SIGTERM and
