@@ -104,6 +104,20 @@ gluetun's `VPN_PORT_FORWARDING_UP_COMMAND` to `scripts/qbittorrent-port-forward.
 logs in to qBittorrent with its compose secrets and sets the listen port whenever Proton
 changes it, no manual steps required. The compose value overrides an older command still
 in `configs/gluetun/.env`. The script's lines start with `[PORTFWD]` in gluetun's log.
+
+gluetun's health check dials `HEALTH_TARGET_ADDRESSES` through the tunnel and
+restarts the VPN as soon as a check fails. Its default targets are host names,
+looked up first, so a slow DNS lookup right after a reconnect failed the check
+and restarted the VPN again every 6 seconds (#607). `docker-compose-vpn.yml`
+sets addresses instead (`1.1.1.1:443,8.8.8.8:443`), there rather than in
+`configs/gluetun/.env` so it reaches existing installs too, and it overrides a
+value in that file: an install that set `HEALTH_TARGET_ADDRESSES` there by
+hand moves it to `.env` as `GLUETUN_HEALTH_TARGET_ADDRESSES`, which is also
+where a VPN that blocks those addresses sets its own. gluetun takes either the
+next time its container is created. Its periodic ICMP check pings
+`HEALTH_ICMP_TARGET_IPS`, by default the same two addresses; a VPN that drops
+them sets that in `configs/gluetun/.env` too.
+
 If upgrading from the old dedicated ProtonVPN container, do not delete the old
 values until they are migrated. Copy the legacy Proton WireGuard private key or
 old `PROTONVPN_KEY` value into `configs/gluetun/.secret`. Move the old
