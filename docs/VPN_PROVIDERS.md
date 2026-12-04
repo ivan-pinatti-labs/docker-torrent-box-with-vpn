@@ -108,10 +108,11 @@ in `configs/gluetun/.env`. The script's lines start with `[PORTFWD]` in gluetun'
 gluetun's health check dials `HEALTH_TARGET_ADDRESSES` through the tunnel and
 restarts the VPN as soon as a check fails. Its default targets are host names,
 looked up first, so a slow DNS lookup right after a reconnect failed the check
-and restarted the VPN again every 6 seconds (#607). The seeded value uses
-addresses instead (`1.1.1.1:443,8.8.8.8:443`). `configs/gluetun/.env` is
-seeded once, so an install bootstrapped before this adds the line by hand;
-gluetun reads it the next time its container is created.
+and restarted the VPN again every 6 seconds (#607). `docker-compose-vpn.yml`
+sets addresses instead (`1.1.1.1:443,8.8.8.8:443`), there rather than in
+`configs/gluetun/.env` so it reaches existing installs too, and it overrides a
+value in that file. gluetun takes it the next time its container is created.
+
 If upgrading from the old dedicated ProtonVPN container, do not delete the old
 values until they are migrated. Copy the legacy Proton WireGuard private key or
 old `PROTONVPN_KEY` value into `configs/gluetun/.secret`. Move the old

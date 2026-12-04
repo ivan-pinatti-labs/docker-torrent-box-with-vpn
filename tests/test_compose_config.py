@@ -612,18 +612,18 @@ def test_gluetun_logs_in_to_set_the_qbittorrent_port():
 def test_gluetun_health_check_needs_no_dns():
     """gluetun restarts the VPN on a failed health check, and a target given
     by name is looked up first: a slow lookup after a reconnect restarted the
-    VPN every 6 seconds (#607). Every seeded target is an IP and a port."""
-    example = (REPO_ROOT / "configs/gluetun/.env.example").read_text()
-    lines = [
-        x for x in example.splitlines() if x.startswith("HEALTH_TARGET_ADDRESSES=")
-    ]
-    assert len(lines) == 1
-    targets = lines[0].split("=", 1)[1].split(",")
+    VPN every 6 seconds (#607). Every target is an IPv4 address and a port
+    (gluetun dials them over tcp4), set in the compose file so it reaches
+    installs whose seeded configs/gluetun/.env predates it."""
+    compose = yaml.safe_load((REPO_ROOT / "docker-compose-vpn.yml").read_text())
+    targets = compose["services"]["gluetun"]["environment"]["HEALTH_TARGET_ADDRESSES"]
     assert targets
-    for target in targets:
+    for target in targets.split(","):
         host, port = target.rsplit(":", 1)
-        ipaddress.ip_address(host)
+        assert isinstance(ipaddress.ip_address(host), ipaddress.IPv4Address)
         assert port == "443"
+    example = (REPO_ROOT / "configs/gluetun/.env.example").read_text()
+    assert "\nHEALTH_TARGET_ADDRESSES=" not in example
 
 
 # The services given longer than the default ten seconds between SIGTERM and

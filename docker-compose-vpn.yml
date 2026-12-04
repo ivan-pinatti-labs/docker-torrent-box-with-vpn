@@ -80,8 +80,15 @@ services:
     # seeded copy still has the old command, which qBittorrent refuses since
     # it lets nothing in without a login (#419). The script logs in with the
     # two secrets below; see its header.
+    # HEALTH_TARGET_ADDRESSES is set here for the same reason. gluetun restarts
+    # the VPN as soon as a health check fails, and its default targets are host
+    # names looked up first, so a slow lookup right after a reconnect restarted
+    # the VPN every 6 seconds (#607). Both addresses answer HTTPS with a
+    # certificate valid for the IP, so the TLS step still runs. IPv4 only:
+    # gluetun dials them over tcp4.
     environment:
       VPN_PORT_FORWARDING_UP_COMMAND: "/bin/sh /scripts/qbittorrent-port-forward.sh {{PORTS}}"
+      HEALTH_TARGET_ADDRESSES: "1.1.1.1:443,8.8.8.8:443"
     secrets: [qbittorrent_username, qbittorrent_password]
     volumes:
       - /etc/localtime:/etc/localtime:ro
