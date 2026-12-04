@@ -261,7 +261,7 @@ def test_qbittorrent_seed_adds_the_tracker_list(key, expected):
 
 
 def test_qbittorrent_seed_sets_no_webtorrent_stun_server():
-    """No STUN server, so WebTorrent offers make no DNS lookups (#606)."""
+    """No STUN server, so WebTorrent connections make no STUN lookups (#606)."""
     parser = configparser.ConfigParser(strict=False, interpolation=None)
     parser.optionxform = str
     parser.read_string(
