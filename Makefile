@@ -171,7 +171,7 @@ STOP_COMPOSE_FILES := --file docker-compose.yml $(foreach route_file,$(STOP_ROUT
 .PHONY: install_requirements pull_docker_images pre_commit
 .PHONY: restore-configs restore-full
 .PHONY: nginx_disabled_apps restart sanity_fast sanity_full start start_library start_observability
-.PHONY: stop stop_all update update_containers update-schedule update_pre_commit migrate_versions test test_ci test_nested test_extended test_prerequisites
+.PHONY: stop stop_all update update_containers update-schedule update_pre_commit migrate_versions migrate_configs test test_ci test_nested test_extended test_prerequisites
 .PHONY: test_bootstrap test_no_rotate_passwords nested_only suite_ci suite_full suite_no_rotate_passwords suite_prerequisites suite_rinse
 .PHONY: suite_marker test_marker
 .PHONY: coverage print-shell-scripts cross-review
@@ -1108,6 +1108,8 @@ start: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_
 	@# Says so when .env still carries pins that override versions.env, the
 	@# reason a deployment that pulled would otherwise keep its old images.
 	@./scripts/migrate-versions.py --check
+	@# And when a seeded configs/<service>/.env lacks a setting its example gained.
+	@./scripts/migrate-configs.py --check
 	@echo "Generating Homepage's services.yaml for the currently enabled profiles..."
 	@./scripts/generate-homepage-services.py
 	@if [ "$(RUNTIME)" = "podman" ]; then \
@@ -1190,7 +1192,7 @@ stop_all: remove_legacy_log_rotator
 
 # The whole update routine, stopping at the first step that fails: refuse a
 # dirty or diverged tree, down, backup-full, fast forward, migrate_versions,
-# pull images, start, wire. Prints the old and new commit, the images that
+# migrate_configs, pull images, start, wire. Prints the old and new commit, the images that
 # moved, the backup and how to roll back. See scripts/update.sh and
 # docs/MAKE_COMMANDS.md, "Updating".
 update:
@@ -1210,6 +1212,12 @@ update-schedule:
 # scripts/migrate-versions.py.
 migrate_versions:
 	@./scripts/migrate-versions.py
+
+# Adds the settings a service's .env.example gained since its live copy was
+# seeded, keeping any value already set. Backs each changed file up first.
+# See scripts/migrate-configs.py.
+migrate_configs:
+	@./scripts/migrate-configs.py
 
 update_pre_commit:
 	@echo "Updating pre-commit hooks..."

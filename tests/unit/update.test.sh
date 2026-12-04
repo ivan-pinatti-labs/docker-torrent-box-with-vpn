@@ -132,6 +132,7 @@ same "runs every step in order" "${log}" "make down
 make backup-full
 git merge bbbbbbbbbb
 make migrate_versions
+make migrate_configs
 make pull_docker_images
 make build_images
 make start

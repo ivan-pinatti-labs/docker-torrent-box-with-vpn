@@ -37,9 +37,10 @@ directly.
 
 | Target | What it does |
 | --- | --- |
-| `make update` | The whole update routine, stopping at the first step that fails: refuses a tree with local changes to tracked files or one that cannot fast forward, then `make down`, `make backup-full`, a fast forward to the upstream branch, `make migrate_versions`, `make pull_docker_images`, `make start` and `make wire_connections`. Ends with the old and new commit, the images that changed, the backup and the commands that roll it all back. |
+| `make update` | The whole update routine, stopping at the first step that fails: refuses a tree with local changes to tracked files or one that cannot fast forward, then `make down`, `make backup-full`, a fast forward to the upstream branch, `make migrate_versions`, `make migrate_configs`, `make pull_docker_images`, `make start` and `make wire_connections`. Ends with the old and new commit, the images that changed, the backup and the commands that roll it all back. |
 | `make update_containers` | Alias of `make update`. |
 | `make migrate_versions` | Clears the image pins an older `.env` still carries (see below), keeping any marked as a hold. Copies `.env` to `.env.backup.<timestamp>` first. `make update` runs it; `make start` only reports what it would clear. |
+| `make migrate_configs` | Adds the settings a service's `.env.example` gained since its `configs/<service>/.env` was seeded, such as gluetun's `HEALTH_TARGET_ADDRESSES`, keeping any value already set. Copies each file it changes to `<file>.backup.<timestamp>` first. `make update` runs it. |
 | `make update-schedule` | Installs a cron entry that runs `make update` weekly (prompts for the day and time in a real terminal, defaults to Sunday at 04:00 otherwise), logging to `logs/update.log`. Off unless you run it; `make update-schedule ARGS=--remove` takes it out. |
 
 ### Image versions
