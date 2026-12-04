@@ -893,7 +893,8 @@ groups:
               to: 0
             datasourceUid: prometheus
             model:
-              expr: max(qbittorrent_connected{job="qbittorrent"})
+              # Firewalled is connected too (qBittorrent Firewalled covers it).
+              expr: max(qbittorrent_connected{job="qbittorrent"} + qbittorrent_firewalled{job="qbittorrent"})
               refId: A
               instant: true
               range: false

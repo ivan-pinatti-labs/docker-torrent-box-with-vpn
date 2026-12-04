@@ -75,7 +75,11 @@ def test_the_qbittorrent_connection_rule_is_named_for_qbittorrent():
     # qBittorrent stuck disconnected behind a working VPN pointed at gluetun
     # (#609).
     rule = next(r for r in _rules() if r["uid"] == "gluetun-vpn-disconnected")
-    assert _exprs(rule) == ['max(qbittorrent_connected{job="qbittorrent"})']
+    # A firewalled qBittorrent is connected, and has a warning of its own.
+    assert _exprs(rule) == [
+        'max(qbittorrent_connected{job="qbittorrent"}'
+        ' + qbittorrent_firewalled{job="qbittorrent"})'
+    ]
     assert rule["title"] == "qBittorrent Disconnected"
     assert "gluetun" not in rule["annotations"]["summary"].lower()
 

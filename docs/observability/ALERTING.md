@@ -39,9 +39,11 @@ Cleanuparr Alerts (5m).
 | Calibre Checker Down | Prometheus cannot scrape `cron_calibre_checker` while its container exists (needs `podman_exporter` to see the container) | 30 m | warning |
 
 qBittorrent Disconnected was titled Gluetun VPN Disconnected until #609. A rule's
-`alertname` label is its title, so a silence, or a notification policy matcher, on the
-old title no longer matches: recreate the silence, or change the matcher (a mute timing
-attached to that policy keeps its schedule).
+`alertname` label is its title (and `rulename` is, on the `DatasourceNoData` alert it
+raises when its query returns nothing), so a silence, or a notification policy matcher,
+on the old title no longer matches: recreate the silence, or change the matcher (a mute
+timing attached to that policy keeps its schedule). It also counts a firewalled
+qBittorrent as connected since then; qBittorrent Firewalled reports that state.
 
 Container metrics come from `podman_exporter` rather than cAdvisor. In rootless Podman, cAdvisor
 only exposes the root cgroup and cannot provide per-container breakdowns. The CPU and memory
