@@ -306,8 +306,21 @@ def _package_rule_names() -> list[str]:
     return sorted(names)
 
 
+# The Python requirements Renovate's pip managers update, where a package is
+# named by its pin (`pytest==9.1.1`) rather than by an annotation: the
+# integration file pip_requirements reads, and the `.in` files pip-compile
+# reads (their locks also list transitive packages, which nothing updates).
+PIP_REQUIREMENTS = [
+    REPO_ROOT / "tests" / "requirements.txt",
+    REPO_ROOT / "tests" / "unit" / "requirements.in",
+    REPO_ROOT / "scripts" / "requirements.in",
+]
+PIP_PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*==", re.MULTILINE)
+
+
 def _annotated_dependency_names() -> set[str]:
-    """Every depName any `# renovate:` annotation in the repository declares."""
+    """Every depName any `# renovate:` annotation in the repository declares,
+    and every package a requirement file pins."""
     sources = [
         VERSIONS_FILE,
         PRE_COMMIT_CONFIG,
@@ -317,6 +330,8 @@ def _annotated_dependency_names() -> set[str]:
     declared = set()
     for path in sources:
         declared.update(ANNOTATION.findall(path.read_text()))
+    for path in PIP_REQUIREMENTS:
+        declared.update(PIP_PIN.findall(path.read_text()))
     return declared
 
 
@@ -407,9 +422,31 @@ def test_renovate_regex_matches_every_annotation():
     )
 
 
+def test_pytest_is_held_below_9_2():
+    """pytest 9.2.0 breaks pytest-xdist 3.8.0's --dist loadgroup, which the
+    rotation tier relies on (#446), so Renovate holds pytest below 9.2, and the
+    pins stay there. Lift both together, with the pytest-xdist release that
+    carries pytest-dev/pytest-xdist#1388."""
+    holds = [
+        rule.get("allowedVersions")
+        for rule in _renovate_config().get("packageRules", [])
+        if "pytest" in rule.get("matchPackageNames", []) and "allowedVersions" in rule
+    ]
+    assert holds == ["<9.2"]
+    for path in (
+        REPO_ROOT / "tests" / "requirements.txt",
+        REPO_ROOT / "tests" / "unit" / "requirements.in",
+    ):
+        [version] = re.findall(r"^pytest\s*==\s*(\S+)", path.read_text(), re.MULTILINE)
+        assert tuple(int(part) for part in version.split(".")[:2]) < (9, 2), (
+            f"{path.name} pins pytest {version}"
+        )
+
+
 @pytest.mark.parametrize("package", _package_rule_names())
 def test_package_rule_names_a_real_dependency(package):
-    """A packageRules entry has to name a package some annotation declares.
+    """A packageRules entry has to name a package some annotation declares, or
+    a Python requirement pins.
 
     A name that matches nothing costs nothing to write and silently disables
     whatever the rule was for. The observability group listed five images by
@@ -421,9 +458,11 @@ def test_package_rule_names_a_real_dependency(package):
     assert package in _annotated_dependency_names(), (
         f"packageRules in {RENOVATE_CONFIG.name} matches on {package!r}, which "
         f"no `# renovate:` annotation declares in {VERSIONS_FILE.name}, "
-        f"{PRE_COMMIT_CONFIG.name}, {MAKEFILE.name} or .github/workflows/. The "
-        f"rule therefore applies to nothing. depName is the authority: match on the exact "
-        f"string the pin's own annotation carries, registry and all."
+        f"{PRE_COMMIT_CONFIG.name}, {MAKEFILE.name} or .github/workflows/, and "
+        f"no Python requirement pins ({', '.join(str(p.relative_to(REPO_ROOT)) for p in PIP_REQUIREMENTS)}). "
+        f"The rule therefore applies to nothing. depName is the authority: match on "
+        f"the exact string the pin's own annotation carries, registry and all, or "
+        f"the package name a requirement pins."
     )
 
 

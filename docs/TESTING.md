@@ -160,7 +160,9 @@ checks: every image version variable a compose file interpolates carries a
 pin carries a digest unless it cannot hold one, that annotation names the image
 the compose file actually pulls, the `customManagers` regex in
 `.github/renovate.json5` captures every annotation in `versions.env`, and
-every `matchPackageNames` entry names a package some annotation declares, and
+every literal `matchPackageNames` entry (not a glob, regex or negation) names a
+package some annotation declares or a Python requirement
+(`tests/requirements.txt` or a `requirements.in`) pins, and
 every service running a file bind mounted out of `patches/` has its image held
 at a fixed version. Twelve pins once sat there unannotated and froze, and one
 rule matched none of the five images it listed; neither state breaks anything
