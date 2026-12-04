@@ -189,6 +189,8 @@ qbittorrent_host = https://10.0.0.2:8443
 [DDL]
 jd2_url = http://10.0.0.2:3128
 EOF
+  # Bootstrapped: an empty ledger of defaults set up once (#611).
+  put configs/.seeded-defaults ""
   put configs/qbittorrent/secrets/username.txt qbittorrent
   put configs/qbittorrent/secrets/password.txt qbittorrent-password # pragma: allowlist secret
   put configs/sabnzbd/secrets/api_key.txt sabnzbd-key
@@ -388,6 +390,7 @@ check "a fresh stack is wired" 0 out \
   "[Mylar] Done."
 refute "nothing failed" out "WARNING"
 check "Audiobookshelf's new key is saved" 0 configs/audiobookshelf/secrets/api_key.txt new-abs-key
+check "the indexer, set up, is recorded as a default set up once" 0 configs/.seeded-defaults prowlarr.indexer.internetarchive
 check "Jellyfin's newest key is saved" 0 configs/jellyfin/secrets/api_key.txt other-key
 check "Jellyfin restarts for its BaseUrl" 0 log "podman restart jellyfin" '"BaseUrl": "/jellyfin"'
 check "Calibre's user gets its password" 0 log "calibre-server --userdb /config/.config/calibre/server-users.sqlite --manage-users -- add calibre calibre-password"
@@ -933,6 +936,7 @@ check "failures are reported and the rest carries on" 0 out \
   "[arr]   - sonarr (exit 1)" \
   "[Mylar] WARNING: did not answer within 420s of restarting; its Homepage widget may still fail."
 check "the FlareSolverr proxy goes untagged" 0 log '"tags": []'
+refute "an indexer that failed to set up is not recorded" configs/.seeded-defaults prowlarr.indexer.internetarchive
 if [[ "$(grep -c 'prowlarr curl -skS --fail -X POST .*"name": "Radarr"' "${__state}/log")" -ne 3 ]]; then
   fail "a failed registration is tried three times"
 fi
@@ -1631,5 +1635,27 @@ put configs/calibre/secrets/checker_password.txt checker-pw
 containers qbittorrent
 run
 refute "no Calibre container, no checker account" log "calibre_checker"
+
+# Defaults set up once (#611). An install from before the ledger, whose
+# Internet Archive indexer was removed by hand: every default is recorded,
+# and the indexer is not set up again.
+deployment
+rm "${__repo}/configs/.seeded-defaults"
+rule 'prowlarr curl -sk --fail -H X-Api-Key: \S+ \S+/prowlarr/api/v1/indexer$' 0 '[]'
+run
+check "an install from before the ledger records its defaults" 0 out \
+  "[defaults] Recorded the optional defaults this install already had set up (prowlarr.indexer.internetarchive)"
+check "in the ledger" 0 configs/.seeded-defaults prowlarr.indexer.internetarchive
+refute "and sets none up again" out "Adding indexer 'Internet Archive'"
+
+# A recorded default removed by hand stays removed, and says how to get it back.
+deployment
+put configs/.seeded-defaults $'prowlarr.indexer.internetarchive\n'
+rule 'prowlarr curl -sk --fail -H X-Api-Key: \S+ \S+/prowlarr/api/v1/indexer$' 0 '[]'
+run
+check "a recorded default removed by hand is not set up again" 0 out \
+  "[Prowlarr] prowlarr.indexer.internetarchive was set up before and is not set up again; remove its line from configs/.seeded-defaults to have it set up again."
+refute "nor added" out "Adding indexer 'Internet Archive'"
+refute "nor recorded twice" out "[defaults] Recorded"
 
 finish

@@ -126,6 +126,15 @@ readonly JELLYFIN_API_KEY_FILE="configs/jellyfin/secrets/api_key.txt" # pragma: 
 # What bootstrap seeds the file above from, a key Jellyfin never issued.
 readonly JELLYFIN_API_KEY_PLACEHOLDER_FILE="configs/jellyfin/secrets/api_key.txt.example" # pragma: allowlist secret
 readonly AUDIOBOOKSHELF_API_KEY_FILE="configs/audiobookshelf/secrets/api_key.txt"         # pragma: allowlist secret
+# The optional defaults this script has set up, one key a line (#611).
+# Wiring the stack needs (download clients, Prowlarr applications, keys) is
+# repaired on every run; a default seeded for convenience is created once,
+# recorded here, and never again, so one a user removed stays removed.
+# Removing its line seeds it again on the next run. make bootstrap starts the
+# file empty.
+readonly SEEDED_DEFAULTS_FILE="configs/.seeded-defaults"
+# Every optional default, by the key it is recorded under.
+readonly OPTIONAL_DEFAULTS=(prowlarr.indexer.internetarchive)
 readonly CLEANUPARR_API="http://127.0.0.1:${CLEANUPARR_HTTP_PORT}/cleanuparr/api"
 readonly CLEANUPARR_USERNAME="cleanuparr"
 readonly CLEANUPARR_PASSWORD_FILE="configs/cleanuparr/secrets/password.txt" # pragma: allowlist secret
@@ -257,6 +266,37 @@ retry() {
       beat=$((beat + 30))
     fi
   done
+}
+
+# Whether an optional default is recorded in SEEDED_DEFAULTS_FILE.
+seeded() {
+  [[ -f "$SEEDED_DEFAULTS_FILE" ]] && grep -qxF -- "$1" "$SEEDED_DEFAULTS_FILE"
+}
+
+# seed_once <label> <key> <command>...: sets up the optional default <key>
+# with <command> unless it is recorded, and records it once <command>
+# succeeds; a failure is left unrecorded, so the next run tries again. Jobs
+# run at once append whole short lines, which O_APPEND keeps apart.
+seed_once() {
+  local label="$1" key="$2"
+  shift 2
+  if seeded "$key"; then
+    echo "${label} ${key} was set up before and is not set up again; remove its line from ${SEEDED_DEFAULTS_FILE} to have it set up again."
+    return 0
+  fi
+  "$@" || return 1
+  echo "$key" >>"$SEEDED_DEFAULTS_FILE"
+}
+
+# An install from before the ledger has no SEEDED_DEFAULTS_FILE: its optional
+# defaults were set up on its earlier runs, and one missing now was removed
+# by hand, so every one is recorded and none set up again. Runs before the
+# background jobs. make bootstrap makes the file first, so a fresh install
+# sets them all up.
+adopt_seeded_defaults() {
+  [[ -e "$SEEDED_DEFAULTS_FILE" ]] && return 0
+  printf '%s\n' "${OPTIONAL_DEFAULTS[@]}" >"$SEEDED_DEFAULTS_FILE"
+  echo "[defaults] Recorded the optional defaults this install already had set up (${OPTIONAL_DEFAULTS[*]}) in ${SEEDED_DEFAULTS_FILE}; none is set up again, so one removed by hand stays removed."
 }
 
 # Every unit below (one app's first-run setup, one arr app's download client
@@ -2181,7 +2221,9 @@ wire_prowlarr_apps() {
   # them search PC/software content: LinuxTracker satisfied "have a legal
   # indexer" but never actually verified any app-to-app connection, since it
   # had nothing in common with what any arr app searches for.
-  ensure_prowlarr_indexer internetarchive "Internet Archive" "https://archive.org/" "$prowlarr_key"
+  # A default, set up once (#611): one removed by hand stays removed.
+  seed_once "[Prowlarr]" prowlarr.indexer.internetarchive \
+    ensure_prowlarr_indexer internetarchive "Internet Archive" "https://archive.org/" "$prowlarr_key" || true
   sync_prowlarr_indexers "$prowlarr_key"
 
   if [[ ${#PROWLARR_FAILED[@]} -gt 0 ]]; then
@@ -2329,6 +2371,7 @@ ensure_prowlarr_indexer() {
   else
     echo "[Prowlarr] Failed to add indexer '${display_name}'."
     PROWLARR_FAILED+=("indexer ${display_name}")
+    return 1
   fi
 }
 
@@ -2822,6 +2865,7 @@ ensure_lazylibrarian_settings
 ensure_ini_client_addresses lazylibrarian LazyLibrarian "$LAZYLIBRARIAN_INI" \
   "sab_host=https://${GLUETUN_SERVICES_IP}" "sab_port=${SABNZBD_HTTPS_PORT}" \
   "qbittorrent_host=https://${GLUETUN_SERVICES_IP}" "qbittorrent_port=${QBITTORRENT_HTTPS_PORT}"
+adopt_seeded_defaults
 start_job audiobookshelf ensure_audiobookshelf_setup
 start_job calibre ensure_calibre_server_users
 start_job calibre-web ensure_calibre_web_setup
