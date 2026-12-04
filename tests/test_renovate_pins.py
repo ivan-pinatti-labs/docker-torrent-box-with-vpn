@@ -422,6 +422,27 @@ def test_renovate_regex_matches_every_annotation():
     )
 
 
+def test_pytest_is_held_below_9_2():
+    """pytest 9.2.0 breaks pytest-xdist 3.8.0's --dist loadgroup, which the
+    rotation tier relies on (#446), so Renovate holds pytest below 9.2, and the
+    pins stay there. Lift both together, with the pytest-xdist release that
+    carries pytest-dev/pytest-xdist#1388."""
+    holds = [
+        rule.get("allowedVersions")
+        for rule in _renovate_config().get("packageRules", [])
+        if "pytest" in rule.get("matchPackageNames", []) and "allowedVersions" in rule
+    ]
+    assert holds == ["<9.2"]
+    for path in (
+        REPO_ROOT / "tests" / "requirements.txt",
+        REPO_ROOT / "tests" / "unit" / "requirements.in",
+    ):
+        [version] = re.findall(r"^pytest\s*==\s*(\S+)", path.read_text(), re.MULTILINE)
+        assert tuple(int(part) for part in version.split(".")[:2]) < (9, 2), (
+            f"{path.name} pins pytest {version}"
+        )
+
+
 @pytest.mark.parametrize("package", _package_rule_names())
 def test_package_rule_names_a_real_dependency(package):
     """A packageRules entry has to name a package some annotation declares, or
