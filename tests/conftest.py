@@ -767,10 +767,7 @@ def queue_caps_leave_room(downloads: int, uploads: int, total: int) -> bool:
 # .torrent file; a magnet link carries no such flag). Same shape as
 # QBITTORRENT_QUEUEING, with the keys as qBittorrent 5.1 and later spell them.
 # The URL alone does nothing with the switch off, which still looks
-# configured in the WebUI. The feed adds a WebTorrent tracker, and since
-# qBittorrent 5.3 each WebTorrent connection looks its STUN server up again,
-# with no cache: hundreds of DNS queries a minute through gluetun (#606). No
-# STUN server keeps the offers and drops the lookups.
+# configured in the WebUI.
 QBITTORRENT_TRACKER_LIST = [
     ("Session\\AddTrackersFromURLEnabled", "add_trackers_from_url_enabled", True),
     (
@@ -778,8 +775,18 @@ QBITTORRENT_TRACKER_LIST = [
         "add_trackers_url",
         "https://cf.trackerslist.com/best.txt",
     ),
-    ("Session\\WebTorrentSTUNServer", "webtorrent_stun_server", ""),
 ]
+
+# The feed adds a WebTorrent tracker, and since qBittorrent 5.3 each
+# WebTorrent connection looks its STUN server up again, with no cache, so DNS
+# queries through gluetun grow with the torrents (#606). The seed sets no STUN
+# server: the offers still go out, without the lookups. As (seed key, WebUI
+# preference, value).
+QBITTORRENT_WEBTORRENT_STUN = (
+    "Session\\WebTorrentSTUNServer",
+    "webtorrent_stun_server",
+    "",
+)
 
 
 # The file names qBittorrent.conf.example tells qBittorrent never to write

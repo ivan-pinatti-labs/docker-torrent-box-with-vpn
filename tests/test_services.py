@@ -10,6 +10,7 @@ from conftest import (
     QBITTORRENT_QUEUE_CAPS,
     QBITTORRENT_QUEUEING,
     QBITTORRENT_TRACKER_LIST,
+    QBITTORRENT_WEBTORRENT_STUN,
     SERVICES,
     classify_arr_health_response,
     is_download_client_unreachable,
@@ -317,6 +318,22 @@ def test_qbittorrent_adds_the_tracker_list(running_containers):
     expected = {name: value for _, name, value in QBITTORRENT_TRACKER_LIST}
     actual = {name: preferences.get(name) for name in expected}
     assert actual == expected, "qBittorrent's tracker list differs from its seed"
+
+
+def test_qbittorrent_has_no_webtorrent_stun_server(running_containers):
+    """qBittorrent runs with the empty STUN server its seed sets (#606).
+
+    Read live, as test_qbittorrent_adds_the_tracker_list is.
+    test_qbittorrent_seed_sets_no_webtorrent_stun_server checks the seed.
+    """
+    if not is_enabled("qbittorrent"):
+        pytest.skip("qbittorrent profile is disabled")
+    skip_if_not_running("qbittorrent", running_containers)
+
+    _, name, value = QBITTORRENT_WEBTORRENT_STUN
+    assert qbittorrent_preferences().get(name) == value, (
+        "qBittorrent still looks up a STUN server for every WebTorrent connection"
+    )
 
 
 def test_qbittorrent_excludes_executables(running_containers):

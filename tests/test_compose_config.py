@@ -13,6 +13,7 @@ from conftest import (
     QBITTORRENT_QUEUE_CAPS,
     QBITTORRENT_QUEUEING,
     QBITTORRENT_TRACKER_LIST,
+    QBITTORRENT_WEBTORRENT_STUN,
     SERVICES,
     cleanuparr_failed_import_patterns,
     nginx_map,
@@ -256,6 +257,20 @@ def test_qbittorrent_seed_adds_the_tracker_list(key, expected):
     )
 
     value = str(expected).lower() if isinstance(expected, bool) else expected
+    assert parser.get("BitTorrent", key) == value
+
+
+def test_qbittorrent_seed_sets_no_webtorrent_stun_server():
+    """No STUN server, so WebTorrent offers make no DNS lookups (#606)."""
+    parser = configparser.ConfigParser(strict=False, interpolation=None)
+    parser.optionxform = str
+    parser.read_string(
+        (
+            REPO_ROOT
+            / "configs/qbittorrent/config/qBittorrent/qBittorrent.conf.example"
+        ).read_text()
+    )
+    key, _, value = QBITTORRENT_WEBTORRENT_STUN
     assert parser.get("BitTorrent", key) == value
 
 
