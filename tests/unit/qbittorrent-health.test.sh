@@ -153,6 +153,23 @@ check STUB_LOGIN=000
 result "takes a login that did not answer as no refusal" "${ok}"
 
 fresh
+check STUB_LOGIN=204 STUB_SID=no
+[[ "${__status}" -eq 0 && ! -e "${__state}/login-refused" ]] && ok=yes || ok=no
+result "keeps no refusal for a 204 whose session cookie it could not keep" "${ok}"
+
+# The fingerprint keeps the two secrets apart: abc + def is not
+# abcd + ef.
+fresh
+printf 'abc' >"${__secrets}/qbittorrent_username"
+printf 'def' >"${__secrets}/qbittorrent_password"
+check STUB_LOGIN=401
+printf 'abcd' >"${__secrets}/qbittorrent_username"
+printf 'ef' >"${__secrets}/qbittorrent_password"
+check
+[[ "${__status}" -eq 0 && "$(requests)" == "${__all}" ]] && ok=yes || ok=no
+result "tells moved characters between the secrets apart" "${ok}"
+
+fresh
 check STUB_LOGIN=403
 [[ "${__status}" -eq 0 && ! -e "${__state}/login-refused" ]] && ok="$(said "gave no session (HTTP 403")" || ok=no
 result "keeps no refusal for a banned address, which expires" "${ok}"

@@ -115,8 +115,10 @@ to tun0`). A qBittorrent bound to no interface is left as it is. With port
 forwarding off (a provider set up by hand), gluetun runs no command on a
 reconnect, and nothing re-binds it. Either way, should qBittorrent stay
 disconnected for about five minutes, its healthcheck
-(`scripts/qbittorrent-health.sh`) turns it unhealthy, and the qBittorrent
-Disconnected alert fires.
+(`scripts/qbittorrent-health.sh`) turns it unhealthy. With the
+observability stack and the qBittorrent exporter on, the qBittorrent
+Disconnected alert fires as well, about seven minutes in (a five minute
+window, then two minutes pending; docs/observability/ALERTING.md).
 
 gluetun's health check dials `HEALTH_TARGET_ADDRESSES` through the tunnel and
 restarts the VPN as soon as a check fails. Its default targets are host names,

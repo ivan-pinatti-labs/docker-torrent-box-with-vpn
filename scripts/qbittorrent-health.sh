@@ -56,7 +56,11 @@ if [[ -L "${state}" || ! -d "${state}" || "$(stat -c %u "${state}")" != "$(id -u
 fi
 
 # Which secrets the last refused login used: none is tried again until they change.
-fingerprint="$(cat "${secrets}/qbittorrent_username" "${secrets}/qbittorrent_password" | sha256sum | cut -d ' ' -f 1)"
+fingerprint="$({
+  cat "${secrets}/qbittorrent_username"
+  printf '\0'
+  cat "${secrets}/qbittorrent_password"
+} | sha256sum | cut -d ' ' -f 1)"
 if [[ -f "${refused}" && ! -L "${refused}" && "$(head -n 1 "${refused}")" == "${fingerprint}" ]]; then
   exit 0
 fi
@@ -73,8 +77,9 @@ code="$(request --cookie-jar "${jar}" --output /dev/null --write-out '%{http_cod
 # no refusal. 403 is a banned address, which expires, so it is not kept.
 if [[ "${finished}" -eq 0 && "${code}" == 2* ]] && grep -q 'SID' "${jar}"; then
   rm -f "${refused}"
-elif [[ "${finished}" -eq 0 && ("${code}" == 2* || "${code}" == 401) ]]; then
-  # 200 with no session is a wrong password before 5.2.2; 401 after.
+elif [[ "${finished}" -eq 0 && ("${code}" == 200 || "${code}" == 401) ]]; then
+  # 200 with no session is a wrong password before 5.2.2, 401 one after; a
+  # 204 with no session (a cookie jar that could not be written) is neither.
   echo "${fingerprint}" >"${refused}"
   echo "qBittorrent refused the health check's login; checking only the WebUI until the secrets change"
   exit 0

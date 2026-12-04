@@ -202,9 +202,10 @@ while :; do
     qbt --post-data="json=%7B%22listen_port%22%3A${port}%7D" "${base_url}/app/setPreferences" || status=$?
     # Decided before the logout, which replaces the saved status line.
     if [ "$status" -eq 0 ]; then
-      echo "[PORTFWD] qBittorrent listen port set to ${port}"
       rebind
       logout
+      # Last, once nothing else runs: the tests wait for it.
+      echo "[PORTFWD] qBittorrent listen port set to ${port}"
       exit 0
     fi
     if ! retryable "$status"; then
