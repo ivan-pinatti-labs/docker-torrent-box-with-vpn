@@ -300,6 +300,12 @@ result "tries the re-bind three times, then reports it, keeping the port" "${ok}
 [[ "$(cat "${__scratch}/pending")" == tun0 ]] && ok=yes || ok=no
 result "remembers the binding it could not set back" "${ok}"
 
+# With nowhere to note the binding, it is not cleared at all.
+worker STUB_INTERFACE=tun0 QBITTORRENT_REBIND_PENDING="${__scratch}/no/such/dir/pending"
+[[ "${__status}" -eq 0 && "$(grep --count current_network_interface "${__requests}" || true)" == 0 ]] &&
+  ok="$(said "so its binding is left as it is")" || ok=no
+result "clears no binding it could not note" "${ok}"
+
 # qBittorrent now reports no binding; the next run sets back the one it lost.
 worker
 [[ "${__status}" -eq 0 && ! -e "${__scratch}/pending" ]] &&

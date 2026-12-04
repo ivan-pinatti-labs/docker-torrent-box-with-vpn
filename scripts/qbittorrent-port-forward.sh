@@ -162,7 +162,10 @@ rebind() {
   esac
   # Kept until the binding is back, so a run that fails between clearing it
   # and setting it leaves the next run something to restore.
-  echo "$interface" >"$pending_file"
+  if ! echo "$interface" >"$pending_file"; then
+    echo "[PORTFWD] WARN: could not note ${interface} in ${pending_file}, so its binding is left as it is (not re-bound)"
+    return 0
+  fi
   tries=1
   until qbt --post-data="json=%7B%22current_network_interface%22%3A%22%22%7D" "${base_url}/app/setPreferences" &&
     qbt --post-data="json=%7B%22current_network_interface%22%3A%22${interface}%22%7D" "${base_url}/app/setPreferences"; do

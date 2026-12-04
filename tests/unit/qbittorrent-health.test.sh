@@ -22,7 +22,7 @@ __bin="${__scratch}/bin"
 __secrets="${__scratch}/secrets"
 __state="${__scratch}/state"
 __requests="${__scratch}/requests"
-mkdir -p "${__bin}" "${__secrets}"
+mkdir -p "${__bin}" "${__secrets}" "${__scratch}/tmp"
 
 # STUB_WEBUI=down fails the WebUI page. STUB_LOGIN is the login's HTTP status
 # (204, as qBittorrent 5.2.2 and later answer a good one, by default) and
@@ -50,6 +50,7 @@ case "${path}" in
     printf 'qbt\tFALSE\t/\tTRUE\t0\tQBT_SID_8443\tabc\n' >"${jar}"
   fi
   printf '%s' "${STUB_LOGIN:-204}"
+  exit "${STUB_LOGIN_EXIT:-0}"
   ;;
 /api/v2/transfer/info)
   if [[ "${STUB_STATUS:-connected}" == none ]]; then
@@ -68,7 +69,7 @@ check() {
   : >"${__requests}"
   __status=0
   env PATH="${__bin}:${PATH}" STUB_REQUESTS="${__requests}" \
-    QBITTORRENT_SECRETS_DIR="${__secrets}" QBITTORRENT_HEALTH_STATE="${__state}" \
+    QBITTORRENT_SECRETS_DIR="${__secrets}" QBITTORRENT_HEALTH_STATE="${__state}" TMPDIR="${__scratch}/tmp" \
     "$@" bash "${__script}" https://192.0.2.10:8443 >"${__scratch}/out" 2>&1 || __status=$?
 }
 
@@ -106,7 +107,7 @@ check
 result "is healthy when connected, and logs out" "${ok}"
 grep --quiet --fixed-strings "/api/v2/auth/login username=admin&password=p&ss w+rd" "${__requests}" && ok=yes || ok=no
 result "logs in with the first line of each secret" "${ok}"
-[[ -z "$(find "${__scratch}" -newer "${__requests}" -type f -name 'tmp.*' 2>/dev/null)" ]] && ok=yes || ok=no
+[[ -z "$(ls -A "${__scratch}/tmp")" ]] && ok=yes || ok=no
 result "leaves no copy of the secrets or the session behind" "${ok}"
 
 fresh
@@ -148,8 +149,18 @@ result "takes a 401 as a refusal" "${ok}"
 
 fresh
 check STUB_LOGIN=000
-[[ "${__status}" -eq 0 && ! -e "${__state}/login-refused" ]] && ok="$(said "login did not answer (HTTP 000)")" || ok=no
+[[ "${__status}" -eq 0 && ! -e "${__state}/login-refused" ]] && ok="$(said "login gave no session (HTTP 000, curl exit 0)")" || ok=no
 result "takes a login that did not answer as no refusal" "${ok}"
+
+fresh
+check STUB_LOGIN=403
+[[ "${__status}" -eq 0 && ! -e "${__state}/login-refused" ]] && ok="$(said "gave no session (HTTP 403")" || ok=no
+result "keeps no refusal for a banned address, which expires" "${ok}"
+
+fresh
+check STUB_LOGIN=200 STUB_SID=no STUB_LOGIN_EXIT=28
+[[ "${__status}" -eq 0 && ! -e "${__state}/login-refused" ]] && ok="$(said "curl exit 28")" || ok=no
+result "keeps no refusal for a login that timed out after its status line" "${ok}"
 
 fresh
 chmod 000 "${__secrets}/qbittorrent_password"

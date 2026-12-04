@@ -65,26 +65,25 @@ jar="$(mktemp)"
 trap 'rm -f "${jar}"' EXIT
 # The first line of each secret, without its newline, so a hand edited file
 # with a trailing newline logs in as well.
-code="$(request --cookie-jar "${jar}" --output /dev/null --write-out '%{http_code}' \
-  --data-urlencode "username@"<(head -n 1 "${secrets}/qbittorrent_username" | tr -d '\n') \
-  --data-urlencode "password@"<(head -n 1 "${secrets}/qbittorrent_password" | tr -d '\n') \
-  "${base}/api/v2/auth/login")"
+finished=0
+code="$(request --cookie-jar "${jar}" --output /dev/null --write-out '%{http_code}' --data-urlencode "username@"<(head -n 1 "${secrets}/qbittorrent_username" | tr -d '\n') --data-urlencode "password@"<(head -n 1 "${secrets}/qbittorrent_password" | tr -d '\n') "${base}/api/v2/auth/login")" || finished=$?
 # qBittorrent 5.2.2 and later answer a good login with 204 and no body; every
-# version sets the session cookie (SID, or QBT_SID_<port> from 5.2.2).
-if [[ "${code}" == 2* ]] && grep -q 'SID' "${jar}"; then
+# version sets the session cookie (SID, or QBT_SID_<port> from 5.2.2). Only an
+# answer curl received whole counts: a status line followed by a timeout is
+# no refusal. 403 is a banned address, which expires, so it is not kept.
+if [[ "${finished}" -eq 0 && "${code}" == 2* ]] && grep -q 'SID' "${jar}"; then
   rm -f "${refused}"
-elif [[ "${code}" == 2* || "${code}" == 401 || "${code}" == 403 ]]; then
-  # 200 with no session is a wrong password before 5.2.2; 401 and 403 after.
+elif [[ "${finished}" -eq 0 && ("${code}" == 2* || "${code}" == 401) ]]; then
+  # 200 with no session is a wrong password before 5.2.2; 401 after.
   echo "${fingerprint}" >"${refused}"
   echo "qBittorrent refused the health check's login; checking only the WebUI until the secrets change"
   exit 0
 else
-  echo "qBittorrent's login did not answer (HTTP ${code}); checking only the WebUI this time"
+  echo "qBittorrent's login gave no session (HTTP ${code}, curl exit ${finished}); checking only the WebUI this time"
   exit 0
 fi
 
-status="$(request --cookie "${jar}" "${base}/api/v2/transfer/info" |
-  sed -n 's/.*"connection_status":"\([^"]*\)".*/\1/p')"
+status="$(request --cookie "${jar}" "${base}/api/v2/transfer/info" | sed -n 's/.*"connection_status":"\([^"]*\)".*/\1/p')"
 request --cookie "${jar}" --data '' --output /dev/null "${base}/api/v2/auth/logout"
 
 case "${status}" in
