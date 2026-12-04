@@ -753,6 +753,15 @@
       groupSlug: "test-dependencies",
       addLabels: ["python"],
     },
+    // pytest 9.2.0 breaks pytest-xdist 3.8.0's --dist loadgroup, which the
+    // rotation tier relies on (#446); the fix is merged upstream
+    // (pytest-dev/pytest-xdist#1388) but in no release yet. Held below 9.2
+    // so the rest of the group still moves; lift this with the xdist release
+    // that carries the fix.
+    {
+      matchPackageNames: ["pytest"],
+      allowedVersions: "<9.2",
+    },
     // pip_requirements' own default pattern matches any requirements.txt,
     // both locks included, where it would bump a version line and leave that
     // package's hashes stale, so the next install fails its hash check.

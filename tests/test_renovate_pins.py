@@ -306,8 +306,19 @@ def _package_rule_names() -> list[str]:
     return sorted(names)
 
 
+# The Python requirement files Renovate's pip managers keep, where a package
+# is named by its pin (`pytest==9.1.1`) rather than by an annotation.
+PIP_REQUIREMENTS = [
+    REPO_ROOT / "tests" / "requirements.txt",
+    REPO_ROOT / "tests" / "unit" / "requirements.txt",
+    REPO_ROOT / "scripts" / "requirements.txt",
+]
+PIP_PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==", re.MULTILINE)
+
+
 def _annotated_dependency_names() -> set[str]:
-    """Every depName any `# renovate:` annotation in the repository declares."""
+    """Every depName any `# renovate:` annotation in the repository declares,
+    and every package a requirement file pins."""
     sources = [
         VERSIONS_FILE,
         PRE_COMMIT_CONFIG,
@@ -317,6 +328,8 @@ def _annotated_dependency_names() -> set[str]:
     declared = set()
     for path in sources:
         declared.update(ANNOTATION.findall(path.read_text()))
+    for path in PIP_REQUIREMENTS:
+        declared.update(PIP_PIN.findall(path.read_text()))
     return declared
 
 
