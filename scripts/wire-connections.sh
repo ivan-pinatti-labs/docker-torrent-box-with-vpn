@@ -135,6 +135,8 @@ readonly AUDIOBOOKSHELF_API_KEY_FILE="configs/audiobookshelf/secrets/api_key.txt
 readonly SEEDED_DEFAULTS_FILE="configs/.seeded-defaults"
 # Every optional default, by the key it is recorded under.
 readonly OPTIONAL_DEFAULTS=(prowlarr.indexer.internetarchive)
+# Set when that ledger could not be made (see adopt_seeded_defaults).
+SEEDED_DEFAULTS_UNKNOWN=0
 readonly CLEANUPARR_API="http://127.0.0.1:${CLEANUPARR_HTTP_PORT}/cleanuparr/api"
 readonly CLEANUPARR_USERNAME="cleanuparr"
 readonly CLEANUPARR_PASSWORD_FILE="configs/cleanuparr/secrets/password.txt" # pragma: allowlist secret
@@ -278,10 +280,19 @@ seeded() {
 # succeeds; a failure is left unrecorded, so the next run tries again. Jobs
 # run at once append whole short lines, which O_APPEND keeps apart.
 seed_once() {
-  local label="$1" key="$2"
+  local label="$1" key="$2" found=0
   shift 2
-  if seeded "$key"; then
+  # An install from before the ledger that could not record its defaults:
+  # which were removed by hand is unknown, so none is set up.
+  [[ "$SEEDED_DEFAULTS_UNKNOWN" -eq 0 ]] || return 0
+  seeded "$key" || found=$?
+  if [[ "$found" -eq 0 ]]; then
     echo "${label} ${key} was set up before and is not set up again; remove its line from ${SEEDED_DEFAULTS_FILE} to have it set up again."
+    return 0
+  elif [[ "$found" -ne 1 ]]; then
+    # grep could not read it: unknown is not "not recorded", or a default
+    # removed by hand would come back.
+    echo "${label} WARNING: could not read ${SEEDED_DEFAULTS_FILE}, so ${key} is not set up."
     return 0
   fi
   "$@" || return 1
@@ -298,7 +309,13 @@ seed_once() {
 # sets them all up.
 adopt_seeded_defaults() {
   [[ -e "$SEEDED_DEFAULTS_FILE" ]] && return 0
-  printf '%s\n' "${OPTIONAL_DEFAULTS[@]}" >"$SEEDED_DEFAULTS_FILE"
+  # A failure here must not stop the wiring the stack needs; with no ledger,
+  # seed_once finds nothing recorded, so it is said loudly.
+  if ! printf '%s\n' "${OPTIONAL_DEFAULTS[@]}" 2>/dev/null >"$SEEDED_DEFAULTS_FILE"; then
+    echo "[defaults] WARNING: could not create ${SEEDED_DEFAULTS_FILE}, so no optional default is set up this run."
+    SEEDED_DEFAULTS_UNKNOWN=1
+    return 0
+  fi
   echo "[defaults] Recorded the optional defaults this install already had set up (${OPTIONAL_DEFAULTS[*]}) in ${SEEDED_DEFAULTS_FILE}; none is set up again, so one removed by hand stays removed."
 }
 
