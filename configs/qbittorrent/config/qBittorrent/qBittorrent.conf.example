@@ -30,6 +30,7 @@ Session\TempPath=/downloads/incomplete/
 Session\TempPathEnabled=true
 Session\TorrentExportDirectory=/downloads/
 Session\UseAlternativeGlobalSpeedLimit=true
+Session\WebTorrentSTUNServer=
 
 [Core]
 AutoDeleteAddedTorrentFile=IfAdded
