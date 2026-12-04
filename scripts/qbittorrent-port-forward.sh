@@ -3,7 +3,9 @@
 # Copyright 2022 Ivan Pinatti
 #
 # gluetun's VPN_PORT_FORWARDING_UP_COMMAND (set in docker-compose-vpn.yml):
-# sets qBittorrent's listen port to the port the VPN forwarded. It runs inside
+# sets qBittorrent's listen port to the port the VPN forwarded, and makes a
+# qBittorrent bound to a network interface bind it again (see rebind). gluetun
+# runs it on every VPN (re)connect, after it has a port. It runs inside
 # gluetun, so it only uses what gluetun's image ships: GNU Wget, and BusyBox
 # tools, which take short options only (head -n, grep -q).
 #
@@ -136,6 +138,32 @@ retryable() {
 logout() {
   qbt --post-data='' "${base_url}/auth/logout" || true
 }
+# gluetun runs this after every VPN reconnect, and a reconnect inside its
+# container replaces tun0 without restarting anything. A qBittorrent bound to
+# tun0 (Advanced, Network interface) keeps the old one and stays disconnected
+# until restarted (#608), so a binding it has is set to none and back, which
+# makes it bind again. Nothing changes for one bound to no interface. The port
+# is applied by then; a failure here is reported and does not undo it.
+rebind() {
+  if ! qbt "${base_url}/app/preferences"; then
+    echo "[PORTFWD] WARN: could not read qBittorrent's preferences, its network interface was not re-bound"
+    return 0
+  fi
+  interface="$(sed -n 's/.*"current_network_interface":"\([^"]*\)".*/\1/p' "${work_dir}/reply")"
+  [ -n "$interface" ] || return 0
+  case "$interface" in
+  *[!A-Za-z0-9._-]*)
+    echo "[PORTFWD] WARN: network interface '${interface}' was not re-bound: not a name this script sends"
+    return 0
+    ;;
+  esac
+  if qbt --post-data="json=%7B%22current_network_interface%22%3A%22%22%7D" "${base_url}/app/setPreferences" &&
+    qbt --post-data="json=%7B%22current_network_interface%22%3A%22${interface}%22%7D" "${base_url}/app/setPreferences"; then
+    echo "[PORTFWD] qBittorrent re-bound to ${interface}"
+  else
+    echo "[PORTFWD] ERROR: re-binding qBittorrent to ${interface} failed; check Advanced, Network interface (the VPN kill switch still holds)"
+  fi
+}
 
 # One attempt is login, setPreferences and logout, under the lock. A failure
 # worth retrying at either step waits and starts the attempt over.
@@ -159,8 +187,9 @@ while :; do
     qbt --post-data="json=%7B%22listen_port%22%3A${port}%7D" "${base_url}/app/setPreferences" || status=$?
     # Decided before the logout, which replaces the saved status line.
     if [ "$status" -eq 0 ]; then
-      logout
       echo "[PORTFWD] qBittorrent listen port set to ${port}"
+      rebind
+      logout
       exit 0
     fi
     if ! retryable "$status"; then

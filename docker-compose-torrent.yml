@@ -77,9 +77,15 @@ services:
       - ${CERTIFICATES_FOLDER}:/certs:ro,z
       - ${CONFIG_FOLDER}/qbittorrent/config:/config:z
       - ${TORRENTS_FOLDER}:/data/torrents${DATA_VOLUME_FLAGS}
+      - ./scripts/qbittorrent-health.sh:/scripts/qbittorrent-health.sh:ro,z
+    # For the healthcheck's login: unhealthy when the WebUI does not answer,
+    # and when qBittorrent reports itself disconnected for over 5 minutes,
+    # which a VPN restart inside gluetun can leave it in (#608). See the
+    # script's header.
+    secrets: [qbittorrent_username, qbittorrent_password]
     healthcheck:
       <<: *healthcheck-defaults
-      test: curl --fail --insecure https://${GLUETUN_SERVICES_IP}:${QBITTORRENT_HTTPS_PORT}/ || exit 1
+      test: ["CMD", "bash", "/scripts/qbittorrent-health.sh", "https://${GLUETUN_SERVICES_IP}:${QBITTORRENT_HTTPS_PORT}"]
   jdownloader2:
     <<: *limit-downloaders
     image: docker.io/jlesage/jdownloader-2:${JDOWNLOADER2_VERSION}
