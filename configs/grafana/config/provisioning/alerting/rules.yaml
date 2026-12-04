@@ -894,18 +894,20 @@ groups:
             datasourceUid: prometheus
             model:
               # Firewalled is connected too (qBittorrent Firewalled covers it).
-              # Over the last 5 minutes, only the samples where the exporter
-              # reached qBittorrent count: when it cannot (down, or a stale
-              # password) both gauges read 0, and qBittorrent Down reports that.
-              # 1 if any counted sample was connected, 0 if none was. An
-              # unreachable qBittorrent for the whole window reads 1 (quiet,
-              # Down fires); once it answers again the rule re-checks. Empty
-              # only when qBittorrent answers but a gauge is missing, which
-              # noDataState NoData reports.
+              # Judged only while qBittorrent has answered its exporter in the
+              # last minute; then, over the last 5 minutes (at the 10 second
+              # scrape interval), only the samples where it answered count, as
+              # an unanswered scrape reads both gauges as 0. 1 if any counted
+              # sample was connected, 0 if none was. Not answering, or no
+              # exporter at all, reads 1: quiet, as qBittorrent Down reports
+              # it, and re-checked once qBittorrent answers again. Empty only
+              # when it answers but a gauge is missing, which NoData reports.
               expr: >-
-                max_over_time((max(qbittorrent_connected{job="qbittorrent"} + qbittorrent_firewalled{job="qbittorrent"})
-                and on() (max(qbittorrent_up{job="qbittorrent"}) == 1))[5m:1m])
-                or on() ((max(max_over_time(qbittorrent_up{job="qbittorrent"}[5m])) < 1) * 0 + 1)
+                (max_over_time((max(qbittorrent_connected{job="qbittorrent"} + qbittorrent_firewalled{job="qbittorrent"})
+                and on() (max(qbittorrent_up{job="qbittorrent"}) == 1))[5m:10s])
+                and on() (max(max_over_time(qbittorrent_up{job="qbittorrent"}[1m])) == 1))
+                or on() ((max(max_over_time(qbittorrent_up{job="qbittorrent"}[1m])) < 1) * 0 + 1)
+                or on() (absent_over_time(qbittorrent_up{job="qbittorrent"}[1m]) * 0 + 1)
               refId: A
               instant: true
               range: false
