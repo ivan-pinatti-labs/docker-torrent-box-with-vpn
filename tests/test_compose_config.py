@@ -642,7 +642,7 @@ def test_gluetun_health_check_needs_no_dns():
     )
     # make update adds the same line to an install seeded before it.
     migrate = (REPO_ROOT / "scripts/migrate-configs.py").read_text()
-    assert f'"HEALTH_TARGET_ADDRESSES={targets}"' in migrate
+    assert f'"{targets}"' in migrate
 
 
 # The services given longer than the default ten seconds between SIGTERM and

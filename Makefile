@@ -1108,8 +1108,9 @@ start: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_
 	@# Says so when .env still carries pins that override versions.env, the
 	@# reason a deployment that pulled would otherwise keep its old images.
 	@./scripts/migrate-versions.py --check
-	@# And when a seeded configs/<service>/.env lacks a setting its example gained.
-	@./scripts/migrate-configs.py --check
+	@# Adds a setting a seeded configs/<service>/.env lacks that its example
+	@# gained, so a pull and a start get it without `make update` (#607).
+	@CONFIG_FOLDER="$(CONFIG_FOLDER)" GLUETUN_HEALTH_TARGET_ADDRESSES="$(GLUETUN_HEALTH_TARGET_ADDRESSES)" ./scripts/migrate-configs.py
 	@echo "Generating Homepage's services.yaml for the currently enabled profiles..."
 	@./scripts/generate-homepage-services.py
 	@if [ "$(RUNTIME)" = "podman" ]; then \
@@ -1217,7 +1218,7 @@ migrate_versions:
 # seeded, keeping any value already set. Backs each changed file up first.
 # See scripts/migrate-configs.py.
 migrate_configs:
-	@./scripts/migrate-configs.py
+	@CONFIG_FOLDER="$(CONFIG_FOLDER)" GLUETUN_HEALTH_TARGET_ADDRESSES="$(GLUETUN_HEALTH_TARGET_ADDRESSES)" ./scripts/migrate-configs.py
 
 update_pre_commit:
 	@echo "Updating pre-commit hooks..."

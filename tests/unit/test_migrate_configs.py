@@ -6,18 +6,23 @@ read or written.
 
 import os
 import stat
+from pathlib import Path
 
 import pytest
 
 pytestmark = pytest.mark.unit
 
 SEEDED = "VPN_SERVICE_PROVIDER=protonvpn\nSERVER_COUNTRIES=Netherlands\n"  # pragma: allowlist secret
+DEFAULT = "HEALTH_TARGET_ADDRESSES=1.1.1.1:443,8.8.8.8:443\n"
+EXAMPLE = Path(__file__).resolve().parents[2] / "configs/gluetun/.env.example"
 
 
 @pytest.fixture
 def migrate(load_script, tmp_path, monkeypatch):
     module = load_script("migrate-configs.py")
     monkeypatch.setattr(module, "REPO_ROOT", tmp_path)
+    monkeypatch.delenv("CONFIG_FOLDER", raising=False)
+    monkeypatch.delenv("GLUETUN_HEALTH_TARGET_ADDRESSES", raising=False)
     return module
 
 
@@ -38,13 +43,13 @@ def test_adds_a_missing_setting_and_backs_the_file_up(migrate, gluetun_env, caps
     assert migrate.main([]) == 0
     text = gluetun_env.read_text()
     assert text.startswith(SEEDED)
-    assert text.endswith("HEALTH_TARGET_ADDRESSES=1.1.1.1:443,8.8.8.8:443\n")
+    assert text.endswith(DEFAULT)
     [backup] = backups(gluetun_env)
     assert backup.read_text() == SEEDED
+    # The backup is as private as the file, from the moment it exists.
+    assert stat.S_IMODE(backup.stat().st_mode) == 0o600
     assert stat.S_IMODE(gluetun_env.stat().st_mode) == 0o600
-    assert (
-        "configs/gluetun/.env: added HEALTH_TARGET_ADDRESSES" in capsys.readouterr().out
-    )
+    assert "added HEALTH_TARGET_ADDRESSES" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
@@ -53,7 +58,8 @@ def test_adds_a_missing_setting_and_backs_the_file_up(migrate, gluetun_env, caps
         "HEALTH_TARGET_ADDRESSES=10.0.0.1:443",
         "export HEALTH_TARGET_ADDRESSES=10.0.0.1:443",
         "  HEALTH_TARGET_ADDRESSES = 10.0.0.1:443",
-        "HEALTH_TARGET_ADDRESSES=",
+        "HEALTH_TARGET_ADDRESSES: 10.0.0.1:443",
+        'HEALTH_TARGET_ADDRESSES="10.0.0.1:443"',
     ],
 )
 def test_keeps_a_value_already_set(migrate, gluetun_env, line, capsys):
@@ -61,23 +67,76 @@ def test_keeps_a_value_already_set(migrate, gluetun_env, line, capsys):
     assert migrate.main([]) == 0
     assert gluetun_env.read_text() == SEEDED + line + "\n"
     assert backups(gluetun_env) == []
-    assert "No service .env is missing" in capsys.readouterr().out
+    assert capsys.readouterr().out == ""
 
 
-def test_a_commented_line_is_not_a_value(migrate, gluetun_env):
-    gluetun_env.write_text(SEEDED + "# HEALTH_TARGET_ADDRESSES=10.0.0.1:443\n")
+@pytest.mark.parametrize(
+    "line",
+    [
+        "# HEALTH_TARGET_ADDRESSES=10.0.0.1:443",
+        "HEALTH_TARGET_ADDRESSES=",
+        'HEALTH_TARGET_ADDRESSES=""',
+    ],
+)
+def test_a_comment_or_an_empty_value_is_no_value(migrate, gluetun_env, line):
+    # gluetun reads an empty value as unset, and uses its DNS based default.
+    gluetun_env.write_text(SEEDED + line + "\n")
     migrate.main([])
-    assert gluetun_env.read_text().endswith(
-        "HEALTH_TARGET_ADDRESSES=1.1.1.1:443,8.8.8.8:443\n"
+    assert gluetun_env.read_text().endswith(DEFAULT)
+
+
+def test_the_last_assignment_decides(migrate, gluetun_env):
+    gluetun_env.write_text(
+        SEEDED + "HEALTH_TARGET_ADDRESSES=10.0.0.1:443\nHEALTH_TARGET_ADDRESSES=\n"
     )
+    migrate.main([])
+    assert gluetun_env.read_text().endswith(DEFAULT)
 
 
-def test_runs_once(migrate, gluetun_env):
+def test_carries_over_the_value_an_earlier_release_read_from_dotenv(
+    migrate, gluetun_env, monkeypatch
+):
+    monkeypatch.setenv("GLUETUN_HEALTH_TARGET_ADDRESSES", "9.9.9.9:443")
+    migrate.main([])
+    assert gluetun_env.read_text().endswith("HEALTH_TARGET_ADDRESSES=9.9.9.9:443\n")
+
+
+def test_follows_config_folder(migrate, tmp_path, monkeypatch):
+    elsewhere = tmp_path / "srv/configs/gluetun/.env"
+    elsewhere.parent.mkdir(parents=True)
+    elsewhere.write_text(SEEDED)
+    monkeypatch.setenv("CONFIG_FOLDER", str(tmp_path / "srv/configs"))
+    migrate.main([])
+    assert elsewhere.read_text().endswith(DEFAULT)
+
+
+def test_a_relative_config_folder_is_the_checkouts(migrate, gluetun_env, monkeypatch):
+    monkeypatch.setenv("CONFIG_FOLDER", "./configs")
+    migrate.main([])
+    assert gluetun_env.read_text().endswith(DEFAULT)
+
+
+def test_writes_through_a_symlink(migrate, tmp_path):
+    managed = tmp_path / "managed.env"
+    managed.write_text(SEEDED)
+    link = tmp_path / "configs/gluetun/.env"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(managed)
+    migrate.main([])
+    assert link.is_symlink()
+    assert managed.read_text().endswith(DEFAULT)
+    [backup] = backups(link)
+    assert backup.read_text() == SEEDED
+
+
+def test_runs_once(migrate, gluetun_env, capsys):
     migrate.main([])
     once = gluetun_env.read_text()
+    capsys.readouterr()
     migrate.main([])
     assert gluetun_env.read_text() == once
     assert len(backups(gluetun_env)) == 1
+    assert capsys.readouterr().out == ""
 
 
 def test_ends_an_unterminated_last_line_first(migrate, gluetun_env):
@@ -91,31 +150,36 @@ def test_ends_an_unterminated_last_line_first(migrate, gluetun_env):
 def test_an_empty_file_gains_the_setting(migrate, gluetun_env):
     gluetun_env.write_text("")
     migrate.main([])
-    assert gluetun_env.read_text().endswith(
-        "HEALTH_TARGET_ADDRESSES=1.1.1.1:443,8.8.8.8:443\n"
-    )
+    assert gluetun_env.read_text().endswith(DEFAULT)
 
 
 def test_check_changes_nothing(migrate, gluetun_env, capsys):
     assert migrate.main(["--check"]) == 0
     assert gluetun_env.read_text() == SEEDED
     assert backups(gluetun_env) == []
-    assert (
-        "configs/gluetun/.env would gain HEALTH_TARGET_ADDRESSES"
-        in capsys.readouterr().out
-    )
+    assert "lacks HEALTH_TARGET_ADDRESSES" in capsys.readouterr().out
+
+
+def test_check_is_quiet_when_nothing_is_missing(migrate, gluetun_env, capsys):
+    gluetun_env.write_text(SEEDED + "HEALTH_TARGET_ADDRESSES=10.0.0.1:443\n")
+    assert migrate.main(["--check"]) == 0
+    assert capsys.readouterr().out == ""
 
 
 def test_leaves_an_install_without_the_file_alone(migrate, tmp_path, capsys):
     # Not bootstrapped yet: seeding copies the example, which has the line.
     assert migrate.main([]) == 0
     assert not (tmp_path / "configs").exists()
-    assert "No service .env is missing" in capsys.readouterr().out
+    assert capsys.readouterr().out == ""
 
 
 def test_a_failed_write_leaves_the_file_whole(migrate, gluetun_env, monkeypatch):
+    real = os.replace
+
     def broken(source, destination):
-        raise OSError("disk full")
+        if Path(destination) == gluetun_env:
+            raise OSError("disk full")
+        real(source, destination)
 
     monkeypatch.setattr(migrate.os, "replace", broken)
     with pytest.raises(OSError):
@@ -126,18 +190,8 @@ def test_a_failed_write_leaves_the_file_whole(migrate, gluetun_env, monkeypatch)
     assert left == [".env"]
 
 
-def test_the_appended_lines_match_the_example(migrate):
+def test_the_appended_value_is_the_examples(migrate):
     """What it appends is the example's own setting, so the two cannot drift."""
-    example = (
-        migrate.Path(__file__).resolve().parents[2] / "configs/gluetun/.env.example"
-    ).read_text()
-    [(relative, name, added)] = migrate.ADDED
-    assert relative == "configs/gluetun/.env"
-    assert added[-1] in example.splitlines()
-    assert added[-1].startswith(f"{name}=")
-
-
-def test_check_is_quiet_when_nothing_is_missing(migrate, gluetun_env, capsys):
-    gluetun_env.write_text(SEEDED + "HEALTH_TARGET_ADDRESSES=10.0.0.1:443\n")
-    assert migrate.main(["--check"]) == 0
-    assert capsys.readouterr().out == ""
+    [added] = migrate.ADDED
+    assert (added.service, added.name) == ("gluetun", "HEALTH_TARGET_ADDRESSES")
+    assert added.lines()[-1] in EXAMPLE.read_text().splitlines()

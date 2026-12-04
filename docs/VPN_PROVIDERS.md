@@ -110,9 +110,11 @@ restarts the VPN as soon as a check fails. Its default targets are host names,
 looked up first, so a slow DNS lookup right after a reconnect failed the check
 and restarted the VPN again every 6 seconds (#607). `configs/gluetun/.env`
 sets addresses instead (`1.1.1.1:443,8.8.8.8:443`), and a VPN that blocks
-those sets its own there. The file is seeded once, so `make update` adds the
-line to an install seeded before it (`make migrate_configs`), and leaves a
-value already set alone. gluetun takes it the next time its container is
+those sets its own there. The file is seeded once, so `make start` and `make
+update` add the line to an install seeded before it (`make migrate_configs`),
+and leave a value already set alone; a value set in `.env` as
+`GLUETUN_HEALTH_TARGET_ADDRESSES`, as an earlier release read it, is the one
+they carry over. gluetun takes it the next time its container is
 created. Its periodic ICMP check pings `HEALTH_ICMP_TARGET_IPS`, by default the
 same two addresses; a VPN that drops them sets that in the same file.
 
