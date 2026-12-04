@@ -195,3 +195,49 @@ def test_the_appended_value_is_the_examples(migrate):
     [added] = migrate.ADDED
     assert (added.service, added.name) == ("gluetun", "HEALTH_TARGET_ADDRESSES")
     assert added.lines()[-1] in EXAMPLE.read_text().splitlines()
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'HEALTH_TARGET_ADDRESSES="" # use the default',
+        "HEALTH_TARGET_ADDRESSES= # unset",
+    ],
+)
+def test_a_comment_after_an_empty_value_is_no_value(migrate, gluetun_env, line):
+    gluetun_env.write_text(SEEDED + line + "\n")
+    migrate.main([])
+    assert gluetun_env.read_text().endswith(DEFAULT)
+
+
+def test_an_unclosed_quote_is_read_to_the_end(migrate, gluetun_env):
+    gluetun_env.write_text(SEEDED + 'HEALTH_TARGET_ADDRESSES="10.0.0.1:443\n')
+    migrate.main([])
+    assert backups(gluetun_env) == []
+
+
+def test_a_quoted_config_folder(migrate, gluetun_env, monkeypatch):
+    monkeypatch.setenv("CONFIG_FOLDER", "'./configs'")
+    migrate.main([])
+    assert gluetun_env.read_text().endswith(DEFAULT)
+
+
+def test_owner_only_where_the_group_cannot_be_kept(migrate, gluetun_env, monkeypatch):
+    os.chmod(gluetun_env, 0o640)
+
+    def refused(*args):
+        raise PermissionError("not a member")
+
+    monkeypatch.setattr(migrate.os, "chown", refused)
+    migrate.main([])
+    [backup] = backups(gluetun_env)
+    assert stat.S_IMODE(backup.stat().st_mode) == 0o600
+    assert stat.S_IMODE(gluetun_env.stat().st_mode) == 0o600
+
+
+def test_keeps_the_group_and_its_mode(migrate, gluetun_env):
+    os.chmod(gluetun_env, 0o640)
+    group = gluetun_env.stat().st_gid
+    migrate.main([])
+    assert gluetun_env.stat().st_gid == group
+    assert stat.S_IMODE(gluetun_env.stat().st_mode) == 0o640

@@ -20,8 +20,9 @@ Usage: scripts/migrate-configs.py [--check]
 
 --check reports what would change and changes nothing. Either way it says
 nothing when nothing is missing. `make start`, `make migrate_configs` and
-`make update` run it for real; gluetun takes what it adds when its container
-is next created, which `make start` and `make update` do after it.
+`make update` run it for real. A container takes what it adds when it is next
+created: `make update` takes the stack down first, so it is; a `make start`
+on a container that already exists keeps it as it is until `make down`.
 """
 
 from __future__ import annotations
@@ -75,7 +76,8 @@ ADDED = [
 
 
 def config_folder() -> Path:
-    folder = Path(os.environ.get("CONFIG_FOLDER") or "configs")
+    # make keeps the quotes a .env value may carry (CONFIG_FOLDER='./configs').
+    folder = Path(os.environ.get("CONFIG_FOLDER", "").strip().strip("\"'") or "configs")
     return folder if folder.is_absolute() else REPO_ROOT / folder
 
 
@@ -84,16 +86,30 @@ def sets(lines: list[str], name: str) -> bool:
     The last assignment wins, and an empty one is no value: gluetun reads it
     as unset and uses its own default."""
     values = [m["value"] for line in lines if (m := SETTING_LINE.match(line)) and m["name"] == name]
-    return bool(values) and values[-1].strip().strip("\"'") != ""
+    return bool(values) and unquoted(values[-1]) != ""
 
 
-def write_atomically(path: Path, text: str, mode: int) -> None:
-    """Write path with text and mode, never leaving it half written or, while
-    it is being written, readable beyond its owner."""
+def unquoted(value: str) -> str:
+    """A value as env_file reads it: inside its quotes, or up to a ` #` comment."""
+    value = value.strip()
+    if value[:1] in ("'", '"'):
+        end = value.find(value[0], 1)
+        return value[1:end] if end > 0 else value[1:]
+    return "" if value.startswith("#") else value.split(" #", 1)[0].strip()
+
+
+def write_atomically(path: Path, text: str, mode: int, group: int) -> None:
+    """Write path with text, mode and group, never leaving it half written or,
+    while it is written, readable beyond its owner. Where the group cannot be
+    kept, nobody but the owner gets to read it."""
     handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
         with os.fdopen(handle, "w") as stream:
             stream.write(text)
+        try:
+            os.chown(temporary, -1, group)
+        except OSError:
+            mode &= 0o700
         os.chmod(temporary, mode)
         os.replace(temporary, path)
     except BaseException:
@@ -125,12 +141,13 @@ def main(argv: list[str]) -> int:
         # A symlinked .env is changed where it points, and the link stays.
         target = path.resolve()
         original = target.read_text()
-        mode = target.stat().st_mode & 0o7777
+        status = target.stat()
+        mode, group = status.st_mode & 0o7777, status.st_gid
         text = original if not original or original.endswith("\n") else original + "\n"
         text += "".join(line + "\n" for added in entries for line in added.lines())
         backup = path.with_name(f"{path.name}.backup.{stamp}")
-        write_atomically(backup, original, mode)
-        write_atomically(target, text, mode)
+        write_atomically(backup, original, mode, group)
+        write_atomically(target, text, mode, group)
         print(f"{path}: added {names}; the previous file is at {backup.name}.")
     return 0
 

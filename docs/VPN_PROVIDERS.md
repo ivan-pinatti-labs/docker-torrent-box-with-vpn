@@ -114,9 +114,11 @@ those sets its own there. The file is seeded once, so `make start` and `make
 update` add the line to an install seeded before it (`make migrate_configs`),
 and leave a value already set alone; a value set in `.env` as
 `GLUETUN_HEALTH_TARGET_ADDRESSES`, as an earlier release read it, is the one
-they carry over. gluetun takes it the next time its container is
-created. Its periodic ICMP check pings `HEALTH_ICMP_TARGET_IPS`, by default the
-same two addresses; a VPN that drops them sets that in the same file.
+they carry over. gluetun takes it the next time its container is created:
+`make update` takes the stack down first, so it does; after a plain `make
+start`, run `make down` and `make start` once. Its periodic ICMP check pings
+`HEALTH_ICMP_TARGET_IPS`, by default the same two addresses; a VPN that drops
+them sets that in the same file.
 
 If upgrading from the old dedicated ProtonVPN container, do not delete the old
 values until they are migrated. Copy the legacy Proton WireGuard private key or
