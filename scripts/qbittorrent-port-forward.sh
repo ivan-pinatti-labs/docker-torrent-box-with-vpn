@@ -37,6 +37,7 @@ secrets_dir="${QBITTORRENT_SECRETS_DIR:-/run/secrets}"
 attempts="${QBITTORRENT_PORT_FORWARD_ATTEMPTS:-180}"
 delay="${QBITTORRENT_PORT_FORWARD_DELAY:-10}"
 lock_file="${QBITTORRENT_PORT_FORWARD_LOCK:-/tmp/qbittorrent-port-forward.lock}"
+pending_file="${QBITTORRENT_REBIND_PENDING:-/tmp/qbittorrent-rebind-pending}"
 # Both come from the stack's .env, which gluetun reads through its env_file.
 services_ip="${GLUETUN_SERVICES_IP:-}"
 https_port="${QBITTORRENT_HTTPS_PORT:-}"
@@ -150,6 +151,8 @@ rebind() {
     return 0
   fi
   interface="$(sed -n 's/.*"current_network_interface":"\([^"]*\)".*/\1/p' "${work_dir}/reply")"
+  # No binding now, but one an earlier run cleared and could not set back.
+  [ -n "$interface" ] || interface="$(head -n 1 "$pending_file" 2>/dev/null)"
   [ -n "$interface" ] || return 0
   case "$interface" in
   *[!A-Za-z0-9._-]*)
@@ -157,12 +160,21 @@ rebind() {
     return 0
     ;;
   esac
-  if qbt --post-data="json=%7B%22current_network_interface%22%3A%22%22%7D" "${base_url}/app/setPreferences" &&
-    qbt --post-data="json=%7B%22current_network_interface%22%3A%22${interface}%22%7D" "${base_url}/app/setPreferences"; then
-    echo "[PORTFWD] qBittorrent re-bound to ${interface}"
-  else
-    echo "[PORTFWD] ERROR: re-binding qBittorrent to ${interface} failed; check Advanced, Network interface (the VPN kill switch still holds)"
-  fi
+  # Kept until the binding is back, so a run that fails between clearing it
+  # and setting it leaves the next run something to restore.
+  echo "$interface" >"$pending_file"
+  tries=1
+  until qbt --post-data="json=%7B%22current_network_interface%22%3A%22%22%7D" "${base_url}/app/setPreferences" &&
+    qbt --post-data="json=%7B%22current_network_interface%22%3A%22${interface}%22%7D" "${base_url}/app/setPreferences"; do
+    if [ "$tries" -ge 3 ]; then
+      echo "[PORTFWD] ERROR: qBittorrent could not be bound to ${interface} again and may now listen on every interface; the next VPN reconnect tries again (the VPN kill switch still holds)"
+      return 0
+    fi
+    tries=$((tries + 1))
+    sleep "$delay"
+  done
+  rm -f "$pending_file"
+  echo "[PORTFWD] qBittorrent re-bound to ${interface}"
 }
 
 # One attempt is login, setPreferences and logout, under the lock. A failure

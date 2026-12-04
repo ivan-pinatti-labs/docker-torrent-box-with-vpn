@@ -111,8 +111,10 @@ which replaces `tun0` without restarting anything. A qBittorrent bound to
 disconnected until restarted (#608), so the same script, which gluetun runs
 again once the reconnected VPN has its port, sets that binding to none and
 back, and qBittorrent binds the new interface (`[PORTFWD] qBittorrent re-bound
-to tun0`). A qBittorrent bound to no interface is left as it is. Should it
-still be disconnected five minutes on, its healthcheck
+to tun0`). A qBittorrent bound to no interface is left as it is. With port
+forwarding off (a provider set up by hand), gluetun runs no command on a
+reconnect, and nothing re-binds it. Either way, should qBittorrent stay
+disconnected for about five minutes, its healthcheck
 (`scripts/qbittorrent-health.sh`) turns it unhealthy, and the qBittorrent
 Disconnected alert fires.
 

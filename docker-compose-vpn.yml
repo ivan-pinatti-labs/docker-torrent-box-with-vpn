@@ -7,11 +7,17 @@ x-limit-gluetun: &limit-gluetun
         memory: ${GLUETUN_MEMORY}
         cpus: "${GLUETUN_CPUS}"
 
+# The same copy docker-compose-torrent.yml declares, relabel included: with
+# several files, compose keeps the last declaration, and this file comes last,
+# so without it qBittorrent's healthcheck could not read the secrets on an
+# SELinux host (gluetun can, running with label=disable).
 secrets:
   qbittorrent_username:
     file: ./configs/qbittorrent/secrets/username.txt
+    x-podman.relabel: z
   qbittorrent_password:
     file: ./configs/qbittorrent/secrets/password.txt
+    x-podman.relabel: z
 
 services:
   gluetun:

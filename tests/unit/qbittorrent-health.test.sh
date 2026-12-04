@@ -8,7 +8,7 @@
 #
 # The script talks to qBittorrent only through curl, so curl is a stub first
 # on PATH that plays the WebUI from STUB_* variables and logs each request's
-# path. date is a stub too, so the grace period runs on a clock the cases set.
+# path and login body.
 
 set -o errexit
 set -o pipefail
@@ -24,24 +24,33 @@ __state="${__scratch}/state"
 __requests="${__scratch}/requests"
 mkdir -p "${__bin}" "${__secrets}"
 
-# STUB_WEBUI=down fails the WebUI page, STUB_LOGIN is the login's answer
-# (Ok. by default), STUB_STATUS the connection_status transfer/info reports
-# (STUB_STATUS=none answers with no such field).
+# STUB_WEBUI=down fails the WebUI page. STUB_LOGIN is the login's HTTP status
+# (204, as qBittorrent 5.2.2 and later answer a good one, by default) and
+# STUB_SID=no leaves out the session cookie. STUB_STATUS is the
+# connection_status transfer/info reports (none: no such field).
 cat >"${__bin}/curl" <<'STUB'
 #!/usr/bin/env bash
-url="" body=""
+url="" body="" jar="" code=""
 for arg in "$@"; do
   case "${arg}" in
   https://*) url="${arg}" ;;
+  --cookie-jar) jar=next ;;
   username@*) body="${body}username=$(cat "${arg#username@}")&" ;;
   password@*) body="${body}password=$(cat "${arg#password@}")" ;;
+  --write-out) code=next ;;
+  *) [[ "${jar}" == next ]] && jar="${arg}" ;;
   esac
 done
 path="${url#https://*:8443}"
 echo "${path} ${body}" >>"${STUB_REQUESTS}"
 case "${path}" in
 /) [[ "${STUB_WEBUI:-up}" == up ]] || exit 22 ;;
-/api/v2/auth/login) printf '%s' "${STUB_LOGIN:-Ok.}" ;;
+/api/v2/auth/login)
+  if [[ "${STUB_LOGIN:-204}" == 2* && "${STUB_SID:-yes}" == yes ]]; then
+    printf 'qbt\tFALSE\t/\tTRUE\t0\tQBT_SID_8443\tabc\n' >"${jar}"
+  fi
+  printf '%s' "${STUB_LOGIN:-204}"
+  ;;
 /api/v2/transfer/info)
   if [[ "${STUB_STATUS:-connected}" == none ]]; then
     printf '{"dht_nodes":0}'
@@ -51,11 +60,7 @@ case "${path}" in
   ;;
 esac
 STUB
-cat >"${__bin}/date" <<'STUB'
-#!/usr/bin/env bash
-echo "${STUB_NOW:-100000}"
-STUB
-chmod +x "${__bin}/curl" "${__bin}/date"
+chmod +x "${__bin}/curl"
 
 # Runs the check with the given extra environment; the state persists from
 # one call to the next until fresh() clears it.
@@ -64,14 +69,15 @@ check() {
   __status=0
   env PATH="${__bin}:${PATH}" STUB_REQUESTS="${__requests}" \
     QBITTORRENT_SECRETS_DIR="${__secrets}" QBITTORRENT_HEALTH_STATE="${__state}" \
-    QBITTORRENT_DISCONNECTED_GRACE=300 \
     "$@" bash "${__script}" https://192.0.2.10:8443 >"${__scratch}/out" 2>&1 || __status=$?
 }
 
 fresh() {
   rm -rf "${__state}"
+  rm -f "${__secrets}"/*
   printf 'admin\n' >"${__secrets}/qbittorrent_username"
   printf 'p&ss w+rd\n' >"${__secrets}/qbittorrent_password"
+  chmod 600 "${__secrets}"/*
 }
 
 result() {
@@ -92,12 +98,21 @@ requests() {
   cut --delimiter=' ' --fields=1 "${__requests}" | paste --serial --delimiters=' '
 }
 
+__all="/ /api/v2/auth/login /api/v2/transfer/info /api/v2/auth/logout"
+
 fresh
 check
-[[ "${__status}" -eq 0 && "$(requests)" == "/ /api/v2/auth/login /api/v2/transfer/info /api/v2/auth/logout" ]] && ok=yes || ok=no
+[[ "${__status}" -eq 0 && "$(requests)" == "${__all}" ]] && ok=yes || ok=no
 result "is healthy when connected, and logs out" "${ok}"
 grep --quiet --fixed-strings "/api/v2/auth/login username=admin&password=p&ss w+rd" "${__requests}" && ok=yes || ok=no
 result "logs in with the first line of each secret" "${ok}"
+[[ -z "$(find "${__scratch}" -newer "${__requests}" -type f -name 'tmp.*' 2>/dev/null)" ]] && ok=yes || ok=no
+result "leaves no copy of the secrets or the session behind" "${ok}"
+
+fresh
+check STUB_LOGIN=200
+[[ "${__status}" -eq 0 && "$(requests)" == "${__all}" ]] && ok=yes || ok=no
+result "takes a qBittorrent before 5.2.2's 200 login" "${ok}"
 
 fresh
 check STUB_STATUS=firewalled
@@ -105,37 +120,50 @@ check STUB_STATUS=firewalled
 result "counts firewalled as connected" "${ok}"
 
 fresh
+check STUB_STATUS=disconnected
+[[ "${__status}" -eq 1 ]] && ok="$(said "reports itself disconnected")" || ok=no
+result "fails while qBittorrent reports itself disconnected" "${ok}"
+
+fresh
 check STUB_WEBUI=down
 [[ "${__status}" -eq 1 && "$(requests)" == "/" ]] && ok="$(said "WebUI not answering at https://192.0.2.10:8443")" || ok=no
-result "is unhealthy when the WebUI does not answer" "${ok}"
+result "fails when the WebUI does not answer" "${ok}"
 
 fresh
-check STUB_STATUS=disconnected STUB_NOW=100000
-first=$__status
-check STUB_STATUS=disconnected STUB_NOW=100299
-within=$__status
-check STUB_STATUS=disconnected STUB_NOW=100300
-[[ "${first}" -eq 0 && "${within}" -eq 0 && "${__status}" -eq 1 ]] &&
-  ok="$(said "disconnected from the BitTorrent network for 300s")" || ok=no
-result "turns unhealthy once disconnected for the whole grace period" "${ok}"
-
-check STUB_STATUS=connected STUB_NOW=100400
-check STUB_STATUS=disconnected STUB_NOW=100500
-[[ "${__status}" -eq 0 ]] && ok=yes || ok=no
-result "starts the grace period over after a connection" "${ok}"
-
-fresh
-check STUB_LOGIN=Fails. STUB_NOW=100000
-refused=$__status
-[[ "${refused}" -eq 0 ]] && ok="$(said "refused the health check's login")" || ok=no
-result "falls back to the WebUI when the login is refused" "${ok}"
-check STUB_NOW=101799
+check STUB_LOGIN=200 STUB_SID=no
+[[ "${__status}" -eq 0 ]] && ok="$(said "refused the health check's login")" || ok=no
+result "takes a 200 with no session as a refusal" "${ok}"
+check STUB_STATUS=disconnected
 [[ "${__status}" -eq 0 && "$(requests)" == "/" ]] && ok=yes || ok=no
-result "does not log in again for half an hour" "${ok}"
-check STUB_NOW=101800
-[[ "${__status}" -eq 0 && "$(requests)" == "/ /api/v2/auth/login /api/v2/transfer/info /api/v2/auth/logout" && ! -e "${__state}/login-refused-at" ]] &&
-  ok=yes || ok=no
-result "logs in again after half an hour, and forgets the refusal" "${ok}"
+result "tries no other login with the same secrets" "${ok}"
+printf 'n3w\n' >"${__secrets}/qbittorrent_password"
+check
+[[ "${__status}" -eq 0 && "$(requests)" == "${__all}" && ! -e "${__state}/login-refused" ]] && ok=yes || ok=no
+result "logs in again once the secrets change, and forgets the refusal" "${ok}"
+
+fresh
+check STUB_LOGIN=401
+[[ "${__status}" -eq 0 && -e "${__state}/login-refused" ]] && ok=yes || ok=no
+result "takes a 401 as a refusal" "${ok}"
+
+fresh
+check STUB_LOGIN=000
+[[ "${__status}" -eq 0 && ! -e "${__state}/login-refused" ]] && ok="$(said "login did not answer (HTTP 000)")" || ok=no
+result "takes a login that did not answer as no refusal" "${ok}"
+
+fresh
+chmod 000 "${__secrets}/qbittorrent_password"
+check
+[[ "${__status}" -eq 0 && "$(requests)" == "/" ]] && ok="$(said "qbittorrent_password not readable")" || ok=no
+result "sends no login when a secret cannot be read" "${ok}"
+
+fresh
+mkdir -p "${__scratch}/elsewhere"
+ln -s "${__scratch}/elsewhere" "${__state}"
+check
+[[ "${__status}" -eq 0 && "$(requests)" == "/" ]] && ok="$(said "is not a directory this check owns")" || ok=no
+result "uses no state directory it does not own" "${ok}"
+rm -f "${__state}"
 
 fresh
 check STUB_STATUS=none

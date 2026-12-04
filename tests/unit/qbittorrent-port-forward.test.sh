@@ -107,7 +107,7 @@ worker() {
     GLUETUN_SERVICES_IP=192.0.2.10 QBITTORRENT_HTTPS_PORT=8443 \
     QBITTORRENT_SECRETS_DIR="${__secrets}" VPN_PORT_FORWARDING_STATUS_FILE="${__status_file}" \
     QBITTORRENT_PORT_FORWARD_ATTEMPTS=3 QBITTORRENT_PORT_FORWARD_DELAY=0 \
-    QBITTORRENT_PORT_FORWARD_LOCK="${__scratch}/lock" \
+    QBITTORRENT_PORT_FORWARD_LOCK="${__scratch}/lock" QBITTORRENT_REBIND_PENDING="${__scratch}/pending" \
     "$@" bash "${__script}" --worker 51413 >"${__scratch}/out" 2>&1 || __status=$?
 }
 
@@ -292,9 +292,20 @@ worker 'STUB_INTERFACE=tun0\"x'
   ok="$(said "was not re-bound: not a name this script sends")" || ok=no
 result "sends no interface name it did not expect" "${ok}"
 
+rm -f "${__scratch}/pending"
 worker STUB_INTERFACE=tun0 STUB_BIND_EXIT=8
-[[ "${__status}" -eq 0 ]] && ok="$(said "ERROR: re-binding qBittorrent to tun0 failed")" || ok=no
-result "reports a failed re-bind, keeping the port" "${ok}"
+[[ "${__status}" -eq 0 && "$(grep --count 'current_network_interface%22%3A%22tun0' "${__requests}")" -eq 3 ]] &&
+  ok="$(said "ERROR: qBittorrent could not be bound to tun0 again")" || ok=no
+result "tries the re-bind three times, then reports it, keeping the port" "${ok}"
+[[ "$(cat "${__scratch}/pending")" == tun0 ]] && ok=yes || ok=no
+result "remembers the binding it could not set back" "${ok}"
+
+# qBittorrent now reports no binding; the next run sets back the one it lost.
+worker
+[[ "${__status}" -eq 0 && ! -e "${__scratch}/pending" ]] &&
+  grep --quiet --fixed-strings '/app/setPreferences json=%7B%22current_network_interface%22%3A%22tun0%22%7D' "${__requests}" &&
+  ok="$(said "qBittorrent re-bound to tun0")" || ok=no
+result "sets back a binding an earlier run lost" "${ok}"
 
 if [[ "${__failures}" -gt 0 ]]; then
   echo "${__failures} failure(s)" >&2

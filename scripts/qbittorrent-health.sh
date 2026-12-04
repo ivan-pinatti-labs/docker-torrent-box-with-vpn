@@ -3,17 +3,24 @@
 # Copyright 2022 Ivan Pinatti
 #
 # qBittorrent's healthcheck (docker-compose-torrent.yml), run in its own
-# container. Unhealthy when the WebUI does not answer, as before, and also
-# when qBittorrent has reported itself disconnected from the BitTorrent
-# network for longer than the grace period: behind a VPN that works, a
-# qBittorrent left disconnected after gluetun restarted the VPN otherwise
-# looks healthy for days (#608). Connected and firewalled both count as
-# connected, as the qBittorrent Disconnected alert counts them.
+# container. It fails when the WebUI does not answer, as before, and also
+# while qBittorrent reports itself disconnected from the BitTorrent network:
+# behind a VPN that works, a qBittorrent left disconnected after gluetun
+# restarted the VPN otherwise looks healthy for days (#608). The healthcheck's
+# retries (5, a minute apart) turn that into unhealthy after about five
+# minutes, and a reconnect in between starts them over. Connected and
+# firewalled both count as connected, as the qBittorrent Disconnected alert
+# counts them.
 #
 # The connection state needs a login, with the qBittorrent secrets compose
-# mounts at /run/secrets. A refused login is not retried for half an hour:
-# qBittorrent bans an address after a few failed logins, and the port forward
-# script logs in from the same one. The check then rests on the WebUI alone.
+# mounts at /run/secrets, passed to curl through pipes, never written to
+# disk. qBittorrent bans an address after a few failed logins, and the port
+# forward script logs in from the same one, so once a login is refused no
+# other is tried until the secrets change; the check then rests on the WebUI
+# alone. That note is kept in a directory only root can write, since the
+# probe runs as root and qBittorrent's own process could otherwise plant one.
+#
+# Each request gets a short budget, so the four fit the healthcheck timeout.
 #
 # Usage: qbittorrent-health.sh <WebUI base URL, https://host:port>
 set -o nounset
@@ -21,63 +28,73 @@ set -o pipefail
 
 base="${1:?usage: qbittorrent-health.sh <WebUI base URL>}"
 secrets="${QBITTORRENT_SECRETS_DIR:-/run/secrets}"
-state="${QBITTORRENT_HEALTH_STATE:-/tmp/qbittorrent-health}"
-grace="${QBITTORRENT_DISCONNECTED_GRACE:-300}"
-pause=1800
-mkdir -p "${state}"
-since="${state}/disconnected-since"
-refused="${state}/login-refused-at"
-now="$(date +%s)"
+state="${QBITTORRENT_HEALTH_STATE:-/run/qbittorrent-health}"
+budget="${QBITTORRENT_HEALTH_REQUEST_SECONDS:-6}"
+refused="${state}/login-refused"
 
-if ! curl --silent --fail --insecure --max-time 8 --output /dev/null "${base}/"; then
+request() {
+  curl --silent --insecure --max-time "${budget}" "$@"
+}
+
+if ! request --fail --output /dev/null "${base}/"; then
   echo "WebUI not answering at ${base}"
   exit 1
 fi
 
-# The time the file holds, or none.
-recorded() {
-  [[ -f "$1" ]] && head -n 1 "$1"
-}
+for secret in qbittorrent_username qbittorrent_password; do
+  if [[ ! -r "${secrets}/${secret}" ]]; then
+    echo "${secrets}/${secret} not readable; checking only the WebUI"
+    exit 0
+  fi
+done
 
-if [[ -n "$(recorded "${refused}")" ]] && ((now - $(recorded "${refused}") < pause)); then
+# A directory a non root process can have made or replaced is not used.
+mkdir -p -m 700 "${state}" 2>/dev/null
+if [[ -L "${state}" || ! -d "${state}" || "$(stat -c %u "${state}")" != "$(id -u)" ]]; then
+  echo "${state} is not a directory this check owns; checking only the WebUI"
   exit 0
 fi
 
-work="$(mktemp -d)"
-trap 'rm -rf "${work}"' EXIT
+# Which secrets the last refused login used: none is tried again until they change.
+fingerprint="$(cat "${secrets}/qbittorrent_username" "${secrets}/qbittorrent_password" | sha256sum | cut -d ' ' -f 1)"
+if [[ -f "${refused}" && ! -L "${refused}" && "$(head -n 1 "${refused}")" == "${fingerprint}" ]]; then
+  exit 0
+fi
+
+jar="$(mktemp)"
+trap 'rm -f "${jar}"' EXIT
 # The first line of each secret, without its newline, so a hand edited file
 # with a trailing newline logs in as well.
-head -n 1 "${secrets}/qbittorrent_username" | tr -d '\n' >"${work}/username"
-head -n 1 "${secrets}/qbittorrent_password" | tr -d '\n' >"${work}/password"
-answer="$(curl --silent --insecure --max-time 8 --cookie-jar "${work}/jar" \
-  --data-urlencode "username@${work}/username" --data-urlencode "password@${work}/password" \
+code="$(request --cookie-jar "${jar}" --output /dev/null --write-out '%{http_code}' \
+  --data-urlencode "username@"<(head -n 1 "${secrets}/qbittorrent_username" | tr -d '\n') \
+  --data-urlencode "password@"<(head -n 1 "${secrets}/qbittorrent_password" | tr -d '\n') \
   "${base}/api/v2/auth/login")"
-if [[ "${answer}" != "Ok." ]]; then
-  echo "${now}" >"${refused}"
-  echo "qBittorrent refused the health check's login; checking only the WebUI for ${pause}s"
+# qBittorrent 5.2.2 and later answer a good login with 204 and no body; every
+# version sets the session cookie (SID, or QBT_SID_<port> from 5.2.2).
+if [[ "${code}" == 2* ]] && grep -q 'SID' "${jar}"; then
+  rm -f "${refused}"
+elif [[ "${code}" == 2* || "${code}" == 401 || "${code}" == 403 ]]; then
+  # 200 with no session is a wrong password before 5.2.2; 401 and 403 after.
+  echo "${fingerprint}" >"${refused}"
+  echo "qBittorrent refused the health check's login; checking only the WebUI until the secrets change"
+  exit 0
+else
+  echo "qBittorrent's login did not answer (HTTP ${code}); checking only the WebUI this time"
   exit 0
 fi
-rm -f "${refused}"
-status="$(curl --silent --insecure --max-time 8 --cookie "${work}/jar" "${base}/api/v2/transfer/info" |
-  jq --raw-output '.connection_status // empty' 2>/dev/null)"
-curl --silent --insecure --max-time 8 --cookie "${work}/jar" --data '' "${base}/api/v2/auth/logout" >/dev/null
+
+status="$(request --cookie "${jar}" "${base}/api/v2/transfer/info" |
+  sed -n 's/.*"connection_status":"\([^"]*\)".*/\1/p')"
+request --cookie "${jar}" --data '' --output /dev/null "${base}/api/v2/auth/logout"
 
 case "${status}" in
-connected | firewalled)
-  rm -f "${since}"
-  exit 0
-  ;;
+connected | firewalled) exit 0 ;;
 disconnected)
-  [[ -n "$(recorded "${since}")" ]] || echo "${now}" >"${since}"
-  age=$((now - $(recorded "${since}")))
-  if ((age >= grace)); then
-    echo "qBittorrent has been disconnected from the BitTorrent network for ${age}s"
-    exit 1
-  fi
-  exit 0
+  echo "qBittorrent reports itself disconnected from the BitTorrent network"
+  exit 1
   ;;
 *)
-  # No answer to read: the WebUI answered, so this is not an outage.
+  # The WebUI answered, so this is not an outage.
   echo "qBittorrent's connection state could not be read (got '${status}')"
   exit 0
   ;;
