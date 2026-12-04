@@ -442,7 +442,7 @@ set up just confirms it and moves on.
 ## Defaults set up once
 
 `make wire_connections` runs on every `make update`. What the stack needs
-to work (download clients, Prowlarr applications, keys) it sets up whenever
+to work (download clients, Prowlarr applications) it sets up whenever
 it is missing. A default it seeds only for convenience it sets up once, records in
 `configs/.seeded-defaults`, and never sets up again, so a default you remove
 by hand stays removed (#611). Today that is Prowlarr's Internet Archive

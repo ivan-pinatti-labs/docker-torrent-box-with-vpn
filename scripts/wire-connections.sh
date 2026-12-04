@@ -311,7 +311,11 @@ adopt_seeded_defaults() {
   [[ -e "$SEEDED_DEFAULTS_FILE" ]] && return 0
   # A failure here must not stop the wiring the stack needs; with no ledger,
   # seed_once finds nothing recorded, so it is said loudly.
-  if ! printf '%s\n' "${OPTIONAL_DEFAULTS[@]}" 2>/dev/null >"$SEEDED_DEFAULTS_FILE"; then
+  # Through a temporary file, so a write cut short (a full disk) never leaves
+  # a ledger that reads as "nothing recorded" on the next run.
+  if ! { printf '%s\n' "${OPTIONAL_DEFAULTS[@]}" 2>/dev/null >"${SEEDED_DEFAULTS_FILE}.new" &&
+    mv "${SEEDED_DEFAULTS_FILE}.new" "$SEEDED_DEFAULTS_FILE"; }; then
+    rm -f "${SEEDED_DEFAULTS_FILE}.new"
     echo "[defaults] WARNING: could not create ${SEEDED_DEFAULTS_FILE}, so no optional default is set up this run."
     SEEDED_DEFAULTS_UNKNOWN=1
     return 0
