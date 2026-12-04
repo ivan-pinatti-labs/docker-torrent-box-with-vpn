@@ -878,8 +878,13 @@ groups:
           severity: critical
         isPaused: false
 
+      # Named after what it reads, qBittorrent's own connection state: behind a
+      # working VPN, qBittorrent can stay disconnected on its own (#608). The
+      # uid keeps its old name so it stays the same rule; its alertname label
+      # is the title, so the rename starts a new alert instance (a pending one
+      # waits its 5 minutes again) and a matcher on the old title stops matching.
       - uid: gluetun-vpn-disconnected
-        title: Gluetun VPN Disconnected
+        title: qBittorrent Disconnected
         condition: C
         data:
           - refId: A
@@ -888,7 +893,8 @@ groups:
               to: 0
             datasourceUid: prometheus
             model:
-              expr: max(qbittorrent_connected{job="qbittorrent"})
+              # Firewalled is connected too (qBittorrent Firewalled covers it).
+              expr: max(qbittorrent_connected{job="qbittorrent"} + qbittorrent_firewalled{job="qbittorrent"})
               refId: A
               instant: true
               range: false
@@ -922,8 +928,8 @@ groups:
         execErrState: Error
         for: 5m
         annotations:
-          summary: "Gluetun VPN network is disconnected"
-          description: "qBittorrent reports no BitTorrent network connectivity (VPN tunnel may be down)."
+          summary: "qBittorrent is disconnected from the BitTorrent network"
+          description: "qBittorrent reports no BitTorrent network connectivity: the VPN tunnel may be down, or qBittorrent did not reconnect after gluetun restarted the VPN."
         labels:
           severity: critical
         isPaused: false
