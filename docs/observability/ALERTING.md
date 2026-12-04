@@ -28,7 +28,7 @@ Cleanuparr Alerts (5m).
 | Torrent Not Started > 3 Days | A torrent is queued (`queuedDL`) or waiting for metadata (`metaDL`, `forcedMetaDL`) with no activity for three days, or since it was added | 0 s (checked hourly) | warning |
 | qBittorrent DHT Nodes Low | DHT node count drops below 200 | 0 s (checked hourly) | warning |
 | Gluetun Container Down | Gluetun container state is not `running`, or no state is reported for it | 2 m | critical |
-| qBittorrent Disconnected | qBittorrent answers its exporter but reports no BitTorrent network connectivity: the VPN tunnel may be down, or qBittorrent did not reconnect after gluetun restarted the VPN. Quiet while qBittorrent Down fires, re-checked once qBittorrent answers again | 5 m | critical |
+| qBittorrent Disconnected | Every sample in the last 5 minutes where qBittorrent answered its exporter reports no BitTorrent network connectivity: the VPN tunnel may be down, or qBittorrent did not reconnect after gluetun restarted the VPN. Samples where it did not answer are left out (qBittorrent Down covers them), so it re-checks once qBittorrent answers again | 2 m, over a 5 minute window | critical |
 | Gluetun NAT PMP Port Lost | qBittorrent is firewalled, the forwarded-port lease may have expired | 15 m | warning |
 | qBittorrent Port Mismatch | qBittorrent's listen port is not the port gluetun forwards | 15 m | warning |
 | Import Failed > 6 Hours | An arr app has a finished download waiting in `importFailed` or `importBlocked` | 6 h | warning |

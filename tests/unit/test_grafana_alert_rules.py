@@ -76,14 +76,19 @@ def test_the_qbittorrent_connection_rule_is_named_for_qbittorrent():
     # (#609).
     rule = next(r for r in _rules() if r["uid"] == "gluetun-vpn-disconnected")
     # A firewalled qBittorrent is connected, and has a warning of its own.
-    # Read only while the exporter reaches qBittorrent: otherwise both gauges
-    # read 0, qBittorrent Down reports it, and the empty query stays quiet.
-    assert _exprs(rule) == [
-        'max(qbittorrent_connected{job="qbittorrent"}'
+    # Over 5 minutes, only samples where the exporter reached qBittorrent
+    # count (otherwise both gauges read 0 and qBittorrent Down reports it); a
+    # whole window unreachable reads as connected. A missing gauge while
+    # qBittorrent answers leaves the query empty, which NoData reports.
+    [expr] = _exprs(rule)
+    assert " ".join(expr.split()) == (
+        'max_over_time((max(qbittorrent_connected{job="qbittorrent"}'
         ' + qbittorrent_firewalled{job="qbittorrent"})'
-        ' and on() (max(qbittorrent_up{job="qbittorrent"}) == 1)'
-    ]
-    assert rule["noDataState"] == "OK"
+        ' and on() (max(qbittorrent_up{job="qbittorrent"}) == 1))[5m:1m])'
+        ' or on() ((max(max_over_time(qbittorrent_up{job="qbittorrent"}[5m])) < 1) * 0 + 1)'
+    )
+    assert rule["noDataState"] == "NoData"
+    assert rule["for"] == "2m"
     assert rule["title"] == "qBittorrent Disconnected"
     assert "gluetun" not in rule["annotations"]["summary"].lower()
 
