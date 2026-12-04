@@ -88,8 +88,11 @@ export APPS_SUBNET APPS_DYNAMIC_IP_RANGE NGINX_APPS_IP NGINX_SERVICES_IP \
 	CRON_CALIBRE_CHECKER_CPUS CRON_CALIBRE_CHECKER_MEMORY CALIBRE_CHECK_INTERVAL_SECONDS \
 	CALIBRE_CHECK_URL
 # scripts/migrate-configs.py reads these from its environment. Exported, not
-# written into the recipe, so a .env value is never parsed as shell.
-export CONFIG_FOLDER GLUETUN_HEALTH_TARGET_ADDRESSES
+# written into the recipe, so a .env value is never parsed as shell, and
+# under names of their own: compose reads CONFIG_FOLDER from .env itself,
+# unquoting it, and an exported CONFIG_FOLDER would win with its quotes.
+export MIGRATE_CONFIG_FOLDER := $(CONFIG_FOLDER)
+export MIGRATE_GLUETUN_HEALTH_TARGET_ADDRESSES := $(GLUETUN_HEALTH_TARGET_ADDRESSES)
 
 # CONTAINER_RUNTIME can be set in .env to 'podman' or 'docker'.
 # If not set, auto-detect: Podman takes priority when available.

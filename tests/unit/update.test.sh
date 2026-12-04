@@ -208,6 +208,13 @@ check "stops when the migration fails" 1 "${out}" "make migrate_versions failed.
 check "offers the rollback once the commit moved" 1 "${out}" "make restore-configs BACKUP=backup/full-1.tar.gz"
 
 fresh
+touch "${__state}/fail-migrate_configs"
+run
+check "stops when the config migration fails" 1 "${out}" "make migrate_configs failed."
+check "offers the rollback after a failed config migration" 1 "${out}" "make restore-configs BACKUP=backup/full-1.tar.gz"
+refute "pulls no image after a failed config migration" "${log}" "make pull_docker_images"
+
+fresh
 touch "${__state}/fail-pull_docker_images"
 run
 check "stops when the image pull fails" 1 "${out}" "make pull_docker_images failed."

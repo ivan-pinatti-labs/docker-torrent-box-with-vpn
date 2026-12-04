@@ -23,6 +23,8 @@ def migrate(load_script, tmp_path, monkeypatch):
     monkeypatch.setattr(module, "REPO_ROOT", tmp_path)
     monkeypatch.delenv("CONFIG_FOLDER", raising=False)
     monkeypatch.delenv("GLUETUN_HEALTH_TARGET_ADDRESSES", raising=False)
+    monkeypatch.delenv("MIGRATE_CONFIG_FOLDER", raising=False)
+    monkeypatch.delenv("MIGRATE_GLUETUN_HEALTH_TARGET_ADDRESSES", raising=False)
     return module
 
 
@@ -55,11 +57,11 @@ def test_adds_a_missing_setting_and_backs_the_file_up(migrate, gluetun_env, caps
 @pytest.mark.parametrize(
     "line",
     [
-        "HEALTH_TARGET_ADDRESSES=10.0.0.1:443",
-        "export HEALTH_TARGET_ADDRESSES=10.0.0.1:443",
-        "  HEALTH_TARGET_ADDRESSES = 10.0.0.1:443",
-        "HEALTH_TARGET_ADDRESSES: 10.0.0.1:443",
-        'HEALTH_TARGET_ADDRESSES="10.0.0.1:443"',
+        "HEALTH_TARGET_ADDRESSES=9.9.9.9:443",
+        "export HEALTH_TARGET_ADDRESSES=9.9.9.9:443",
+        "  HEALTH_TARGET_ADDRESSES = 9.9.9.9:443",
+        "HEALTH_TARGET_ADDRESSES: 9.9.9.9:443",
+        'HEALTH_TARGET_ADDRESSES="9.9.9.9:443"',
     ],
 )
 def test_keeps_a_value_already_set(migrate, gluetun_env, line, capsys):
@@ -73,7 +75,7 @@ def test_keeps_a_value_already_set(migrate, gluetun_env, line, capsys):
 @pytest.mark.parametrize(
     "line",
     [
-        "# HEALTH_TARGET_ADDRESSES=10.0.0.1:443",
+        "# HEALTH_TARGET_ADDRESSES=9.9.9.9:443",
         "HEALTH_TARGET_ADDRESSES=",
         'HEALTH_TARGET_ADDRESSES=""',
     ],
@@ -87,7 +89,7 @@ def test_a_comment_or_an_empty_value_is_no_value(migrate, gluetun_env, line):
 
 def test_the_last_assignment_decides(migrate, gluetun_env):
     gluetun_env.write_text(
-        SEEDED + "HEALTH_TARGET_ADDRESSES=10.0.0.1:443\nHEALTH_TARGET_ADDRESSES=\n"
+        SEEDED + "HEALTH_TARGET_ADDRESSES=9.9.9.9:443\nHEALTH_TARGET_ADDRESSES=\n"
     )
     migrate.main([])
     assert gluetun_env.read_text().endswith(DEFAULT)
@@ -161,7 +163,7 @@ def test_check_changes_nothing(migrate, gluetun_env, capsys):
 
 
 def test_check_is_quiet_when_nothing_is_missing(migrate, gluetun_env, capsys):
-    gluetun_env.write_text(SEEDED + "HEALTH_TARGET_ADDRESSES=10.0.0.1:443\n")
+    gluetun_env.write_text(SEEDED + "HEALTH_TARGET_ADDRESSES=9.9.9.9:443\n")
     assert migrate.main(["--check"]) == 0
     assert capsys.readouterr().out == ""
 
@@ -211,7 +213,7 @@ def test_a_comment_after_an_empty_value_is_no_value(migrate, gluetun_env, line):
 
 
 def test_an_unclosed_quote_is_read_to_the_end(migrate, gluetun_env):
-    gluetun_env.write_text(SEEDED + 'HEALTH_TARGET_ADDRESSES="10.0.0.1:443\n')
+    gluetun_env.write_text(SEEDED + 'HEALTH_TARGET_ADDRESSES="9.9.9.9:443\n')
     migrate.main([])
     assert backups(gluetun_env) == []
 
@@ -254,5 +256,25 @@ def test_owner_only_for_a_file_with_an_acl(migrate, gluetun_env, monkeypatch, na
         return names
 
     monkeypatch.setattr(migrate.os, "listxattr", listxattr)
+    migrate.main([])
+    assert stat.S_IMODE(gluetun_env.stat().st_mode) == 0o600
+
+
+def test_the_makefiles_names_come_first(migrate, tmp_path, monkeypatch):
+    # The Makefile passes MIGRATE_<name>; a plain <name> is for a run by hand.
+    elsewhere = tmp_path / "srv/gluetun/.env"
+    elsewhere.parent.mkdir(parents=True)
+    elsewhere.write_text(SEEDED)
+    monkeypatch.setenv("CONFIG_FOLDER", "nowhere")
+    monkeypatch.setenv("MIGRATE_CONFIG_FOLDER", str(tmp_path / "srv"))
+    monkeypatch.setenv("GLUETUN_HEALTH_TARGET_ADDRESSES", "1.0.0.1:443")
+    monkeypatch.setenv("MIGRATE_GLUETUN_HEALTH_TARGET_ADDRESSES", "9.9.9.9:443")
+    migrate.main([])
+    assert elsewhere.read_text().endswith("HEALTH_TARGET_ADDRESSES=9.9.9.9:443\n")
+
+
+def test_a_host_without_listxattr_gets_owner_only(migrate, gluetun_env, monkeypatch):
+    os.chmod(gluetun_env, 0o640)
+    monkeypatch.delattr(migrate.os, "listxattr")
     migrate.main([])
     assert stat.S_IMODE(gluetun_env.stat().st_mode) == 0o600

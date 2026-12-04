@@ -13,8 +13,8 @@ that way is the one carried over. The live file is copied to
 <file>.backup.<timestamp> (private, like the file) before it changes, and a
 symlinked file is written through its link.
 
-CONFIG_FOLDER and the earlier names come from the environment, which the
-Makefile fills from .env.
+CONFIG_FOLDER and the earlier names come from the environment, each as
+MIGRATE_<name>, which the Makefile fills from .env, or as <name> itself.
 
 Usage: scripts/migrate-configs.py [--check]
 
@@ -55,7 +55,7 @@ class Added:
         self.earlier = earlier
 
     def lines(self) -> list[str]:
-        value = os.environ.get(self.earlier, "") if self.earlier else ""
+        value = setting(self.earlier) if self.earlier else ""
         return [*self.comment, f"{self.name}={value or self.value}"]
 
 
@@ -75,9 +75,15 @@ ADDED = [
 ]
 
 
+def setting(name: str) -> str:
+    """A .env setting as the Makefile passes it (MIGRATE_<name>, a name of its
+    own so compose never sees it), else as <name> for a run by hand."""
+    return os.environ.get(f"MIGRATE_{name}", os.environ.get(name, "")).strip()
+
+
 def config_folder() -> Path:
     # make keeps the quotes a .env value may carry (CONFIG_FOLDER='./configs').
-    folder = Path(os.environ.get("CONFIG_FOLDER", "").strip().strip("\"'") or "configs")
+    folder = Path(setting("CONFIG_FOLDER").strip("\"'") or "configs")
     return folder if folder.is_absolute() else REPO_ROOT / folder
 
 
@@ -102,7 +108,7 @@ def has_acl(path: Path) -> bool:
     """Whether path carries a POSIX access ACL (or the check cannot tell)."""
     try:
         return "system.posix_acl_access" in os.listxattr(path)
-    except OSError:
+    except (OSError, AttributeError):  # no listxattr off Linux
         return True
 
 
