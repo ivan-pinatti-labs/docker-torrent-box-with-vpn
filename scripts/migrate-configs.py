@@ -112,10 +112,11 @@ def has_acl(path: Path) -> bool:
         return True
 
 
-def write_atomically(path: Path, text: str, mode: int, group: int) -> None:
+def write_atomically(path: Path, text: str, mode: int, group: int, new: bool = False) -> None:
     """Write path with text, mode and group, never leaving it half written or,
     while it is written, readable beyond its owner. Where the group cannot be
-    kept, nobody but the owner gets to read it."""
+    kept, nobody but the owner gets to read it. With new, an existing path is
+    never replaced: FileExistsError instead."""
     handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
         with os.fdopen(handle, "w") as stream:
@@ -125,10 +126,29 @@ def write_atomically(path: Path, text: str, mode: int, group: int) -> None:
         except OSError:
             mode &= 0o700
         os.chmod(temporary, mode)
-        os.replace(temporary, path)
+        if new:
+            # link() refuses an existing name, where replace() would overwrite it.
+            os.link(temporary, path)
+            os.unlink(temporary)
+        else:
+            os.replace(temporary, path)
     except BaseException:
-        os.unlink(temporary)
+        if os.path.exists(temporary):
+            os.unlink(temporary)
         raise
+
+
+def write_backup(path: Path, stamp: str, text: str, mode: int, group: int) -> Path:
+    """A new <file>.backup.<stamp>[-N] holding text, never one already there:
+    two runs in the same second each keep the file as they found it."""
+    for attempt in range(1000):
+        backup = path.with_name(f"{path.name}.backup.{stamp}" + (f"-{attempt}" if attempt else ""))
+        try:
+            write_atomically(backup, text, mode, group, new=True)
+            return backup
+        except FileExistsError:
+            continue
+    raise FileExistsError(f"no free backup name for {path}")
 
 
 def main(argv: list[str]) -> int:
@@ -163,8 +183,7 @@ def main(argv: list[str]) -> int:
             mode &= 0o700
         text = original if not original or original.endswith("\n") else original + "\n"
         text += "".join(line + "\n" for added in entries for line in added.lines())
-        backup = path.with_name(f"{path.name}.backup.{stamp}")
-        write_atomically(backup, original, mode, group)
+        backup = write_backup(path, stamp, original, mode, group)
         write_atomically(target, text, mode, group)
         print(f"{path}: added {names}; the previous file is at {backup.name}.")
     return 0

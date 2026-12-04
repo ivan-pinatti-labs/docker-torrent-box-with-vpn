@@ -275,6 +275,29 @@ def test_the_makefiles_names_come_first(migrate, tmp_path, monkeypatch):
 
 def test_a_host_without_listxattr_gets_owner_only(migrate, gluetun_env, monkeypatch):
     os.chmod(gluetun_env, 0o640)
-    monkeypatch.delattr(migrate.os, "listxattr")
+    monkeypatch.delattr(migrate.os, "listxattr", raising=False)
     migrate.main([])
     assert stat.S_IMODE(gluetun_env.stat().st_mode) == 0o600
+
+
+def test_a_backup_already_there_is_kept(migrate, gluetun_env, monkeypatch):
+    # A second run in the same second finds the first one's backup name taken.
+    monkeypatch.setattr(migrate.time, "strftime", lambda _: "STAMP")
+    taken = gluetun_env.with_name(".env.backup.STAMP")
+    taken.write_text("the first run's backup\n")
+    migrate.main([])
+    assert taken.read_text() == "the first run's backup\n"
+    assert gluetun_env.with_name(".env.backup.STAMP-1").read_text() == SEEDED
+
+
+def test_runs_out_of_backup_names_without_touching_the_file(
+    migrate, gluetun_env, monkeypatch
+):
+    def taken(*args, **kwargs):
+        raise FileExistsError
+
+    monkeypatch.setattr(migrate.os, "link", taken)
+    with pytest.raises(FileExistsError):
+        migrate.main([])
+    assert gluetun_env.read_text() == SEEDED
+    assert [p.name for p in gluetun_env.parent.iterdir()] == [".env"]
