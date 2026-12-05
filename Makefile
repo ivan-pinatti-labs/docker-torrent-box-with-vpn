@@ -474,6 +474,9 @@ bootstrap: seed_flaresolverr_chromedriver
 	@$(MAKE) --no-print-directory configure_jellyfin_network
 	@echo "Opening jDownloader2's API to Mylar now that it has generated its config..."
 	@$(MAKE) --no-print-directory configure_jdownloader2_api
+	@# A fresh install sets up every optional default once; wire-connections.sh
+	@# records each, so one removed later stays removed (#611).
+	@touch configs/.seeded-defaults || echo "WARNING: could not create configs/.seeded-defaults; wire_connections says what that means."
 	@echo "Wiring app-to-app connections..."
 	@$(MAKE) --no-print-directory wire_connections
 	@echo "Rotating every seeded API key and password..."

@@ -228,6 +228,9 @@ stack)
   # Jellyfin and Audiobookshelf issue their API keys live, so Homepage's
   # widgets and Calibre-Web's library path have nothing real until this
   # runs; make bootstrap runs it straight after start for the same reason.
+  # A fresh stack, as bootstrap starts it: an empty ledger of defaults set
+  # up once, so every default is set up (#611).
+  touch configs/.seeded-defaults
   timeout 600 make wire_connections || fail "make wire_connections failed or took over 10 minutes."
   ;;
 bootstrap)
