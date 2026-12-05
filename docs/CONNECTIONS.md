@@ -455,6 +455,8 @@ indexer (`prowlarr.indexer.internetarchive`).
   on its next run and sets none up, since one missing there was removed by
   hand.
 - One that failed to set up is not recorded, and the next run tries again.
+- With a ledger it cannot read or write, it sets up no default, says so in
+  its output, and the rest of the wiring goes on.
 
 ## What's already wired, and why this script doesn't touch it
 
