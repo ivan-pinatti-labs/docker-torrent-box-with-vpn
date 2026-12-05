@@ -105,6 +105,21 @@ logs in to qBittorrent with its compose secrets and sets the listen port wheneve
 changes it, no manual steps required. The compose value overrides an older command still
 in `configs/gluetun/.env`. The script's lines start with `[PORTFWD]` in gluetun's log.
 
+gluetun can restart the VPN inside its own container (a failed health check),
+which replaces `tun0` without restarting anything. A qBittorrent bound to
+`tun0` (Advanced, Network interface) would keep the old interface and stay
+disconnected until restarted (#608), so the same script, which gluetun runs
+again once the reconnected VPN has its port, sets that binding to none and
+back, and qBittorrent binds the new interface (`[PORTFWD] qBittorrent re-bound
+to tun0`). A qBittorrent bound to no interface is left as it is. With port
+forwarding off (a provider set up by hand), gluetun runs no command on a
+reconnect, and nothing re-binds it. Either way, should qBittorrent stay
+disconnected for about five minutes, its healthcheck
+(`scripts/qbittorrent-health.sh`) turns it unhealthy. With the
+observability stack and the qBittorrent exporter on, the qBittorrent
+Disconnected alert fires as well, about seven minutes in (a five minute
+window, then two minutes pending; docs/observability/ALERTING.md).
+
 gluetun's health check dials `HEALTH_TARGET_ADDRESSES` through the tunnel and
 restarts the VPN as soon as a check fails. Its default targets are host names,
 looked up first, so a slow DNS lookup right after a reconnect failed the check
