@@ -202,7 +202,7 @@ rm -f "${__state}"
 
 # A directory another user owns: stat answers for that user.
 fresh
-printf '#!/usr/bin/env bash\necho 4242\n' >"${__bin}/stat"
+printf '#!/usr/bin/env bash\necho %s\n' "$(($(id -u) + 1))" >"${__bin}/stat"
 chmod +x "${__bin}/stat"
 check
 rm -f "${__bin}/stat"

@@ -123,9 +123,14 @@ healthcheck can log in to read that state. When it cannot (the
 qBittorrent secrets are not readable in its container, its state directory
 is not one it owns, or qBittorrent refused its login), it checks only that
 the WebUI answers and says why in the healthcheck log (`podman inspect
-qbittorrent`). A refused login is not tried again until the secrets change,
-since qBittorrent bans an address after a few failures; rotating or
-correcting them (`make rotate_passwords`) brings the connection check back. With the
+qbittorrent`). A login qBittorrent refused (wrong credentials: HTTP 200
+with no session, or 401) is noted and not tried again until the secrets
+change, since qBittorrent bans an address after a few failures; only the
+check that was refused says so, and the ones after it check the WebUI
+without a word. Rotating or correcting the secrets (`make
+rotate_passwords`) brings the connection check back. A banned address
+(HTTP 403) is not noted, as the ban expires, so the next check tries
+again. With the
 observability stack and the qBittorrent exporter on, the qBittorrent
 Disconnected alert fires as well, about seven minutes in (a five minute
 window, then two minutes pending; docs/observability/ALERTING.md).
