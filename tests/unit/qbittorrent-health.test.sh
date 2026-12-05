@@ -194,6 +194,31 @@ result "uses no state directory it does not own" "${ok}"
 rm -f "${__state}"
 
 fresh
+printf 'x\n' >"${__state}"
+check
+[[ "${__status}" -eq 0 && "$(requests)" == "/" ]] && ok="$(said "is not a directory this check owns")" || ok=no
+result "uses no state path that is not a directory" "${ok}"
+rm -f "${__state}"
+
+# A directory another user owns: stat answers for that user.
+fresh
+printf '#!/usr/bin/env bash\necho 4242\n' >"${__bin}/stat"
+chmod +x "${__bin}/stat"
+check
+rm -f "${__bin}/stat"
+[[ "${__status}" -eq 0 && "$(requests)" == "/" ]] && ok="$(said "is not a directory this check owns")" || ok=no
+result "uses no state directory another user owns" "${ok}"
+
+# A refusal note planted as a link, naming the current secrets, is ignored.
+fresh
+check STUB_LOGIN=401
+mv "${__state}/login-refused" "${__scratch}/planted"
+ln -s "${__scratch}/planted" "${__state}/login-refused"
+check
+[[ "${__status}" -eq 0 && "$(requests)" == "${__all}" ]] && ok=yes || ok=no
+result "ignores a refusal note that is a link, and logs in" "${ok}"
+
+fresh
 check STUB_STATUS=none
 [[ "${__status}" -eq 0 ]] && ok="$(said "connection state could not be read (got '')")" || ok=no
 result "stays healthy when the state cannot be read" "${ok}"

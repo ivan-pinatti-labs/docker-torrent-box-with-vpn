@@ -37,7 +37,7 @@ secrets_dir="${QBITTORRENT_SECRETS_DIR:-/run/secrets}"
 attempts="${QBITTORRENT_PORT_FORWARD_ATTEMPTS:-180}"
 delay="${QBITTORRENT_PORT_FORWARD_DELAY:-10}"
 lock_file="${QBITTORRENT_PORT_FORWARD_LOCK:-/tmp/qbittorrent-port-forward.lock}"
-pending_file="${QBITTORRENT_REBIND_PENDING:-/tmp/qbittorrent-rebind-pending}"
+pending_file="${QBITTORRENT_REBIND_PENDING:-/gluetun/qbittorrent-rebind-pending}"
 # Both come from the stack's .env, which gluetun reads through its env_file.
 services_ip="${GLUETUN_SERVICES_IP:-}"
 https_port="${QBITTORRENT_HTTPS_PORT:-}"

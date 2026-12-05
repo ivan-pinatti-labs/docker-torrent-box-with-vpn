@@ -37,7 +37,8 @@ mkdir -p "${__bin}" "${__secrets}"
 # its status line, for STUB_SET_FAILURES calls, default all), and
 # STUB_LOGOUT_EXIT fails the logout. STUB_INTERFACE is the network interface
 # app/preferences reports (none by default), STUB_PREFERENCES_EXIT fails that
-# read, and STUB_BIND_EXIT fails setting a named interface back.
+# read, STUB_CLEAR_EXIT fails clearing the binding, and STUB_BIND_EXIT fails
+# setting a named interface back.
 cat >"${__bin}/wget" <<'STUB'
 #!/usr/bin/env bash
 cookies="" reply="" body="" url=""
@@ -75,7 +76,7 @@ case "${path}" in
 /app/setPreferences)
   # The binding: cleared (an empty name), then set back (a name).
   if [[ "${body}" == *current_network_interface%22%3A%22%22* ]]; then
-    exit 0
+    exit "${STUB_CLEAR_EXIT:-0}"
   elif [[ "${body}" == *current_network_interface* ]]; then
     exit "${STUB_BIND_EXIT:-0}"
   fi
@@ -299,6 +300,17 @@ worker STUB_INTERFACE=tun0 STUB_BIND_EXIT=8
 result "tries the re-bind three times, then reports it, keeping the port" "${ok}"
 [[ "$(cat "${__scratch}/pending")" == tun0 ]] && ok=yes || ok=no
 result "remembers the binding it could not set back" "${ok}"
+
+# A clear that fails is retried, never followed by setting the name, and the
+# note is kept for the next run.
+rm -f "${__scratch}/pending"
+worker STUB_INTERFACE=tun0 STUB_CLEAR_EXIT=8
+[[ "${__status}" -eq 0 && "$(grep --count 'current_network_interface%22%3A%22%22' "${__requests}")" -eq 3 &&
+"$(grep --count 'current_network_interface%22%3A%22tun0' "${__requests}" || true)" == 0 ]] &&
+  ok="$(said "ERROR: qBittorrent could not be bound to tun0 again")" || ok=no
+result "retries when clearing the binding fails, and sends no name after a failed clear" "${ok}"
+[[ "$(cat "${__scratch}/pending")" == tun0 ]] && ok=yes || ok=no
+result "keeps the note when every clear fails" "${ok}"
 
 # With nowhere to note the binding, it is not cleared at all.
 worker STUB_INTERFACE=tun0 QBITTORRENT_REBIND_PENDING="${__scratch}/no/such/dir/pending"
