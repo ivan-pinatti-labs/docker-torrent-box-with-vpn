@@ -295,11 +295,15 @@ seed_once() {
     echo "${label} WARNING: could not read ${SEEDED_DEFAULTS_FILE}, so ${key} is not set up."
     return 0
   fi
-  "$@" || return 1
-  if ! echo "$key" >>"$SEEDED_DEFAULTS_FILE"; then
-    echo "${label} WARNING: could not record ${key} in ${SEEDED_DEFAULTS_FILE}; if it is removed by hand, the next run sets it up again."
-    return 1
+  # Checked before the setup, not only after: a default set up and then not
+  # recorded would come back once removed by hand.
+  if [[ -e "$SEEDED_DEFAULTS_FILE" && ! -f "$SEEDED_DEFAULTS_FILE" ]] || ! { : >>"$SEEDED_DEFAULTS_FILE"; } 2>/dev/null; then
+    echo "${label} WARNING: cannot write ${SEEDED_DEFAULTS_FILE}, so ${key} is not set up."
+    return 0
   fi
+  "$@" || return 1
+  # Writable a moment ago, so only a full disk or the like fails here.
+  echo "$key" >>"$SEEDED_DEFAULTS_FILE" || { echo "${label} WARNING: could not record ${key} in ${SEEDED_DEFAULTS_FILE}; if it is removed by hand, the next run sets it up again." && return 1; }
 }
 
 # An install from before the ledger has no SEEDED_DEFAULTS_FILE: its optional
@@ -315,7 +319,9 @@ adopt_seeded_defaults() {
   # a ledger that reads as "nothing recorded" on the next run.
   if ! { printf '%s\n' "${OPTIONAL_DEFAULTS[@]}" 2>/dev/null >"${SEEDED_DEFAULTS_FILE}.new" &&
     mv "${SEEDED_DEFAULTS_FILE}.new" "$SEEDED_DEFAULTS_FILE"; }; then
-    rm -f "${SEEDED_DEFAULTS_FILE}.new"
+    # Best effort: in a folder it cannot write, the leftover stays, and the
+    # wiring still has to go on.
+    rm -f "${SEEDED_DEFAULTS_FILE}.new" 2>/dev/null || true
     echo "[defaults] WARNING: could not create ${SEEDED_DEFAULTS_FILE}, so no optional default is set up this run."
     SEEDED_DEFAULTS_UNKNOWN=1
     return 0

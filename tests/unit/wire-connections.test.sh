@@ -1669,13 +1669,25 @@ check "a half made default indexer is enabled and recorded" 0 out \
 check "through its forced save" 0 log "/prowlarr/api/v1/indexer/3?forceSave=true"
 check "in the ledger" 0 configs/.seeded-defaults prowlarr.indexer.internetarchive
 
-# A ledger that cannot be written is reported, not passed over.
+# A ledger that cannot be written sets up nothing it could not record.
 deployment
 rm "${__repo}/configs/.seeded-defaults"
 mkdir "${__repo}/configs/.seeded-defaults"
+rule 'prowlarr curl -sk --fail -H X-Api-Key: \S+ \S+/prowlarr/api/v1/indexer$' 0 '[]'
 run
-check "a default it could not record is reported" 0 out \
-  "[Prowlarr] WARNING: could not record prowlarr.indexer.internetarchive in configs/.seeded-defaults"
+check "a ledger that is no file sets up no default" 0 out \
+  "[Prowlarr] WARNING: cannot write configs/.seeded-defaults, so prowlarr.indexer.internetarchive is not set up."
+refute "nor adds it" out "Adding indexer 'Internet Archive'"
+rmdir "${__repo}/configs/.seeded-defaults"
+
+deployment
+chmod 444 "${__repo}/configs/.seeded-defaults"
+rule 'prowlarr curl -sk --fail -H X-Api-Key: \S+ \S+/prowlarr/api/v1/indexer$' 0 '[]'
+run
+check "an empty read only ledger sets up no default" 0 out \
+  "[Prowlarr] WARNING: cannot write configs/.seeded-defaults, so prowlarr.indexer.internetarchive is not set up."
+refute "nor adds it" out "Adding indexer 'Internet Archive'"
+chmod 644 "${__repo}/configs/.seeded-defaults"
 
 # A ledger it cannot read: what was removed by hand is unknown, so nothing
 # is set up, and the wiring the stack needs goes on.
@@ -1701,5 +1713,21 @@ check "a ledger it cannot create stops no wiring" 0 out \
   "[Prowlarr] Application 'Sonarr' already exists, skipping."
 refute "and sets up no default" out "Adding indexer 'Internet Archive'"
 chmod 755 "${__repo}/configs"
+
+# The temporary file written but not moved into place (a writable leftover
+# in a folder it cannot write): the leftover stays, no default is set up,
+# and the rest still runs.
+deployment
+rm "${__repo}/configs/.seeded-defaults"
+put configs/.seeded-defaults.new ""
+chmod 555 "${__repo}/configs"
+rule 'prowlarr curl -sk --fail -H X-Api-Key: \S+ \S+/prowlarr/api/v1/indexer$' 0 '[]'
+run
+check "a ledger it could not move into place stops no wiring" 0 out \
+  "[defaults] WARNING: could not create configs/.seeded-defaults, so no optional default is set up this run." \
+  "[Prowlarr] Application 'Sonarr' already exists, skipping."
+refute "and sets up no default" out "Adding indexer 'Internet Archive'"
+chmod 755 "${__repo}/configs"
+rm "${__repo}/configs/.seeded-defaults.new"
 
 finish
