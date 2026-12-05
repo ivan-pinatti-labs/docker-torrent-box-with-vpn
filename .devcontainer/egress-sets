@@ -5,3 +5,4 @@ docker-hub
 quay
 gcr
 trivy
+gitlab
