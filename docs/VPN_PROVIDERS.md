@@ -105,6 +105,36 @@ logs in to qBittorrent with its compose secrets and sets the listen port wheneve
 changes it, no manual steps required. The compose value overrides an older command still
 in `configs/gluetun/.env`. The script's lines start with `[PORTFWD]` in gluetun's log.
 
+gluetun can restart the VPN inside its own container (a failed health check),
+which replaces `tun0` without restarting anything. A qBittorrent bound to
+`tun0` (Advanced, Network interface) would keep the old interface and stay
+disconnected until restarted (#608), so the same script, which gluetun runs
+again once the reconnected VPN has its port, sets that binding to none and
+back, and qBittorrent binds the new interface (`[PORTFWD] qBittorrent re-bound
+to tun0`). A qBittorrent bound to no interface is left as it is. With port
+forwarding off (a provider set up by hand), gluetun runs no command on a
+reconnect, and nothing re-binds it. The binding to restore is noted in
+`configs/gluetun/qbittorrent-rebind-pending` until it is set back, so a run
+that fails halfway leaves the next one, even after gluetun is recreated,
+something to restore. Either way, should qBittorrent stay
+disconnected for about five minutes, its healthcheck
+(`scripts/qbittorrent-health.sh`) turns it unhealthy, as long as the
+healthcheck can log in to read that state. When it cannot (the
+qBittorrent secrets are not readable in its container, its state directory
+is not one it owns, or qBittorrent refused its login), it checks only that
+the WebUI answers and says why in the healthcheck log (`podman inspect
+qbittorrent`). A login qBittorrent refused (wrong credentials: HTTP 200
+with no session, or 401) is noted and not tried again until the secrets
+change, since qBittorrent bans an address after a few failures; only the
+check that was refused says so, and the ones after it check the WebUI
+without a word. Rotating or correcting the secrets (`make
+rotate_passwords`) brings the connection check back. A banned address
+(HTTP 403) is not noted, as the ban expires, so the next check tries
+again. With the
+observability stack and the qBittorrent exporter on, the qBittorrent
+Disconnected alert fires as well, about seven minutes in (a five minute
+window, then two minutes pending; docs/observability/ALERTING.md).
+
 gluetun's health check dials `HEALTH_TARGET_ADDRESSES` through the tunnel and
 restarts the VPN as soon as a check fails. Its default targets are host names,
 looked up first, so a slow DNS lookup right after a reconnect failed the check

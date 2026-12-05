@@ -3,7 +3,9 @@
 # Copyright 2022 Ivan Pinatti
 #
 # gluetun's VPN_PORT_FORWARDING_UP_COMMAND (set in docker-compose-vpn.yml):
-# sets qBittorrent's listen port to the port the VPN forwarded. It runs inside
+# sets qBittorrent's listen port to the port the VPN forwarded, and makes a
+# qBittorrent bound to a network interface bind it again (see rebind). gluetun
+# runs it on every VPN (re)connect, after it has a port. It runs inside
 # gluetun, so it only uses what gluetun's image ships: GNU Wget, and BusyBox
 # tools, which take short options only (head -n, grep -q).
 #
@@ -35,6 +37,7 @@ secrets_dir="${QBITTORRENT_SECRETS_DIR:-/run/secrets}"
 attempts="${QBITTORRENT_PORT_FORWARD_ATTEMPTS:-180}"
 delay="${QBITTORRENT_PORT_FORWARD_DELAY:-10}"
 lock_file="${QBITTORRENT_PORT_FORWARD_LOCK:-/tmp/qbittorrent-port-forward.lock}"
+pending_file="${QBITTORRENT_REBIND_PENDING:-/gluetun/qbittorrent-rebind-pending}"
 # Both come from the stack's .env, which gluetun reads through its env_file.
 services_ip="${GLUETUN_SERVICES_IP:-}"
 https_port="${QBITTORRENT_HTTPS_PORT:-}"
@@ -136,6 +139,46 @@ retryable() {
 logout() {
   qbt --post-data='' "${base_url}/auth/logout" || true
 }
+# gluetun runs this after every VPN reconnect, and a reconnect inside its
+# container replaces tun0 without restarting anything. A qBittorrent bound to
+# tun0 (Advanced, Network interface) keeps the old one and stays disconnected
+# until restarted (#608), so a binding it has is set to none and back, which
+# makes it bind again. Nothing changes for one bound to no interface. The port
+# is applied by then; a failure here is reported and does not undo it.
+rebind() {
+  if ! qbt "${base_url}/app/preferences"; then
+    echo "[PORTFWD] WARN: could not read qBittorrent's preferences, its network interface was not re-bound"
+    return 0
+  fi
+  interface="$(sed -n 's/.*"current_network_interface":"\([^"]*\)".*/\1/p' "${work_dir}/reply")"
+  # No binding now, but one an earlier run cleared and could not set back.
+  [ -n "$interface" ] || interface="$(head -n 1 "$pending_file" 2>/dev/null)"
+  [ -n "$interface" ] || return 0
+  case "$interface" in
+  *[!A-Za-z0-9._-]*)
+    echo "[PORTFWD] WARN: network interface '${interface}' was not re-bound: not a name this script sends"
+    return 0
+    ;;
+  esac
+  # Kept until the binding is back, so a run that fails between clearing it
+  # and setting it leaves the next run something to restore.
+  if ! echo "$interface" >"$pending_file"; then
+    echo "[PORTFWD] WARN: could not note ${interface} in ${pending_file}, so its binding is left as it is (not re-bound)"
+    return 0
+  fi
+  tries=1
+  until qbt --post-data="json=%7B%22current_network_interface%22%3A%22%22%7D" "${base_url}/app/setPreferences" &&
+    qbt --post-data="json=%7B%22current_network_interface%22%3A%22${interface}%22%7D" "${base_url}/app/setPreferences"; do
+    if [ "$tries" -ge 3 ]; then
+      echo "[PORTFWD] ERROR: qBittorrent could not be bound to ${interface} again and may now listen on every interface; the next VPN reconnect tries again (the VPN kill switch still holds)"
+      return 0
+    fi
+    tries=$((tries + 1))
+    sleep "$delay"
+  done
+  rm -f "$pending_file"
+  echo "[PORTFWD] qBittorrent re-bound to ${interface}"
+}
 
 # One attempt is login, setPreferences and logout, under the lock. A failure
 # worth retrying at either step waits and starts the attempt over.
@@ -159,7 +202,9 @@ while :; do
     qbt --post-data="json=%7B%22listen_port%22%3A${port}%7D" "${base_url}/app/setPreferences" || status=$?
     # Decided before the logout, which replaces the saved status line.
     if [ "$status" -eq 0 ]; then
+      rebind
       logout
+      # Last, once nothing else runs: the tests wait for it.
       echo "[PORTFWD] qBittorrent listen port set to ${port}"
       exit 0
     fi

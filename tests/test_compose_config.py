@@ -616,10 +616,24 @@ def test_gluetun_logs_in_to_set_the_qbittorrent_port():
         "./scripts/qbittorrent-port-forward.sh:/scripts/qbittorrent-port-forward.sh:ro,z"
         in gluetun["volumes"]
     )
-    assert compose["secrets"] == {
-        "qbittorrent_username": {"file": "./configs/qbittorrent/secrets/username.txt"},
-        "qbittorrent_password": {"file": "./configs/qbittorrent/secrets/password.txt"},
-    }
+    # The same copy the torrent file declares: this file comes last, and its
+    # declaration is the one qBittorrent's healthcheck reads them through.
+    torrent = yaml.safe_load((REPO_ROOT / "docker-compose-torrent.yml").read_text())
+    torrent_copy = {name: torrent["secrets"][name] for name in compose["secrets"]}
+    assert (
+        compose["secrets"]
+        == torrent_copy
+        == {
+            "qbittorrent_username": {
+                "file": "./configs/qbittorrent/secrets/username.txt",
+                "x-podman.relabel": "z",
+            },
+            "qbittorrent_password": {
+                "file": "./configs/qbittorrent/secrets/password.txt",
+                "x-podman.relabel": "z",
+            },
+        }
+    )
     example = (REPO_ROOT / "configs/gluetun/.env.example").read_text()
     assert "\nVPN_PORT_FORWARDING_UP_COMMAND=" not in example
 

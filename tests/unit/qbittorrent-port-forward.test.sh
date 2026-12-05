@@ -35,7 +35,10 @@ mkdir -p "${__bin}" "${__secrets}"
 # STUB_LOGIN_DELAY seconds every login takes. STUB_SID=no answers a login with
 # no session cookie. STUB_SET_EXIT fails setPreferences (with STUB_SET_HTTP as
 # its status line, for STUB_SET_FAILURES calls, default all), and
-# STUB_LOGOUT_EXIT fails the logout.
+# STUB_LOGOUT_EXIT fails the logout. STUB_INTERFACE is the network interface
+# app/preferences reports (none by default), STUB_PREFERENCES_EXIT fails that
+# read, STUB_CLEAR_EXIT fails clearing the binding, and STUB_BIND_EXIT fails
+# setting a named interface back.
 cat >"${__bin}/wget" <<'STUB'
 #!/usr/bin/env bash
 cookies="" reply="" body="" url=""
@@ -66,7 +69,17 @@ case "${path}" in
     printf 'Fails.' >"${reply}"
   fi
   ;;
+/app/preferences)
+  [[ -z "${STUB_PREFERENCES_EXIT:-}" ]] || exit "${STUB_PREFERENCES_EXIT}"
+  printf '{"listen_port":51413,"current_network_interface":"%s","web_ui_port":8443}' "${STUB_INTERFACE:-}" >"${reply}"
+  ;;
 /app/setPreferences)
+  # The binding: cleared (an empty name), then set back (a name).
+  if [[ "${body}" == *current_network_interface%22%3A%22%22* ]]; then
+    exit "${STUB_CLEAR_EXIT:-0}"
+  elif [[ "${body}" == *current_network_interface* ]]; then
+    exit "${STUB_BIND_EXIT:-0}"
+  fi
   sets="$(grep --count '^/app/setPreferences' "${STUB_REQUESTS}")"
   if [[ -n "${STUB_SET_EXIT:-}" && "${sets}" -le "${STUB_SET_FAILURES:-1000}" ]]; then
     [[ -n "${STUB_SET_HTTP:-}" ]] && echo "  HTTP/1.1 ${STUB_SET_HTTP}" >&2
@@ -95,7 +108,7 @@ worker() {
     GLUETUN_SERVICES_IP=192.0.2.10 QBITTORRENT_HTTPS_PORT=8443 \
     QBITTORRENT_SECRETS_DIR="${__secrets}" VPN_PORT_FORWARDING_STATUS_FILE="${__status_file}" \
     QBITTORRENT_PORT_FORWARD_ATTEMPTS=3 QBITTORRENT_PORT_FORWARD_DELAY=0 \
-    QBITTORRENT_PORT_FORWARD_LOCK="${__scratch}/lock" \
+    QBITTORRENT_PORT_FORWARD_LOCK="${__scratch}/lock" QBITTORRENT_REBIND_PENDING="${__scratch}/pending" \
     "$@" bash "${__script}" --worker 51413 >"${__scratch}/out" 2>&1 || __status=$?
 }
 
@@ -156,7 +169,7 @@ result "the background worker logs to the given output and sets the first port" 
 worker
 [[ "${__status}" -eq 0 ]] && ok="$(said "[PORTFWD] qBittorrent listen port set to 51413")" || ok=no
 result "logs in, sets the port and logs out" "${ok}"
-[[ "$(requests)" == "/auth/login /app/setPreferences /auth/logout" ]] && ok=yes || ok=no
+[[ "$(requests)" == "/auth/login /app/setPreferences /app/preferences /auth/logout" ]] && ok=yes || ok=no
 result "makes exactly those three requests, in order" "${ok}"
 grep --quiet --line-regexp --fixed-strings '/auth/login username=admin&password=p%26ss%20w%2Brd%25' "${__requests}" &&
   ok=yes || ok=no
@@ -167,7 +180,7 @@ worker STUB_LOGOUT_EXIT=8
 result "a failed logout does not fail the run" "${ok}"
 
 worker STUB_LOGIN_EXIT=4 STUB_LOGIN_FAILURES=2
-[[ "${__status}" -eq 0 && "$(requests)" == "/auth/login /auth/login /auth/login /app/setPreferences /auth/logout" ]] &&
+[[ "${__status}" -eq 0 && "$(requests)" == "/auth/login /auth/login /auth/login /app/setPreferences /app/preferences /auth/logout" ]] &&
   ok=yes || ok=no
 result "retries while qBittorrent is unreachable, then sets the port" "${ok}"
 
@@ -178,7 +191,7 @@ result "gives up after the last attempt" "${ok}"
 result "tries exactly QBITTORRENT_PORT_FORWARD_ATTEMPTS times" "${ok}"
 
 worker STUB_LOGIN_EXIT=8 STUB_LOGIN_HTTP="503 Service Unavailable" STUB_LOGIN_FAILURES=1
-[[ "${__status}" -eq 0 && "$(requests)" == "/auth/login /auth/login /app/setPreferences /auth/logout" ]] &&
+[[ "${__status}" -eq 0 && "$(requests)" == "/auth/login /auth/login /app/setPreferences /app/preferences /auth/logout" ]] &&
   ok=yes || ok=no
 result "retries a login answered with a 5xx, then sets the port" "${ok}"
 
@@ -203,12 +216,12 @@ result "reports a refused setPreferences" "${ok}"
 result "logs out after a refused setPreferences too" "${ok}"
 
 worker STUB_SET_EXIT=8 STUB_SET_HTTP="503 Service Unavailable" STUB_SET_FAILURES=1
-[[ "${__status}" -eq 0 && "$(requests)" == "/auth/login /app/setPreferences /auth/logout /auth/login /app/setPreferences /auth/logout" ]] &&
+[[ "${__status}" -eq 0 && "$(requests)" == "/auth/login /app/setPreferences /auth/logout /auth/login /app/setPreferences /app/preferences /auth/logout" ]] &&
   ok="$(said "listen port set to 51413")" || ok=no
 result "starts the attempt over after a setPreferences answered with a 5xx" "${ok}"
 
 worker STUB_SET_EXIT=4 STUB_SET_FAILURES=1
-[[ "${__status}" -eq 0 && "$(requests)" == "/auth/login /app/setPreferences /auth/logout /auth/login /app/setPreferences /auth/logout" ]] &&
+[[ "${__status}" -eq 0 && "$(requests)" == "/auth/login /app/setPreferences /auth/logout /auth/login /app/setPreferences /app/preferences /auth/logout" ]] &&
   ok=yes || ok=no
 result "starts the attempt over after a network failure on setPreferences" "${ok}"
 
@@ -257,6 +270,60 @@ result "stops when qBittorrent's port is missing" "${ok}"
 worker QBITTORRENT_SECRETS_DIR="${__scratch}/nowhere"
 [[ "${__status}" -eq 1 && ! -s "${__requests}" ]] && ok="$(said "nowhere/qbittorrent_username missing")" || ok=no
 result "stops when a secret is missing" "${ok}"
+
+# After a VPN reconnect replaced tun0, a qBittorrent bound to it is set to no
+# interface and back, so it binds the new one (#608).
+worker STUB_INTERFACE=tun0
+[[ "${__status}" -eq 0 && "$(requests)" == "/auth/login /app/setPreferences /app/preferences /app/setPreferences /app/setPreferences /auth/logout" ]] &&
+  grep --quiet --fixed-strings '/app/setPreferences json=%7B%22current_network_interface%22%3A%22%22%7D' "${__requests}" &&
+  grep --quiet --fixed-strings '/app/setPreferences json=%7B%22current_network_interface%22%3A%22tun0%22%7D' "${__requests}" &&
+  ok="$(said "qBittorrent re-bound to tun0")" || ok=no
+result "re-binds a qBittorrent bound to an interface" "${ok}"
+
+worker
+[[ "$(said "re-bound")" == no ]] && ok=yes || ok=no
+result "leaves a qBittorrent bound to no interface alone" "${ok}"
+
+worker STUB_INTERFACE=tun0 STUB_PREFERENCES_EXIT=8
+[[ "${__status}" -eq 0 ]] && ok="$(said "WARN: could not read qBittorrent's preferences")" || ok=no
+result "keeps the port when the preferences cannot be read" "${ok}"
+
+worker 'STUB_INTERFACE=tun0\"x'
+[[ "${__status}" -eq 0 && "$(grep --count current_network_interface "${__requests}" || true)" == 0 ]] &&
+  ok="$(said "was not re-bound: not a name this script sends")" || ok=no
+result "sends no interface name it did not expect" "${ok}"
+
+rm -f "${__scratch}/pending"
+worker STUB_INTERFACE=tun0 STUB_BIND_EXIT=8
+[[ "${__status}" -eq 0 && "$(grep --count 'current_network_interface%22%3A%22tun0' "${__requests}")" -eq 3 ]] &&
+  ok="$(said "ERROR: qBittorrent could not be bound to tun0 again")" || ok=no
+result "tries the re-bind three times, then reports it, keeping the port" "${ok}"
+[[ "$(cat "${__scratch}/pending")" == tun0 ]] && ok=yes || ok=no
+result "remembers the binding it could not set back" "${ok}"
+
+# A clear that fails is retried, never followed by setting the name, and the
+# note is kept for the next run.
+rm -f "${__scratch}/pending"
+worker STUB_INTERFACE=tun0 STUB_CLEAR_EXIT=8
+[[ "${__status}" -eq 0 && "$(grep --count 'current_network_interface%22%3A%22%22' "${__requests}")" -eq 3 &&
+"$(grep --count 'current_network_interface%22%3A%22tun0' "${__requests}" || true)" == 0 ]] &&
+  ok="$(said "ERROR: qBittorrent could not be bound to tun0 again")" || ok=no
+result "retries when clearing the binding fails, and sends no name after a failed clear" "${ok}"
+[[ "$(cat "${__scratch}/pending")" == tun0 ]] && ok=yes || ok=no
+result "keeps the note when every clear fails" "${ok}"
+
+# With nowhere to note the binding, it is not cleared at all.
+worker STUB_INTERFACE=tun0 QBITTORRENT_REBIND_PENDING="${__scratch}/no/such/dir/pending"
+[[ "${__status}" -eq 0 && "$(grep --count current_network_interface "${__requests}" || true)" == 0 ]] &&
+  ok="$(said "so its binding is left as it is")" || ok=no
+result "clears no binding it could not note" "${ok}"
+
+# qBittorrent now reports no binding; the next run sets back the one it lost.
+worker
+[[ "${__status}" -eq 0 && ! -e "${__scratch}/pending" ]] &&
+  grep --quiet --fixed-strings '/app/setPreferences json=%7B%22current_network_interface%22%3A%22tun0%22%7D' "${__requests}" &&
+  ok="$(said "qBittorrent re-bound to tun0")" || ok=no
+result "sets back a binding an earlier run lost" "${ok}"
 
 if [[ "${__failures}" -gt 0 ]]; then
   echo "${__failures} failure(s)" >&2
