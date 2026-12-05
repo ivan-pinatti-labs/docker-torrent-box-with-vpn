@@ -41,7 +41,7 @@ l2-hooks-install
 | File | What |
 | --- | --- |
 | `l2/Dockerfile` | This repository's L2 image: the shared one, pinned by digest, with nothing added today. |
-| `egress-sets` | What the hooks reach through the egress proxy: Docker Hub for the images they run, trivy's database for the pre-push scan. |
+| `egress-sets` | What the hooks and sessions reach through the egress proxy: PyPI and npm for the hook environments, Docker Hub for the images the hooks run, trivy's database for the pre-push scan, quay and gcr for the digest checks of a manual image release ([docs/MANUAL_IMAGE_RELEASES.md](../docs/MANUAL_IMAGE_RELEASES.md)), and gitlab.com for following an upstream merge request or issue hosted there (#584 waits on one). A session registers the sets when it starts. |
 | `workbench-profile` | `hooks-engine`: the hooks that start containers of their own (trivy, lychee) get the L2 engine. |
 | `workbench-worktree-only` | The marker above. |
 
