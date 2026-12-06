@@ -81,6 +81,8 @@ backup/**
 # (see docs/TODO.md).
 configs/**/*.db
 configs/**/*.sqlite
+# What wire-connections.sh has set up once and does not set up again (#611).
+configs/.seeded-defaults
 *.db-shm
 *.db-wal
 *.sqlite-shm

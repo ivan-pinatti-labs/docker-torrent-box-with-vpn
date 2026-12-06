@@ -126,6 +126,17 @@ readonly JELLYFIN_API_KEY_FILE="configs/jellyfin/secrets/api_key.txt" # pragma: 
 # What bootstrap seeds the file above from, a key Jellyfin never issued.
 readonly JELLYFIN_API_KEY_PLACEHOLDER_FILE="configs/jellyfin/secrets/api_key.txt.example" # pragma: allowlist secret
 readonly AUDIOBOOKSHELF_API_KEY_FILE="configs/audiobookshelf/secrets/api_key.txt"         # pragma: allowlist secret
+# The optional defaults this script has set up, one key a line (#611).
+# Wiring the stack needs (download clients, Prowlarr applications, keys) is
+# repaired on every run; a default seeded for convenience is created once,
+# recorded here, and never again, so one a user removed stays removed.
+# Removing its line seeds it again on the next run. make bootstrap starts the
+# file empty.
+readonly SEEDED_DEFAULTS_FILE="configs/.seeded-defaults"
+# Every optional default, by the key it is recorded under.
+readonly OPTIONAL_DEFAULTS=(prowlarr.indexer.internetarchive)
+# Set when that ledger could not be made (see adopt_seeded_defaults).
+SEEDED_DEFAULTS_UNKNOWN=0
 readonly CLEANUPARR_API="http://127.0.0.1:${CLEANUPARR_HTTP_PORT}/cleanuparr/api"
 readonly CLEANUPARR_USERNAME="cleanuparr"
 readonly CLEANUPARR_PASSWORD_FILE="configs/cleanuparr/secrets/password.txt" # pragma: allowlist secret
@@ -257,6 +268,65 @@ retry() {
       beat=$((beat + 30))
     fi
   done
+}
+
+# Whether an optional default is recorded in SEEDED_DEFAULTS_FILE.
+seeded() {
+  [[ -f "$SEEDED_DEFAULTS_FILE" ]] && grep -qxF -- "$1" "$SEEDED_DEFAULTS_FILE"
+}
+
+# seed_once <label> <key> <command>...: sets up the optional default <key>
+# with <command> unless it is recorded, and records it once <command>
+# succeeds; a failure is left unrecorded, so the next run tries again. Jobs
+# run at once append whole short lines, which O_APPEND keeps apart.
+seed_once() {
+  local label="$1" key="$2" found=0
+  shift 2
+  # An install from before the ledger that could not record its defaults:
+  # which were removed by hand is unknown, so none is set up.
+  [[ "$SEEDED_DEFAULTS_UNKNOWN" -eq 0 ]] || return 0
+  seeded "$key" || found=$?
+  if [[ "$found" -eq 0 ]]; then
+    echo "${label} ${key} was set up before and is not set up again; remove its line from ${SEEDED_DEFAULTS_FILE} to have it set up again."
+    return 0
+  elif [[ "$found" -ne 1 ]]; then
+    # grep could not read it: unknown is not "not recorded", or a default
+    # removed by hand would come back.
+    echo "${label} WARNING: could not read ${SEEDED_DEFAULTS_FILE}, so ${key} is not set up."
+    return 0
+  fi
+  # Checked before the setup, not only after: a default set up and then not
+  # recorded would come back once removed by hand.
+  if [[ -e "$SEEDED_DEFAULTS_FILE" && ! -f "$SEEDED_DEFAULTS_FILE" ]] || ! { : >>"$SEEDED_DEFAULTS_FILE"; } 2>/dev/null; then
+    echo "${label} WARNING: cannot write ${SEEDED_DEFAULTS_FILE}, so ${key} is not set up."
+    return 0
+  fi
+  "$@" || return 1
+  # Writable a moment ago, so only a full disk or the like fails here.
+  echo "$key" >>"$SEEDED_DEFAULTS_FILE" || { echo "${label} WARNING: could not record ${key} in ${SEEDED_DEFAULTS_FILE}; if it is removed by hand, the next run sets it up again." && return 1; }
+}
+
+# An install from before the ledger has no SEEDED_DEFAULTS_FILE: its optional
+# defaults were set up on its earlier runs, and one missing now was removed
+# by hand, so every one is recorded and none set up again. Runs before the
+# background jobs. make bootstrap makes the file first, so a fresh install
+# sets them all up.
+adopt_seeded_defaults() {
+  [[ -e "$SEEDED_DEFAULTS_FILE" ]] && return 0
+  # A failure here must not stop the wiring the stack needs; with no ledger,
+  # seed_once finds nothing recorded, so it is said loudly.
+  # Through a temporary file, so a write cut short (a full disk) never leaves
+  # a ledger that reads as "nothing recorded" on the next run.
+  if ! { printf '%s\n' "${OPTIONAL_DEFAULTS[@]}" 2>/dev/null >"${SEEDED_DEFAULTS_FILE}.new" &&
+    mv "${SEEDED_DEFAULTS_FILE}.new" "$SEEDED_DEFAULTS_FILE"; }; then
+    # Best effort: in a folder it cannot write, the leftover stays, and the
+    # wiring still has to go on.
+    rm -f "${SEEDED_DEFAULTS_FILE}.new" 2>/dev/null || true
+    echo "[defaults] WARNING: could not create ${SEEDED_DEFAULTS_FILE}, so no optional default is set up this run."
+    SEEDED_DEFAULTS_UNKNOWN=1
+    return 0
+  fi
+  echo "[defaults] Recorded the optional defaults this install already had set up (${OPTIONAL_DEFAULTS[*]}) in ${SEEDED_DEFAULTS_FILE}; none is set up again, so one removed by hand stays removed."
 }
 
 # Every unit below (one app's first-run setup, one arr app's download client
@@ -2181,7 +2251,9 @@ wire_prowlarr_apps() {
   # them search PC/software content: LinuxTracker satisfied "have a legal
   # indexer" but never actually verified any app-to-app connection, since it
   # had nothing in common with what any arr app searches for.
-  ensure_prowlarr_indexer internetarchive "Internet Archive" "https://archive.org/" "$prowlarr_key"
+  # A default, set up once (#611): one removed by hand stays removed.
+  seed_once "[Prowlarr]" prowlarr.indexer.internetarchive \
+    ensure_prowlarr_indexer internetarchive "Internet Archive" "https://archive.org/" "$prowlarr_key" || true
   sync_prowlarr_indexers "$prowlarr_key"
 
   if [[ ${#PROWLARR_FAILED[@]} -gt 0 ]]; then
@@ -2281,12 +2353,47 @@ ensure_prowlarr_indexer() {
 
   local existing
   existing=$(container_curl prowlarr -sk --fail -H "X-Api-Key: ${prowlarr_api_key}" "$indexer_url" | jq --arg name "$display_name" 'map(select(.name == $name)) | first')
+  local created new_id
   if [[ -n "$existing" && "$existing" != "null" ]]; then
-    echo "[Prowlarr] Indexer '${display_name}' already exists, skipping."
-    return 0
+    if [[ "$(echo "$existing" | jq '.enable != true')" == "false" ]]; then
+      echo "[Prowlarr] Indexer '${display_name}' already exists, skipping."
+      return 0
+    fi
+    # Disabled, and not recorded as set up (seed_once runs this only then):
+    # one this script created whose enable below failed, so finish it.
+    echo "[Prowlarr] Indexer '${display_name}' exists but is disabled, enabling it..."
+    created="$existing"
+    new_id=$(echo "$existing" | jq -r '.id // empty')
+  else
+    echo "[Prowlarr] Adding indexer '${display_name}'..."
+    create_prowlarr_indexer
   fi
 
-  echo "[Prowlarr] Adding indexer '${display_name}'..."
+  if [[ -n "$new_id" ]]; then
+    container_curl prowlarr -sk --fail -X PUT \
+      -H "X-Api-Key: ${prowlarr_api_key}" -H "Content-Type: application/json" \
+      -d "$(echo "$created" | jq '.enable = true')" \
+      "${indexer_url}/${new_id}?forceSave=true" >/dev/null 2>&1 || true
+  fi
+
+  # Judge success by re-querying, not by the POST's status code: Prowlarr can
+  # return a validation error for the connectivity test while having already
+  # created the record (confirmed live: a POST answered 400 yet the indexer
+  # was present with a real id immediately afterwards). Trusting the status
+  # code reported a failure for an indexer that actually existed.
+  if container_curl prowlarr -sk --fail -H "X-Api-Key: ${prowlarr_api_key}" "$indexer_url" |
+    jq -e --arg name "$display_name" 'any(.[]; .name == $name and .enable)' >/dev/null 2>&1; then
+    echo "[Prowlarr] Added."
+  else
+    echo "[Prowlarr] Failed to add indexer '${display_name}'."
+    PROWLARR_FAILED+=("indexer ${display_name}")
+    return 1
+  fi
+}
+
+# Creates the indexer disabled, for ensure_prowlarr_indexer, setting its
+# created and new_id (dynamic scope: they are that function's locals).
+create_prowlarr_indexer() {
   local schema
   schema=$(container_curl prowlarr -sk --fail -H "X-Api-Key: ${prowlarr_api_key}" "${indexer_url}/schema" | jq --arg def "$definition_name" 'map(select(.definitionName == $def)) | first')
 
@@ -2307,29 +2414,8 @@ ensure_prowlarr_indexer() {
   local payload
   payload=$(echo "$schema" | jq --arg baseUrl "$base_url" '.appProfileId = 1 | .enable = false | .fields |= (map(select(.name != "baseUrl")) + [{"name": "baseUrl", "value": $baseUrl}])')
 
-  local created new_id
   created=$(container_curl prowlarr -sk --fail -X POST -H "X-Api-Key: ${prowlarr_api_key}" -H "Content-Type: application/json" -d "$payload" "$indexer_url" 2>/dev/null) || true
   new_id=$(echo "$created" | jq -r '.id // empty' 2>/dev/null)
-
-  if [[ -n "$new_id" ]]; then
-    container_curl prowlarr -sk --fail -X PUT \
-      -H "X-Api-Key: ${prowlarr_api_key}" -H "Content-Type: application/json" \
-      -d "$(echo "$created" | jq '.enable = true')" \
-      "${indexer_url}/${new_id}?forceSave=true" >/dev/null 2>&1 || true
-  fi
-
-  # Judge success by re-querying, not by the POST's status code: Prowlarr can
-  # return a validation error for the connectivity test while having already
-  # created the record (confirmed live: a POST answered 400 yet the indexer
-  # was present with a real id immediately afterwards). Trusting the status
-  # code reported a failure for an indexer that actually existed.
-  if container_curl prowlarr -sk --fail -H "X-Api-Key: ${prowlarr_api_key}" "$indexer_url" |
-    jq -e --arg name "$display_name" 'any(.[]; .name == $name and .enable)' >/dev/null 2>&1; then
-    echo "[Prowlarr] Added."
-  else
-    echo "[Prowlarr] Failed to add indexer '${display_name}'."
-    PROWLARR_FAILED+=("indexer ${display_name}")
-  fi
 }
 
 # True when no indexer is currently in Prowlarr's failure backoff. An entry in
@@ -2366,6 +2452,16 @@ arr_has_indexer() {
 # the same sync succeeding for all four arr apps once the backoff cleared.
 sync_prowlarr_indexers() {
   local prowlarr_api_key="$1"
+
+  # None to sync: the default indexer, set up before, removed by hand (#611)
+  # and no other added. Waiting for apps to receive indexers would only warn
+  # every run. A default that just failed to set up still gets the warnings.
+  if seeded prowlarr.indexer.internetarchive &&
+    container_curl prowlarr -sk --fail -H "X-Api-Key: ${prowlarr_api_key}" \
+      "https://127.0.0.1:${PROWLARR_HTTPS_PORT}/prowlarr/api/v1/indexer" | jq -e 'length == 0' >/dev/null 2>&1; then
+    echo "[Prowlarr] No indexers in Prowlarr, nothing to sync to the arr apps."
+    return 0
+  fi
 
   if ! retry 300 "[Prowlarr] waiting for indexer failure backoff to clear" \
     prowlarr_indexers_healthy "$prowlarr_api_key"; then
@@ -2822,6 +2918,7 @@ ensure_lazylibrarian_settings
 ensure_ini_client_addresses lazylibrarian LazyLibrarian "$LAZYLIBRARIAN_INI" \
   "sab_host=https://${GLUETUN_SERVICES_IP}" "sab_port=${SABNZBD_HTTPS_PORT}" \
   "qbittorrent_host=https://${GLUETUN_SERVICES_IP}" "qbittorrent_port=${QBITTORRENT_HTTPS_PORT}"
+adopt_seeded_defaults
 start_job audiobookshelf ensure_audiobookshelf_setup
 start_job calibre ensure_calibre_server_users
 start_job calibre-web ensure_calibre_web_setup

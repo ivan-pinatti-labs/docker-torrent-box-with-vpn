@@ -414,6 +414,7 @@ FILTERS = {
         )
     ],
     ".enable != true": lambda d, a: [d.get("enable") is not True],
+    "length == 0": lambda d, a: [len(d) == 0],
     '.[] | select(.implementation == "QBittorrent" and .enable == true and any(.fields[]; .name == "host" and '
     '(.value == $host or .value == "127.0.0.1" or .value == "localhost")) and any(.fields[]; .name == "port" and '
     "(.value | tostring) == $port)) | .enable = false": (

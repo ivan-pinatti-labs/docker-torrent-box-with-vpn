@@ -439,6 +439,25 @@ Every one of these checks first-run state before acting (Jellyfin's
 so re-running `make wire_connections` after any of these has already been
 set up just confirms it and moves on.
 
+## Defaults set up once
+
+`make wire_connections` runs on every `make update`. What the stack needs
+to work (download clients, Prowlarr applications) it sets up whenever
+it is missing. A default it seeds only for convenience it sets up once, records in
+`configs/.seeded-defaults`, and never sets up again, so a default you remove
+by hand stays removed (#611). Today that is Prowlarr's Internet Archive
+indexer (`prowlarr.indexer.internetarchive`).
+
+- To have one set up again, delete its line from `configs/.seeded-defaults`
+  and run `make wire_connections`.
+- `make bootstrap` starts the file empty, so a fresh install sets them all
+  up. An install from before the file records every one as already set up
+  on its next run and sets none up, since one missing there was removed by
+  hand.
+- One that failed to set up is not recorded, and the next run tries again.
+- With a ledger it cannot read or write, it sets up no default, says so in
+  its output, and the rest of the wiring goes on.
+
 ## What's already wired, and why this script doesn't touch it
 
 - **Bazarr → Sonarr/Radarr**: `configs/bazarr/config/config/config.yaml.example`
