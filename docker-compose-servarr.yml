@@ -74,6 +74,12 @@ secrets:
   mylar_api_key:
     file: ./configs/mylar/secrets/api_key.txt
     x-podman.relabel: z
+  # Owned by docker-compose-media-library.yml, copied here so this file
+  # resolves standalone: LazyLibrarian's notifier uses it to ask
+  # Audiobookshelf to scan (#549).
+  audiobookshelf_api_key:
+    file: ./configs/audiobookshelf/secrets/api_key.txt
+    x-podman.relabel: z
 
 services:
   bazarr:
@@ -380,11 +386,16 @@ services:
       PGID: "${LAZYLIBRARIAN_GID}"
       PUID: "${LAZYLIBRARIAN_UID}"
       CALIBRE_CONFIG_DIRECTORY: /config/.calibre
+      # Its custom notifier tells Audiobookshelf an audiobook arrived (#549).
+      AUDIOBOOKSHELF_URL: "http://audiobookshelf-http:${AUDIOBOOKSHELF_HTTP_PORT}"
+    secrets:
+      - audiobookshelf_api_key
     volumes:
       - /etc/localtime:/etc/localtime:ro
       - ${CERTIFICATES_FOLDER}:/certs:ro,z
       - ${CONFIG_FOLDER}/lazylibrarian/config:/config:z
       - ${DATA_FOLDER}:/data${DATA_VOLUME_FLAGS}
+      - ./scripts/lazylibrarian-audiobookshelf.py:/scripts/lazylibrarian-audiobookshelf.py:ro,z
     healthcheck:
       <<: *healthcheck-defaults
       test: curl --fail --insecure https://127.0.0.1:${LAZYLIBRARIAN_HTTP_PORT}/lazylibrarian/ || exit 1

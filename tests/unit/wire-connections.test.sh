@@ -20,6 +20,7 @@ set -o nounset
 __script_name=wire-connections.sh
 # shellcheck source=tests/unit/stack-stubs.bash
 source "$(dirname "${BASH_SOURCE[0]}")/stack-stubs.bash"
+# cspell:words ondownload
 
 # A value make exports stands in for a key .env lacks; each run below that
 # wants one passes it.
@@ -179,6 +180,10 @@ sab_port = 8090
 [QBITTORRENT]
 qbittorrent_host = https://10.0.0.2
 qbittorrent_port = 8443
+[Custom]
+use_custom = 1
+custom_notify_ondownload = 1
+custom_script = /scripts/lazylibrarian-audiobookshelf.py
 EOF
   put configs/mylar/config/mylar/config.ini <<'EOF'
 api_key = key-mylar
@@ -189,8 +194,10 @@ qbittorrent_host = https://10.0.0.2:8443
 [DDL]
 jd2_url = http://10.0.0.2:3128
 EOF
-  # Bootstrapped: an empty ledger of defaults set up once (#611).
-  put configs/.seeded-defaults ""
+  # Bootstrapped: a ledger of defaults set up once (#611), holding only
+  # the LazyLibrarian notifier (#549), since the settings tests below
+  # replace config.ini without it.
+  put configs/.seeded-defaults "lazylibrarian.notifier.audiobookshelf"
   put configs/qbittorrent/secrets/username.txt qbittorrent
   put configs/qbittorrent/secrets/password.txt qbittorrent-password # pragma: allowlist secret
   put configs/sabnzbd/secrets/api_key.txt sabnzbd-key
@@ -211,6 +218,8 @@ EOF
   rule 'wget -qO- --header=Content-Type: application/json --post-data=\S+ http://127.0.0.1:13378/login$' 0 \
     '{"user": {"id": "root-id", "token": "abs-token"}}'
   rule 'Bearer abs-token http://127.0.0.1:13378/api/api-keys$' 0 '{"apiKeys": [{"name": "wire-connections"}]}'
+  # Its libraries: none yet, so no scan schedule to set (#549).
+  rule 'http://127.0.0.1:13378/api/libraries$' 0 '{"libraries": []}'
   # Calibre's content server user.
   rule 'calibre-server --userdb \S+ --manage-users -- list$' 0 $'calibre\n'
   # Jellyfin, set up, with its key and BaseUrl in place.
@@ -1729,5 +1738,133 @@ check "a ledger it could not move into place stops no wiring" 0 out \
 refute "and sets up no default" out "Adding indexer 'Internet Archive'"
 chmod 755 "${__repo}/configs"
 rm "${__repo}/configs/.seeded-defaults.new"
+
+# LazyLibrarian tells Audiobookshelf an audiobook arrived (#549): its custom
+# notifier is pointed at the script once, with LazyLibrarian stopped for the
+# edit, and recorded.
+lazylibrarian_plain_ini() {
+  put configs/lazylibrarian/config/config.ini <<'EOF'
+[GENERAL]
+audiobook_type = m4b, m4a, mp3, flac, opus, ogg, aac
+api_key = key-lazylibrarian
+[SABNZBD]
+sab_host = https://10.0.0.2
+sab_port = 8090
+[QBITTORRENT]
+qbittorrent_host = https://10.0.0.2
+qbittorrent_port = 8443
+EOF
+}
+deployment
+put configs/.seeded-defaults ""
+lazylibrarian_plain_ini
+run
+check "the notifier is pointed at Audiobookshelf" 0 out \
+  "[LazyLibrarian] Pointing its custom notifier at Audiobookshelf..."
+check "with LazyLibrarian stopped and started around it" 0 log \
+  "podman stop --time 60 lazylibrarian" "podman start lazylibrarian"
+check "it is on, for downloads, and runs the script" 0 configs/lazylibrarian/config/config.ini \
+  "use_custom = 1" "custom_notify_ondownload = 1" "custom_script = /scripts/lazylibrarian-audiobookshelf.py"
+check "and recorded" 0 configs/.seeded-defaults lazylibrarian.notifier.audiobookshelf
+
+# Recorded and turned off by hand, it stays off.
+deployment
+lazylibrarian_plain_ini
+run
+check "a notifier turned off stays off" 0 out \
+  "[LazyLibrarian] lazylibrarian.notifier.audiobookshelf was set up before and is not set up again"
+refute "and LazyLibrarian is not stopped for it" log "podman stop --time 60 lazylibrarian"
+
+# One already set is recorded without a word.
+deployment
+put configs/.seeded-defaults ""
+run
+check "a notifier already set is recorded" 0 configs/.seeded-defaults lazylibrarian.notifier.audiobookshelf
+refute "without a word" out "custom notifier"
+
+# A custom notifier running another script is left as it is.
+deployment
+put configs/.seeded-defaults ""
+put configs/lazylibrarian/config/config.ini <<'EOF'
+[GENERAL]
+audiobook_type = m4b, m4a, mp3, flac, opus, ogg, aac
+api_key = key-lazylibrarian
+[Custom]
+use_custom = 1
+custom_script = /config/mine.sh
+EOF
+run
+check "another custom script is kept" 0 out \
+  "[LazyLibrarian] Its custom notifier runs another script, so the Audiobookshelf one is not set; it stays as it is."
+check "untouched" 0 configs/lazylibrarian/config/config.ini "custom_script = /config/mine.sh"
+
+# A config.ini LazyLibrarian has not written yet waits for the next run.
+deployment
+put configs/.seeded-defaults ""
+put configs/lazylibrarian/config/config.ini "api_key = key-lazylibrarian"
+run
+check "an unwritten config.ini waits" 0 out \
+  "[LazyLibrarian] config.ini has no settings yet, so its Audiobookshelf notifier waits for the next run."
+refute "unrecorded" configs/.seeded-defaults lazylibrarian.notifier.audiobookshelf
+
+# A config.ini it cannot read is reported, and one it cannot write too.
+deployment
+put configs/.seeded-defaults ""
+put configs/lazylibrarian/config/config.ini $'[GENERAL]\naudiobook_type = m4b, m4a, mp3, flac, opus, ogg, aac\napi_key = x\n[Custom]\nuse_custom = maybe'
+run
+check "a config.ini it cannot read is reported" 0 out \
+  "[LazyLibrarian] WARNING: could not read its notifier settings (exit 1)."
+deployment
+put configs/.seeded-defaults ""
+lazylibrarian_plain_ini
+chmod 555 "${__repo}/configs/lazylibrarian/config"
+run
+chmod 755 "${__repo}/configs/lazylibrarian/config"
+check "and one it cannot write" 0 out "[LazyLibrarian] WARNING: could not write its notifier settings (exit 1)."
+check "LazyLibrarian started again all the same" 0 log "podman start lazylibrarian"
+
+# With no Audiobookshelf there is nothing to tell, and with no config.ini
+# nothing to set.
+deployment
+put configs/.seeded-defaults ""
+lazylibrarian_plain_ini
+containers lazylibrarian
+run
+refute "no Audiobookshelf, no notifier" out "custom notifier"
+deployment
+rm "${__repo}/configs/lazylibrarian/config/config.ini"
+run
+refute "no config.ini, no notifier" out "custom notifier"
+
+# A nightly scan on each book library that has none, set up once per library.
+deployment
+rule 'Bearer abs-key http://127.0.0.1:13378/api/libraries$' 0 \
+  '{"libraries": [{"id": "lib-1", "mediaType": "book", "settings": {}}, {"id": "lib-2", "mediaType": "book", "settings": {"autoScanCronExpression": "0 1 * * *"}}, {"id": "pod-1", "mediaType": "podcast"}, {"id": "bad id", "mediaType": "book"}]}'
+run
+check "a book library with no schedule gets the nightly scan" 0 log \
+  "audiobookshelf node -e" "http://127.0.0.1:13378/api/libraries/lib-1 abs-key" '"autoScanCronExpression":"0 4 * * *"'
+refute "not one with its own" log "/api/libraries/lib-2 abs-key"
+refute "nor a podcast library" log "/api/libraries/pod-1 abs-key"
+refute "nor an id that is no UUID" log "/api/libraries/bad id"
+check "recorded per library" 0 configs/.seeded-defaults audiobookshelf.library.lib-1.scan
+
+# A schedule it could not set is reported and left unrecorded.
+deployment
+rule 'Bearer abs-key http://127.0.0.1:13378/api/libraries$' 0 '{"libraries": [{"id": "lib-1", "mediaType": "book"}]}'
+rule 'audiobookshelf node -e' 1 ''
+run
+check "a schedule it could not set is reported" 0 out "[Audiobookshelf] WARNING: could not set a nightly scan on library lib-1."
+refute "and not recorded" configs/.seeded-defaults audiobookshelf.library.lib-1.scan
+
+# Libraries it cannot list, and no API key yet.
+deployment
+rule 'Bearer abs-key http://127.0.0.1:13378/api/libraries$' 1 ''
+run
+check "libraries it cannot list are reported" 0 out \
+  "[Audiobookshelf] WARNING: could not list its libraries, so no scan schedule is set."
+deployment
+put configs/audiobookshelf/secrets/api_key.txt ""
+run
+check "with no API key, no schedule" 0 out "[Audiobookshelf] No API key yet, so no library scan schedule is set."
 
 finish
