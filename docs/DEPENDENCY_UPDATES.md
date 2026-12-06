@@ -199,8 +199,9 @@ migration to review on its own; grouped, the prowlarr 3 major waited behind the 
 Two rules keep updates moving under `prHourlyLimit`. Renovate opens the most important first, by
 `prPriority` and then by update type with majors last, and digest bumps alone arrived about as fast
 as it opened pull requests, so a major could wait weeks. Every digest only bump now goes into one
-`docker digests` pull request, the first thing opened, one at a time (once it merges, a later run
-may open the next), and majors come right after it. That group leaves out the held images (in a
+`docker digests` pull request, one at a time (once it merges, a later run may open the next), and
+it is opened ahead of majors, which come next, when both are ready in a run (priority orders
+what a run opens; it reserves no slot). That group leaves out the held images (in a
 group they would be approved beside members carrying the `automerge` label), the images isolated
 for their blast radius (gluetun and the download clients with their neighbors), and
 `docker.io/linuxserver/mods`, pinned in `build/lazylibrarian/Dockerfile`, which the Pin Only lane

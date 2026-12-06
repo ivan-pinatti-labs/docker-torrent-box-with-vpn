@@ -123,6 +123,12 @@ FROM_BASE_VERSION = re.compile(r"^FROM\s+(?P<ref>\S+):\$\{BASE_VERSION\}", re.MU
 # config can actually parse is the whole of
 # test_renovate_regex_matches_every_annotation.
 ANNOTATION = re.compile(r"#\s*renovate:.*?\bdepName=(\S+)")
+# The image a Dockerfile FROM names literally, without its tag or digest; one
+# built from a variable (`${BASE_VERSION}` and the like) names nothing here.
+FROM_IMAGE = re.compile(
+    r"^FROM\s+(?:--\S+\s+)*([^\s:@$]+(?:/[^\s:@$]+)*)(?::[^\s@$]+)?(?:@\S+)?(?:\s|$)",
+    re.MULTILINE,
+)
 
 DIGEST_SUFFIX = re.compile(r"@sha256:[0-9a-f]{64}$")
 
@@ -663,10 +669,14 @@ def test_digest_group_leaves_out_pins_pin_only_refuses():
     left_out = {
         name[1:] for name in group.get("matchPackageNames", []) if name.startswith("!")
     }
+    # Annotated pins, and any image a FROM names literally, which Renovate's
+    # own Dockerfile manager finds without an annotation.
     pinned = set()
     for path in sorted((REPO_ROOT / "build").glob("*/Dockerfile")):
-        pinned.update(ANNOTATION.findall(path.read_text()))
-    assert pinned, "found no annotated pin under build/, so this test checks nothing"
+        text = path.read_text()
+        pinned.update(ANNOTATION.findall(text))
+        pinned.update(FROM_IMAGE.findall(text))
+    assert pinned, "found no pin under build/, so this test checks nothing"
     assert pinned <= left_out, (
         f"the docker digests group takes {sorted(pinned - left_out)}, pinned under build/, "
         f"which the Pin Only lane refuses"

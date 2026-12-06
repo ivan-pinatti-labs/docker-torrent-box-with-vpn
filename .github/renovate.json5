@@ -673,7 +673,9 @@
     // nothing and is not carried forward.
     //
     // Four more pins stay ungrouped without that blast radius argument
-    // applying, simply because there is no group they belong in.
+    // applying, simply because there is no group they belong in. Their
+    // digest refreshes do join the docker digests group at the end of this
+    // list; only their tag updates arrive alone.
     // docker.io/library/alpine is cron_log_rotator's, and the reason it is not in
     // the observability group is written there. docker.io/linuxserver/mylar3 is the
     // base of a wrapper this repository builds itself, so a bump rebuilds an
@@ -870,8 +872,9 @@
     //
     // Majors come before the other updates. They are the ones a person
     // reviews, and there are few of them (two in those two weeks). The digest
-    // group below comes before them, so open majors waiting for review can
-    // never keep it out of the prConcurrentLimit slots.
+    // group below comes before them when both are ready in one run. Priority
+    // only orders, it reserves no slot: majors opened while no digest was
+    // ready hold their slots until they close, and the group waits for one.
     {
       matchUpdateTypes: ["major"],
       prPriority: 5,
