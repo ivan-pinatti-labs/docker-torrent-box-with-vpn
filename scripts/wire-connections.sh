@@ -845,10 +845,19 @@ set_audiobookshelf_scan_schedule() {
     "$(jq -cn --arg cron "$AUDIOBOOKSHELF_SCAN_CRON" '{settings: {autoScanCronExpression: $cron}}')"
 }
 
+# Prints the API key this script made, or fails when there is none: an
+# empty file, or still the "changeme" bootstrap seeds from its example
+# (left so when the root password was rotated before a key was made).
+audiobookshelf_key() {
+  local key
+  key=$(head -n 1 "$AUDIOBOOKSHELF_API_KEY_FILE" 2>/dev/null) || true
+  [[ -n "$key" && "$key" != "$(head -n 1 "${AUDIOBOOKSHELF_API_KEY_FILE}.example" 2>/dev/null)" ]] || return 1
+  printf '%s\n' "$key"
+}
+
 ensure_audiobookshelf_scan_schedules() {
   local base_url="$1" key libraries ids id
-  key=$(head -n 1 "$AUDIOBOOKSHELF_API_KEY_FILE" 2>/dev/null) || true
-  if [[ -z "$key" ]]; then
+  if ! key=$(audiobookshelf_key); then
     echo "[Audiobookshelf] No API key yet, so no library scan schedule is set."
     return 0
   fi
@@ -1544,10 +1553,19 @@ ensure_lazylibrarian_notifier() {
 readonly LAZYLIBRARIAN_NOTIFIER_KEY="lazylibrarian.notifier.audiobookshelf"
 wire_lazylibrarian_notifier() {
   [[ -f "$LAZYLIBRARIAN_INI" ]] || return 0
+  # A container left behind after the profile was turned off counts as off.
+  [[ "$(env_value AUDIOBOOKSHELF_PROFILE)" != disabled ]] || return 0
   podman container exists "$(cname audiobookshelf)" 2>/dev/null || return 0
   if lazylibrarian_notifier check "$LAZYLIBRARIAN_INI" "$LAZYLIBRARIAN_NOTIFIER" 2>/dev/null; then
     [[ "$SEEDED_DEFAULTS_UNKNOWN" -ne 0 ]] || seeded "$LAZYLIBRARIAN_NOTIFIER_KEY" ||
-      echo "$LAZYLIBRARIAN_NOTIFIER_KEY" 2>/dev/null >>"$SEEDED_DEFAULTS_FILE" || true
+      echo "$LAZYLIBRARIAN_NOTIFIER_KEY" 2>/dev/null >>"$SEEDED_DEFAULTS_FILE" ||
+      echo "[LazyLibrarian] WARNING: could not record ${LAZYLIBRARIAN_NOTIFIER_KEY} in ${SEEDED_DEFAULTS_FILE}; if the notifier is turned off, the next run may set it up again."
+    return 0
+  fi
+  # With only the placeholder key (one never made, the root password
+  # rotated first), the notifier would be refused: it waits for a real key.
+  if ! audiobookshelf_key >/dev/null; then
+    echo "[LazyLibrarian] Audiobookshelf has no API key yet, so its notifier waits for one."
     return 0
   fi
   # A container made before the script was mounted (make start keeps

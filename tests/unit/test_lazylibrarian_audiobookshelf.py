@@ -170,3 +170,20 @@ def test_no_proxy_ever_carries_the_key(load_script, monkeypatch):
     # An empty ProxyHandler takes the place of the default one, which reads
     # the environment; it has nothing to handle, so the opener keeps none.
     assert not any(h.proxies for h in handlers)
+
+
+@pytest.mark.parametrize("answer", [b'{"status": "ok"}', b'{"libraries": {}}'])
+def test_an_answer_with_no_library_list_fails(notifier, capsys, answer):
+    notifier.answers["GET /api/libraries"] = answer
+    assert notifier.main(["Event", "Test"]) == 1
+    assert "could not ask Audiobookshelf to scan" in capsys.readouterr().err
+
+
+def test_no_redirect_is_followed(load_script):
+    module = load_script("lazylibrarian-audiobookshelf.py")
+    handler = module.NoRedirect()
+    assert (
+        handler.redirect_request(None, None, 302, "Found", {}, "http://elsewhere/")
+        is None
+    )
+    assert any(isinstance(h, module.NoRedirect) for h in module.OPENER.handlers)

@@ -500,7 +500,8 @@ The notifier waits while LazyLibrarian's container predates the script's
 mount (`make start` keeps existing containers): `make update` makes it
 again, and the next `make wire_connections` sets the notifier. A custom
 notifier running another script is left as it is, and the Audiobookshelf
-one is set once that one is cleared.
+one is set once that one is cleared. With Audiobookshelf's profile turned off,
+or while its key file still holds the bootstrap placeholder, nothing is set.
 
 ## What's already wired, and why this script doesn't touch it
 

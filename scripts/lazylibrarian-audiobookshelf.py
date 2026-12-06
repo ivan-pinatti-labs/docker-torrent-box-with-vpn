@@ -40,9 +40,18 @@ def fields(argv: list[str]) -> dict[str, str]:
     return dict(zip(argv[0::2], argv[1::2], strict=False))
 
 
-# No proxy, whatever the environment says: the key is Audiobookshelf's root
-# user's, and the request goes to a container next door, never out.
-OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Follows no redirect: urllib would carry the key along to wherever it
+    points. A redirect is then an HTTPError, a failed request."""
+
+    def redirect_request(self, *_args, **_kwargs):
+        return None
+
+
+# No proxy, whatever the environment says, and no redirect: the key is
+# Audiobookshelf's root user's, and the request goes to a container next
+# door, never out.
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
 
 
 def ask(url: str, key: str, method: str, path: str) -> bytes:
@@ -55,8 +64,11 @@ def ask(url: str, key: str, method: str, path: str) -> bytes:
 
 def book_libraries(url: str, key: str) -> list[str]:
     """The ids of Audiobookshelf's libraries of books (not podcasts)."""
-    listed = json.loads(ask(url, key, "GET", "/api/libraries"))
-    return [lib["id"] for lib in listed.get("libraries", []) if lib.get("mediaType") == "book"]
+    # An answer with no list of libraries is no answer from Audiobookshelf.
+    libraries = json.loads(ask(url, key, "GET", "/api/libraries"))["libraries"]
+    if not isinstance(libraries, list):
+        raise TypeError("libraries is not a list")
+    return [lib["id"] for lib in libraries if lib.get("mediaType") == "book"]
 
 
 def main(argv: list[str]) -> int:

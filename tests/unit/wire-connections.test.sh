@@ -1900,4 +1900,33 @@ put configs/audiobookshelf/secrets/api_key.txt ""
 run
 check "with no API key, no schedule" 0 out "[Audiobookshelf] No API key yet, so no library scan schedule is set."
 
+# Still the bootstrap placeholder: no schedule, and the notifier waits.
+deployment
+put configs/.seeded-defaults ""
+lazylibrarian_plain_ini
+put configs/audiobookshelf/secrets/api_key.txt changeme
+put configs/audiobookshelf/secrets/api_key.txt.example changeme
+run
+check "the placeholder is no key for the schedule" 0 out \
+  "[Audiobookshelf] No API key yet, so no library scan schedule is set."
+check "nor for the notifier" 0 out "[LazyLibrarian] Audiobookshelf has no API key yet, so its notifier waits for one."
+refute "which is left unset" configs/lazylibrarian/config/config.ini "custom_script"
+
+# Audiobookshelf's profile turned off, its container left behind: no notifier.
+deployment
+put configs/.seeded-defaults ""
+lazylibrarian_plain_ini
+echo "AUDIOBOOKSHELF_PROFILE=disabled" >>"${__repo}/.env"
+run
+refute "a profile turned off sets no notifier" configs/lazylibrarian/config/config.ini "custom_script"
+
+# A notifier already set that the ledger cannot record is said.
+deployment
+put configs/.seeded-defaults ""
+chmod 444 "${__repo}/configs/.seeded-defaults"
+run
+chmod 644 "${__repo}/configs/.seeded-defaults"
+check "a set notifier it cannot record is said" 0 out \
+  "[LazyLibrarian] WARNING: could not record lazylibrarian.notifier.audiobookshelf in configs/.seeded-defaults"
+
 finish
