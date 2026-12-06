@@ -193,6 +193,8 @@ shared schedule. The arr suite, the observability stack, and the library and rea
 grouped anyway, purely to keep the number of pull requests down, and grouping only makes sense
 where a bad member costs little: those three groups hold images that have not caused a problem
 recently, or, for the observability stack, sit behind a profile that is disabled by default.
+A major release of an arr suite image is left out of its group and arrives alone, since it is a
+migration to review on its own; grouped, the prowlarr 3 major waited behind the recyclarr 9 one.
 
 The observability stack went from three images to eleven when the exporters were annotated, and
 the integration suite does exercise all of them. That was not true at first: CI applied one

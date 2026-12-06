@@ -568,6 +568,10 @@
     // that have not broken anything recently, unlike the download clients kept
     // isolated further down, which is the actual reason they are grouped while
     // those are not.
+    //
+    // Majors are left out of the group, so each arrives as a pull request of
+    // its own: a major is a migration to review on its own terms, and grouped
+    // it held one ready image (prowlarr 3) behind another (recyclarr 9).
     {
       matchDatasources: ["docker"],
       matchPackageNames: [
@@ -578,6 +582,7 @@
         "docker.io/linuxserver/bazarr",
         "docker.io/recyclarr/recyclarr",
       ],
+      matchUpdateTypes: ["patch", "minor", "digest", "pin", "pinDigest"],
       groupName: "arr suite",
       groupSlug: "arr-suite",
     },
