@@ -198,11 +198,14 @@ migration to review on its own; grouped, the prowlarr 3 major waited behind the 
 
 Two rules keep updates moving under `prHourlyLimit`. Renovate opens the most important first, by
 `prPriority` and then by update type with majors last, and digest bumps alone arrived about as fast
-as it opened pull requests, so a major could wait weeks. Majors now carry a higher priority, and
-every digest only bump goes into one `docker digests` pull request a day. That group leaves out the
-held images (in a group they would be approved beside members carrying the `automerge` label) and
-the images isolated for their blast radius, gluetun and the download clients with their
-neighbors, which keep branches of their own.
+as it opened pull requests, so a major could wait weeks. Every digest only bump now goes into one
+`docker digests` pull request, the first thing opened, one at a time (once it merges, a later run
+may open the next), and majors come right after it. That group leaves out the held images (in a
+group they would be approved beside members carrying the `automerge` label), the images isolated
+for their blast radius (gluetun and the download clients with their neighbors), and
+`docker.io/linuxserver/mods`, pinned in `build/lazylibrarian/Dockerfile`, which the Pin Only lane
+does not accept. Those keep branches of their own; everything else, the ungrouped pins below
+included, shares the group for digests.
 
 The observability stack went from three images to eleven when the exporters were annotated, and
 the integration suite does exercise all of them. That was not true at first: CI applied one
@@ -258,8 +261,8 @@ in `.github/renovate.json5` for the evidence, and
 running service what version it actually is, which is the check that would have caught PR #137
 directly instead of relying on a human noticing an implausible major-version jump.
 
-Four more pins are ungrouped without that argument applying to them, simply because there is no
-group they belong in: `docker.io/library/alpine` for the reason above,
+Four more pins are ungrouped (except for digests, above) without that argument applying to them,
+because there is no group they belong in: `docker.io/library/alpine` for the reason above,
 `docker.io/linuxserver/mylar3` because it is the base of a wrapper this repository builds rather
 than an image it pulls, `ghcr.io/notifiarr/notifiarr` because its service is commented out, and
 `docker.io/linuxserver/jackett` because it has no service at all. The last two are watched

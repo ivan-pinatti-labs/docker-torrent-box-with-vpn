@@ -868,29 +868,35 @@
     // 2026-11-22 to 2026-12-06, with ten more ready on the dashboard), so a
     // major never reached the front: prowlarr 3 waited two weeks.
     //
-    // Majors go first. They are the updates a person reviews, and there are
-    // few of them, so the order costs the rest little.
+    // Majors come before the other updates. They are the ones a person
+    // reviews, and there are few of them (two in those two weeks). The digest
+    // group below comes before them, so open majors waiting for review can
+    // never keep it out of the prConcurrentLimit slots.
     {
       matchUpdateTypes: ["major"],
       prPriority: 5,
     },
-    // Digest only bumps, every image's in one pull request a day, which is
-    // most of the volume above: the nightly rebuilds of the organization's own
-    // images, and LinuxServer's weekly ones. Last in the list, so it takes
-    // digests out of the groups above (later rules win). A digest bump is the
-    // same tag rebuilt, and each of these merges unattended on its own today,
-    // so the group adds no risk a member did not have, only the cost that one
-    // bad member holds the rest until it is split out.
+    // Digest only bumps, every image's in one pull request, which is most of
+    // the volume above: the nightly rebuilds of the organization's own images,
+    // and LinuxServer's weekly ones. One is open at a time; once it merges,
+    // the next run may open the next. Last in the list, so it takes digests
+    // out of the groups above (later rules win). A digest bump is the same tag
+    // rebuilt, and each of these merges unattended on its own today, so the
+    // group adds no risk a member did not have, only the cost that one bad
+    // member holds the rest until it is split out.
     //
     // Left out, each keeping a branch of its own: the held images (released by
     // hand, docs/MANUAL_IMAGE_RELEASES.md; in a group they would be approved
-    // beside members carrying the automerge label), and the images isolated
-    // above for their blast radius, gluetun and the download clients with
-    // their neighbors. tests/test_renovate_pins.py keeps the held list here
+    // beside members carrying the automerge label), the images isolated above
+    // for their blast radius (gluetun and the download clients with their
+    // neighbors), and linuxserver/mods, pinned in build/lazylibrarian/Dockerfile,
+    // which the Pin Only lane does not accept, so a group holding it would
+    // never be approved. tests/test_renovate_pins.py keeps the held list here
     // equal to the runbook's.
     {
       matchDatasources: ["docker"],
       matchUpdateTypes: ["digest"],
+      prPriority: 10,
       matchPackageNames: [
         "!gcr.io/cadvisor/cadvisor",
         "!ghcr.io/cleanuparr/cleanuparr",
@@ -908,6 +914,7 @@
         "!docker.io/jlesage/jdownloader-2",
         "!docker.io/linuxserver/jellyfin",
         "!docker.io/gethomepage/homepage",
+        "!docker.io/linuxserver/mods",
       ],
       groupName: "docker digests",
       groupSlug: "docker-digests",

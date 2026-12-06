@@ -326,6 +326,7 @@ def _annotated_dependency_names() -> set[str]:
         PRE_COMMIT_CONFIG,
         MAKEFILE,
         *sorted(WORKFLOWS.glob("*.yml")),
+        *sorted((REPO_ROOT / "build").glob("*/Dockerfile")),
     ]
     declared = set()
     for path in sources:
@@ -629,16 +630,47 @@ def test_held_images_never_merge_unattended():
         f"{RENOVATE_CONFIG.name} puts held images in groups: {grouped}. Keep each "
         f"held image on a branch of its own."
     )
-    # A group that names no package takes everything it does not leave out,
-    # so it has to leave out every held image.
+    # A group over docker images that names no package takes every image it
+    # does not leave out (all of them, with no matchPackageNames at all), so
+    # it has to leave out every held image.
     for rule in _renovate_config().get("packageRules", []):
         names = rule.get("matchPackageNames", [])
-        if "groupName" in rule and names and all(n.startswith("!") for n in names):
+        if (
+            "groupName" in rule
+            and "docker" in rule.get("matchDatasources", [])
+            and all(n.startswith("!") for n in names)
+        ):
             missing = held - {name[1:] for name in names}
             assert not missing, (
                 f"the {rule['groupName']!r} group in {RENOVATE_CONFIG.name} takes every "
                 f"package it does not leave out, and leaves out none of {sorted(missing)}"
             )
+
+
+def test_digest_group_leaves_out_pins_pin_only_refuses():
+    """The docker digests group leaves out every image pinned under build/.
+
+    The Pin Only lane accepts digest changes only in the files
+    .github/pin-only.yml lists, and build/*/Dockerfile is not one of them. A
+    group pull request touching one is never approved, which would hold every
+    other digest in it too.
+    """
+    [group] = [
+        rule
+        for rule in _renovate_config().get("packageRules", [])
+        if rule.get("groupName") == "docker digests"
+    ]
+    left_out = {
+        name[1:] for name in group.get("matchPackageNames", []) if name.startswith("!")
+    }
+    pinned = set()
+    for path in sorted((REPO_ROOT / "build").glob("*/Dockerfile")):
+        pinned.update(ANNOTATION.findall(path.read_text()))
+    assert pinned, "found no annotated pin under build/, so this test checks nothing"
+    assert pinned <= left_out, (
+        f"the docker digests group takes {sorted(pinned - left_out)}, pinned under build/, "
+        f"which the Pin Only lane refuses"
+    )
 
 
 def _negated_names() -> list[str]:
