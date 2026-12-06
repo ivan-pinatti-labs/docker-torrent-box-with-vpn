@@ -65,7 +65,7 @@ def test_an_added_audiobook_scans_every_book_library(notifier, capsys):
     ]
     assert {auth for _, auth in notifier.calls} == {"Bearer abs-key"}
     assert (
-        "asked Audiobookshelf to scan 2 book libraries for Dune"
+        "asked Audiobookshelf to scan 2 of 2 book libraries for Dune"
         in capsys.readouterr().out
     )
 
@@ -130,7 +130,11 @@ def test_a_failed_scan_fails(notifier, capsys):
         URL, 403, "Forbidden", {}, None
     )
     assert notifier.main(ADDED) == 1
-    assert "could not ask Audiobookshelf to scan" in capsys.readouterr().err
+    out, err = capsys.readouterr()
+    assert "could not ask Audiobookshelf to scan library lib-books" in err
+    # The next library is still asked.
+    assert "POST /api/libraries/lib%2Fodd/scan" in [line for line, _ in notifier.calls]
+    assert "asked Audiobookshelf to scan 1 of 2 book libraries" in out
 
 
 def test_the_default_key_file_is_the_compose_secret(load_script, monkeypatch):

@@ -1495,31 +1495,42 @@ PYEOF
 ensure_lazylibrarian_notifier() {
   local ini="$LAZYLIBRARIAN_INI" status=0
   lazylibrarian_notifier check "$ini" "$LAZYLIBRARIAN_NOTIFIER" || status=$?
-  # 0 (set meanwhile) and 4 (another script) leave it as it is.
+  # 0: set meanwhile. 4: another script, left as it is and not recorded, so
+  # the notifier is set up once that one is cleared.
   case "$status" in
-  0 | 4)
-    [[ "$status" -eq 0 ]] || echo "[LazyLibrarian] Its custom notifier runs another script, so the Audiobookshelf one is not set; it stays as it is."
-    return 0
+  4)
+    echo "[LazyLibrarian] Its custom notifier runs another script, so the Audiobookshelf one is not set; it stays as it is."
+    return 1
     ;;
   3)
     echo "[LazyLibrarian] config.ini has no settings yet, so its Audiobookshelf notifier waits for the next run."
     return 1
     ;;
-  5) echo "[LazyLibrarian] Pointing its custom notifier at Audiobookshelf..." ;;
+  0 | 5)
+    [[ "$status" -ne 0 ]] || return 0
+    echo "[LazyLibrarian] Pointing its custom notifier at Audiobookshelf..."
+    ;;
   *)
     echo "[LazyLibrarian] WARNING: could not read its notifier settings (exit ${status})."
     return 1
     ;;
   esac
+  # Each step checked by hand: seed_once runs this under `||`, where
+  # errexit is off. A LazyLibrarian that would not stop would write its own
+  # config over the edit on shutdown, so nothing is written then.
   local running=false
   if podman container inspect -f '{{.State.Running}}' "$(cname lazylibrarian)" 2>/dev/null | grep -q '^true$'; then
     running=true
-    stop_container lazylibrarian
+    if ! stop_container lazylibrarian; then
+      echo "[LazyLibrarian] WARNING: could not stop it, so its notifier is not set."
+      return 1
+    fi
   fi
   status=0
   lazylibrarian_notifier write "$ini" "$LAZYLIBRARIAN_NOTIFIER" || status=$?
-  if [[ "$running" == true ]]; then
-    podman start "$(cname lazylibrarian)" >/dev/null
+  if [[ "$running" == true ]] && ! podman start "$(cname lazylibrarian)" >/dev/null; then
+    echo "[LazyLibrarian] WARNING: could not start it again after editing its notifier settings."
+    return 1
   fi
   if [[ "$status" -ne 0 ]]; then
     echo "[LazyLibrarian] WARNING: could not write its notifier settings (exit ${status})."
@@ -1537,6 +1548,15 @@ wire_lazylibrarian_notifier() {
   if lazylibrarian_notifier check "$LAZYLIBRARIAN_INI" "$LAZYLIBRARIAN_NOTIFIER" 2>/dev/null; then
     [[ "$SEEDED_DEFAULTS_UNKNOWN" -ne 0 ]] || seeded "$LAZYLIBRARIAN_NOTIFIER_KEY" ||
       echo "$LAZYLIBRARIAN_NOTIFIER_KEY" 2>/dev/null >>"$SEEDED_DEFAULTS_FILE" || true
+    return 0
+  fi
+  # A container made before the script was mounted (make start keeps
+  # existing ones) would run a notifier it cannot find: it waits until the
+  # container is made again.
+  if podman container exists "$(cname lazylibrarian)" 2>/dev/null &&
+    ! podman container inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' "$(cname lazylibrarian)" 2>/dev/null |
+    grep -qw -- "$LAZYLIBRARIAN_NOTIFIER"; then
+    echo "[LazyLibrarian] Its container has no ${LAZYLIBRARIAN_NOTIFIER} yet, so its Audiobookshelf notifier waits until the container is made again (make update)."
     return 0
   fi
   seed_once "[LazyLibrarian]" "$LAZYLIBRARIAN_NOTIFIER_KEY" ensure_lazylibrarian_notifier || true

@@ -484,13 +484,19 @@ LazyLibrarian imports used to stay invisible until someone scanned by hand
   to scan each of its book libraries, which only reads what changed; its
   Test button lists the libraries, so a working setup shows as one.
 - It reaches Audiobookshelf at `http://audiobookshelf-http:${AUDIOBOOKSHELF_HTTP_PORT}`
-  on the `apps` network, which Audiobookshelf now joins, with the API key
+  on the `apps` network (`services` when LazyLibrarian is routed through the
+  VPN), both of which Audiobookshelf now joins, with the API key
   `make wire_connections` made (`configs/audiobookshelf/secrets/api_key.txt`,
   the compose secret `audiobookshelf_api_key`).
 - A nightly scan on each book library catches books copied in by hand.
 
 Both are set up once (above). LazyLibrarian logs the script's answer, and a
 failure (Audiobookshelf down, a key it refuses) as an error, in its own log.
+The notifier waits while LazyLibrarian's container predates the script's
+mount (`make start` keeps existing containers): `make update` makes it
+again, and the next `make wire_connections` sets the notifier. A custom
+notifier running another script is left as it is, and the Audiobookshelf
+one is set once that one is cleared.
 
 ## What's already wired, and why this script doesn't touch it
 

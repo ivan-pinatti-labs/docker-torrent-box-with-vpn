@@ -147,9 +147,13 @@ services:
     networks:
       media:
         aliases: [audiobookshelf-http]
-      # On apps too, so LazyLibrarian can ask it to scan when it adds an
-      # audiobook (#549, scripts/lazylibrarian-audiobookshelf.py).
+      # On apps and services too, so LazyLibrarian can ask it to scan when it
+      # adds an audiobook (#549, scripts/lazylibrarian-audiobookshelf.py):
+      # apps where LazyLibrarian runs directly, services where it is routed
+      # through gluetun (VPN_ON), which sits on services only.
       apps:
+        aliases: [audiobookshelf-http]
+      services:
         aliases: [audiobookshelf-http]
     sysctls:
       - net.ipv6.conf.all.disable_ipv6=1

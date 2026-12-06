@@ -220,6 +220,8 @@ EOF
   rule 'Bearer abs-token http://127.0.0.1:13378/api/api-keys$' 0 '{"apiKeys": [{"name": "wire-connections"}]}'
   # Its libraries: none yet, so no scan schedule to set (#549).
   rule 'http://127.0.0.1:13378/api/libraries$' 0 '{"libraries": []}'
+  # LazyLibrarian's container mounts the notifier script (#549).
+  rule 'container inspect -f \{\{range .Mounts\}\}' 0 '/config /data /scripts/lazylibrarian-audiobookshelf.py '
   # Calibre's content server user.
   rule 'calibre-server --userdb \S+ --manage-users -- list$' 0 $'calibre\n'
   # Jellyfin, set up, with its key and BaseUrl in place.
@@ -1797,6 +1799,37 @@ run
 check "another custom script is kept" 0 out \
   "[LazyLibrarian] Its custom notifier runs another script, so the Audiobookshelf one is not set; it stays as it is."
 check "untouched" 0 configs/lazylibrarian/config/config.ini "custom_script = /config/mine.sh"
+refute "and not recorded, so it is set up once that one is cleared" \
+  configs/.seeded-defaults lazylibrarian.notifier.audiobookshelf
+
+# A LazyLibrarian that would not stop is not edited, and one that would not
+# start again is reported.
+deployment
+put configs/.seeded-defaults ""
+lazylibrarian_plain_ini
+rule 'podman stop --time 60 lazylibrarian' 1 ''
+run
+check "one that would not stop is not edited" 0 out \
+  "[LazyLibrarian] WARNING: could not stop it, so its notifier is not set."
+refute "its config left alone" configs/lazylibrarian/config/config.ini "custom_script"
+deployment
+put configs/.seeded-defaults ""
+lazylibrarian_plain_ini
+rule 'podman start lazylibrarian' 1 ''
+run
+check "one that would not start again is reported" 0 out \
+  "[LazyLibrarian] WARNING: could not start it again after editing its notifier settings."
+refute "and not recorded" configs/.seeded-defaults lazylibrarian.notifier.audiobookshelf
+
+# A container made before the script was mounted waits to be made again.
+deployment
+put configs/.seeded-defaults ""
+lazylibrarian_plain_ini
+rule 'container inspect -f \{\{range .Mounts\}\}' 0 '/config /data '
+run
+check "a container without the script waits" 0 out \
+  "[LazyLibrarian] Its container has no /scripts/lazylibrarian-audiobookshelf.py yet"
+refute "and nothing is set" configs/lazylibrarian/config/config.ini "custom_script"
 
 # A config.ini LazyLibrarian has not written yet waits for the next run.
 deployment

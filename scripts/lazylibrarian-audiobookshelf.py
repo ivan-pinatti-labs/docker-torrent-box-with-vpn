@@ -69,19 +69,29 @@ def main(argv: list[str]) -> int:
     except OSError as error:
         print(f"could not read Audiobookshelf's API key: {error}", file=sys.stderr)
         return 1
+    # urllib's errors are OSErrors; a body that is no library list is the rest.
+    errors = (OSError, ValueError, KeyError, TypeError, AttributeError)
     try:
         ids = book_libraries(url, key)
-        if test:
-            print(f"Audiobookshelf answers, with {len(ids)} book libraries")
-            return 0
-        for library in ids:
-            ask(url, key, "POST", f"/api/libraries/{urllib.parse.quote(library, safe='')}/scan")
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-        # urllib's errors are OSErrors; a body that is no library list is the rest.
+    except errors as error:
         print(f"could not ask Audiobookshelf to scan: {error}", file=sys.stderr)
         return 1
-    print(f"asked Audiobookshelf to scan {len(ids)} book libraries for {event.get('BookName', 'the audiobook')}")
-    return 0
+    if test:
+        print(f"Audiobookshelf answers, with {len(ids)} book libraries")
+        return 0
+    # Each library on its own: one that fails leaves the others asked.
+    failed = 0
+    for library in ids:
+        try:
+            ask(url, key, "POST", f"/api/libraries/{urllib.parse.quote(library, safe='')}/scan")
+        except errors as error:
+            failed += 1
+            print(f"could not ask Audiobookshelf to scan library {library}: {error}", file=sys.stderr)
+    print(
+        f"asked Audiobookshelf to scan {len(ids) - failed} of {len(ids)} book libraries"
+        f" for {event.get('BookName', 'the audiobook')}"
+    )
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
