@@ -15,7 +15,7 @@ On an audiobook added to the library it asks Audiobookshelf to scan each of
 its book libraries, which only reads what changed. On LazyLibrarian's Test
 button it lists the libraries, so a working setup shows as one. Anything
 else it leaves alone. Audiobookshelf is reached on the apps network, with
-the API key `make wire_connections` made, mounted as a compose secret.
+the API key `make wire_connections` made, bind mounted read only.
 
 Exit status: 0 when done or nothing to do, 1 when Audiobookshelf could not
 be asked (LazyLibrarian logs the output either way).
@@ -23,6 +23,7 @@ be asked (LazyLibrarian logs the output either way).
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import sys
@@ -39,11 +40,16 @@ def fields(argv: list[str]) -> dict[str, str]:
     return dict(zip(argv[0::2], argv[1::2], strict=False))
 
 
+# No proxy, whatever the environment says: the key is Audiobookshelf's root
+# user's, and the request goes to a container next door, never out.
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def ask(url: str, key: str, method: str, path: str) -> bytes:
     request = urllib.request.Request(  # noqa: S310 - the URL is the stack's own, http on the apps network
         url.rstrip("/") + path, method=method, headers={"Authorization": f"Bearer {key}"}
     )
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:  # noqa: S310
+    with OPENER.open(request, timeout=TIMEOUT) as response:
         return response.read()
 
 
@@ -69,8 +75,9 @@ def main(argv: list[str]) -> int:
     except OSError as error:
         print(f"could not read Audiobookshelf's API key: {error}", file=sys.stderr)
         return 1
-    # urllib's errors are OSErrors; a body that is no library list is the rest.
-    errors = (OSError, ValueError, KeyError, TypeError, AttributeError)
+    # urllib's errors are OSErrors, a reply cut short an HTTPException, and a
+    # body that is no library list the rest.
+    errors = (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError)
     try:
         ids = book_libraries(url, key)
     except errors as error:

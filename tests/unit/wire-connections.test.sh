@@ -1818,7 +1818,7 @@ lazylibrarian_plain_ini
 rule 'podman start lazylibrarian' 1 ''
 run
 check "one that would not start again is reported" 0 out \
-  "[LazyLibrarian] WARNING: could not start it again after editing its notifier settings."
+  "[LazyLibrarian] WARNING: could not start it again after editing its notifier settings; make start starts it."
 refute "and not recorded" configs/.seeded-defaults lazylibrarian.notifier.audiobookshelf
 
 # A container made before the script was mounted waits to be made again.

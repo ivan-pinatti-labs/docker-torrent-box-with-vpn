@@ -1,11 +1,12 @@
 """Unit tests for scripts/lazylibrarian-audiobookshelf.py, LazyLibrarian's
 custom notifier that asks Audiobookshelf to scan for a new audiobook (#549).
 
-urllib's urlopen is replaced with a stand in that answers from a table and
+The script's opener is replaced with a stand in that answers from a table and
 records each request, so nothing reaches a network.
 """
 
 # cspell:words Fodd
+import http.client
 import io
 import json
 import urllib.error
@@ -52,7 +53,7 @@ def notifier(load_script, tmp_path, monkeypatch):
             raise answer
         return Response(answer)
 
-    monkeypatch.setattr(module.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(module.OPENER, "open", urlopen)
     return module
 
 
@@ -148,3 +149,24 @@ def test_the_default_key_file_is_the_compose_secret(load_script, monkeypatch):
     )
     assert module.main(ADDED) == 1
     assert opened == ["/run/secrets/audiobookshelf_api_key"]
+
+
+def test_a_reply_cut_short_leaves_the_next_library_asked(notifier, capsys):
+    notifier.answers["POST /api/libraries/lib-books/scan"] = http.client.IncompleteRead(
+        b"O", 1
+    )
+    assert notifier.main(ADDED) == 1
+    assert "POST /api/libraries/lib%2Fodd/scan" in [line for line, _ in notifier.calls]
+
+
+def test_no_proxy_ever_carries_the_key(load_script, monkeypatch):
+    monkeypatch.setenv("http_proxy", "http://proxy.invalid:3128")
+    module = load_script("lazylibrarian-audiobookshelf.py")
+    handlers = [
+        h
+        for h in module.OPENER.handlers
+        if isinstance(h, module.urllib.request.ProxyHandler)
+    ]
+    # An empty ProxyHandler takes the place of the default one, which reads
+    # the environment; it has nothing to handle, so the opener keeps none.
+    assert not any(h.proxies for h in handlers)

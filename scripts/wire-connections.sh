@@ -1529,7 +1529,7 @@ ensure_lazylibrarian_notifier() {
   status=0
   lazylibrarian_notifier write "$ini" "$LAZYLIBRARIAN_NOTIFIER" || status=$?
   if [[ "$running" == true ]] && ! podman start "$(cname lazylibrarian)" >/dev/null; then
-    echo "[LazyLibrarian] WARNING: could not start it again after editing its notifier settings."
+    echo "[LazyLibrarian] WARNING: could not start it again after editing its notifier settings; make start starts it."
     return 1
   fi
   if [[ "$status" -ne 0 ]]; then

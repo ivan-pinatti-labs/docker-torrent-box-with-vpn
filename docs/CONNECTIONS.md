@@ -484,11 +484,15 @@ LazyLibrarian imports used to stay invisible until someone scanned by hand
   to scan each of its book libraries, which only reads what changed; its
   Test button lists the libraries, so a working setup shows as one.
 - It reaches Audiobookshelf at `http://audiobookshelf-http:${AUDIOBOOKSHELF_HTTP_PORT}`
-  on the `apps` network (`services` when LazyLibrarian is routed through the
-  VPN), both of which Audiobookshelf now joins, with the API key
+  on the `apps` network, which Audiobookshelf now joins, with the API key
   `make wire_connections` made (`configs/audiobookshelf/secrets/api_key.txt`,
-  the compose secret `audiobookshelf_api_key`).
+  bind mounted read only at `/run/secrets/audiobookshelf_api_key`, so it sees
+  the key as soon as it is written).
 - A nightly scan on each book library catches books copied in by hand.
+- A LazyLibrarian routed through the VPN (`VPN_ON`) shares gluetun's
+  network and its resolver, which knows no container name, so its notifier
+  cannot reach Audiobookshelf and logs the error; the nightly scan picks the
+  book up instead.
 
 Both are set up once (above). LazyLibrarian logs the script's answer, and a
 failure (Audiobookshelf down, a key it refuses) as an error, in its own log.
