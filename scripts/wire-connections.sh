@@ -819,7 +819,63 @@ ensure_audiobookshelf_setup() {
   fi
 
   ensure_audiobookshelf_api_key "$base_url"
+  ensure_audiobookshelf_scan_schedules "$base_url" || true
   echo "[Audiobookshelf] Done."
+}
+
+# A nightly scan of every book library with none of its own, set up once per
+# library (seed_once), as a safety net for books put in by hand: on a network
+# share its folder watcher sees nothing (#549). Libraries are made in its
+# dashboard, so this looks on every run for ones it has not seen.
+readonly AUDIOBOOKSHELF_SCAN_CRON="0 4 * * *"
+
+# PATCH, which the image's wget cannot send, goes through its node.
+audiobookshelf_patch_js() {
+  cat <<'JS'
+const [url, key, body] = process.argv.slice(1);
+fetch(url, {method: "PATCH", headers: {Authorization: `Bearer ${key}`, "Content-Type": "application/json"}, body})
+  .then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1));
+JS
+}
+
+set_audiobookshelf_scan_schedule() {
+  local base_url="$1" key="$2" id="$3"
+  podman exec "$(cname audiobookshelf)" node -e "$(audiobookshelf_patch_js)" \
+    "${base_url}/api/libraries/${id}" "$key" \
+    "$(jq -cn --arg cron "$AUDIOBOOKSHELF_SCAN_CRON" '{settings: {autoScanCronExpression: $cron}}')"
+}
+
+# Prints the API key this script made, or fails when there is none: an
+# empty file, or still the "changeme" bootstrap seeds from its example
+# (left so when the root password was rotated before a key was made).
+audiobookshelf_key() {
+  local key
+  key=$(head -n 1 "$AUDIOBOOKSHELF_API_KEY_FILE" 2>/dev/null) || true
+  [[ -n "$key" && "$key" != "$(head -n 1 "${AUDIOBOOKSHELF_API_KEY_FILE}.example" 2>/dev/null)" ]] || return 1
+  printf '%s\n' "$key"
+}
+
+ensure_audiobookshelf_scan_schedules() {
+  local base_url="$1" key libraries ids id
+  if ! key=$(audiobookshelf_key); then
+    echo "[Audiobookshelf] No API key yet, so no library scan schedule is set."
+    return 0
+  fi
+  local auth="Authorization: Bearer ${key}"
+  local program='.libraries[] | select(.mediaType == "book" and ((.settings.autoScanCronExpression // "") == "")) | .id'
+  libraries=$(podman exec "$(cname audiobookshelf)" wget -qO- --header="$auth" "${base_url}/api/libraries" 2>/dev/null) || libraries=""
+  if [[ -z "$libraries" ]] || ! ids=$(jq -r "$program" <<<"$libraries" 2>/dev/null); then
+    echo "[Audiobookshelf] WARNING: could not list its libraries, so no scan schedule is set."
+    return 1
+  fi
+  while IFS= read -r id; do
+    [[ -n "$id" ]] || continue
+    # Ids are UUIDs; anything else is not put in a URL.
+    [[ "$id" =~ ^[A-Za-z0-9-]+$ ]] || continue
+    seed_once "[Audiobookshelf]" "audiobookshelf.library.${id}.scan" \
+      set_audiobookshelf_scan_schedule "$base_url" "$key" "$id" ||
+      echo "[Audiobookshelf] WARNING: could not set a nightly scan on library ${id}."
+  done <<<"$ids"
 }
 
 # Homepage's widget uses a real, non-expiring API key (Audiobookshelf's own
@@ -1383,6 +1439,145 @@ except BaseException:
 for key, (_, value) in changes.items():
     print(f"{key} = {value}")
 PYEOF
+}
+
+# LazyLibrarian's custom notifier, pointed at the script compose mounts
+# (scripts/lazylibrarian-audiobookshelf.py), so an audiobook it adds is
+# scanned into Audiobookshelf at once rather than at the next scan (#549).
+# Set up once (seed_once): turned off by hand, it stays off.
+# cspell:words ondownload getboolean
+readonly LAZYLIBRARIAN_NOTIFIER="/scripts/lazylibrarian-audiobookshelf.py"
+
+# Reads or writes [Custom] in config.ini with ConfigParser, as
+# lazylibrarian_settings does [GENERAL]. `check` exits 0 when the notifier
+# is already this script and on, 5 when it can be set, 4 when the custom
+# notifier runs another script (left alone), 3 when the file has no
+# sections yet. `write` sets use_custom, custom_notify_ondownload and
+# custom_script, writing the file whole.
+# Args: check|write ini script
+lazylibrarian_notifier() {
+  python3 - "$@" <<'PYEOF'
+import configparser
+import os
+import sys
+import tempfile
+
+mode, path, script = sys.argv[1], sys.argv[2], sys.argv[3]
+config = configparser.ConfigParser(interpolation=None)
+try:
+    with open(path, encoding="utf-8") as handle:
+        config.read_file(handle)
+except configparser.MissingSectionHeaderError:
+    sys.exit(3)
+if not config.has_section("GENERAL"):
+    sys.exit(3)
+current = config.get("Custom", "custom_script", fallback="").strip()
+# getboolean, as LazyLibrarian reads them: a value it cannot read fails here.
+on = config.getboolean("Custom", "use_custom", fallback=False)
+notify = config.getboolean("Custom", "custom_notify_ondownload", fallback=False)
+if current and current != script:
+    sys.exit(4)
+if mode == "check":
+    sys.exit(0 if current == script and on and notify else 5)
+if not config.has_section("Custom"):
+    config.add_section("Custom")
+config.set("Custom", "use_custom", "1")
+config.set("Custom", "custom_notify_ondownload", "1")
+config.set("Custom", "custom_script", script)
+with tempfile.NamedTemporaryFile(
+    "w", encoding="utf-8", dir=os.path.dirname(path) or ".", prefix=".config.ini.", delete=False
+) as handle:
+    temp = handle.name
+try:
+    with open(temp, "w", encoding="utf-8") as handle:
+        config.write(handle)
+    os.chmod(temp, os.stat(path).st_mode & 0o7777)
+    os.replace(temp, path)
+except BaseException:
+    os.unlink(temp)
+    raise
+PYEOF
+}
+
+# Points LazyLibrarian's custom notifier at the script; run through
+# seed_once, so it returns 0 only once the notifier is set (or found set).
+ensure_lazylibrarian_notifier() {
+  local ini="$LAZYLIBRARIAN_INI" status=0
+  lazylibrarian_notifier check "$ini" "$LAZYLIBRARIAN_NOTIFIER" || status=$?
+  # 0: set meanwhile. 4: another script, left as it is and not recorded, so
+  # the notifier is set up once that one is cleared.
+  case "$status" in
+  4)
+    echo "[LazyLibrarian] Its custom notifier runs another script, so the Audiobookshelf one is not set; it stays as it is."
+    return 1
+    ;;
+  3)
+    echo "[LazyLibrarian] config.ini has no settings yet, so its Audiobookshelf notifier waits for the next run."
+    return 1
+    ;;
+  0 | 5)
+    [[ "$status" -ne 0 ]] || return 0
+    echo "[LazyLibrarian] Pointing its custom notifier at Audiobookshelf..."
+    ;;
+  *)
+    echo "[LazyLibrarian] WARNING: could not read its notifier settings (exit ${status})."
+    return 1
+    ;;
+  esac
+  # Each step checked by hand: seed_once runs this under `||`, where
+  # errexit is off. A LazyLibrarian that would not stop would write its own
+  # config over the edit on shutdown, so nothing is written then.
+  local running=false
+  if podman container inspect -f '{{.State.Running}}' "$(cname lazylibrarian)" 2>/dev/null | grep -q '^true$'; then
+    running=true
+    if ! stop_container lazylibrarian; then
+      echo "[LazyLibrarian] WARNING: could not stop it, so its notifier is not set."
+      return 1
+    fi
+  fi
+  status=0
+  lazylibrarian_notifier write "$ini" "$LAZYLIBRARIAN_NOTIFIER" || status=$?
+  if [[ "$running" == true ]] && ! podman start "$(cname lazylibrarian)" >/dev/null; then
+    echo "[LazyLibrarian] WARNING: could not start it again after editing its notifier settings; make start starts it."
+    return 1
+  fi
+  if [[ "$status" -ne 0 ]]; then
+    echo "[LazyLibrarian] WARNING: could not write its notifier settings (exit ${status})."
+    return 1
+  fi
+}
+
+# Only with both apps there: with no Audiobookshelf, nothing to tell. One
+# already set is recorded without a word, so a later run neither sets it up
+# again once turned off nor says so on every run.
+readonly LAZYLIBRARIAN_NOTIFIER_KEY="lazylibrarian.notifier.audiobookshelf"
+wire_lazylibrarian_notifier() {
+  [[ -f "$LAZYLIBRARIAN_INI" ]] || return 0
+  # A container left behind after the profile was turned off counts as off.
+  [[ "$(env_value AUDIOBOOKSHELF_PROFILE)" != disabled ]] || return 0
+  podman container exists "$(cname audiobookshelf)" 2>/dev/null || return 0
+  if lazylibrarian_notifier check "$LAZYLIBRARIAN_INI" "$LAZYLIBRARIAN_NOTIFIER" 2>/dev/null; then
+    [[ "$SEEDED_DEFAULTS_UNKNOWN" -ne 0 ]] || seeded "$LAZYLIBRARIAN_NOTIFIER_KEY" ||
+      echo "$LAZYLIBRARIAN_NOTIFIER_KEY" 2>/dev/null >>"$SEEDED_DEFAULTS_FILE" ||
+      echo "[LazyLibrarian] WARNING: could not record ${LAZYLIBRARIAN_NOTIFIER_KEY} in ${SEEDED_DEFAULTS_FILE}; if the notifier is turned off, the next run may set it up again."
+    return 0
+  fi
+  # With only the placeholder key (one never made, the root password
+  # rotated first), the notifier would be refused: it waits for a real key.
+  if ! audiobookshelf_key >/dev/null; then
+    echo "[LazyLibrarian] Audiobookshelf has no API key yet, so its notifier waits for one."
+    return 0
+  fi
+  # A container made before the script was mounted (make start keeps
+  # existing ones) would run a notifier it cannot find: it waits until the
+  # container is made again.
+  if podman container exists "$(cname lazylibrarian)" 2>/dev/null &&
+    ! podman container inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' "$(cname lazylibrarian)" 2>/dev/null |
+    grep -qw -- "$LAZYLIBRARIAN_NOTIFIER"; then
+    echo "[LazyLibrarian] Its container has no ${LAZYLIBRARIAN_NOTIFIER} yet, so its Audiobookshelf notifier waits until the container is made again (make update)."
+    return 0
+  fi
+  seed_once "[LazyLibrarian]" "$LAZYLIBRARIAN_NOTIFIER_KEY" ensure_lazylibrarian_notifier || true
 }
 
 ensure_lazylibrarian_settings() {
@@ -2919,6 +3114,9 @@ ensure_ini_client_addresses lazylibrarian LazyLibrarian "$LAZYLIBRARIAN_INI" \
   "sab_host=https://${GLUETUN_SERVICES_IP}" "sab_port=${SABNZBD_HTTPS_PORT}" \
   "qbittorrent_host=https://${GLUETUN_SERVICES_IP}" "qbittorrent_port=${QBITTORRENT_HTTPS_PORT}"
 adopt_seeded_defaults
+# After the adoption, since it is a default set up once; before the jobs,
+# since it may restart LazyLibrarian.
+wire_lazylibrarian_notifier
 start_job audiobookshelf ensure_audiobookshelf_setup
 start_job calibre ensure_calibre_server_users
 start_job calibre-web ensure_calibre_web_setup
