@@ -861,6 +861,57 @@
       matchPackageNames: ["ivan-pinatti-labs/**"],
       minimumReleaseAge: null,
     },
+    // Throughput. Renovate opens at most prHourlyLimit pull requests a run,
+    // in one or two runs inside the schedule each morning, and orders what it
+    // opens by prPriority, then by update type, majors last. Digest bumps
+    // alone kept pace with that (about 3.4 pull requests a day from
+    // 2026-11-22 to 2026-12-06, with ten more ready on the dashboard), so a
+    // major never reached the front: prowlarr 3 waited two weeks.
+    //
+    // Majors go first. They are the updates a person reviews, and there are
+    // few of them, so the order costs the rest little.
+    {
+      matchUpdateTypes: ["major"],
+      prPriority: 5,
+    },
+    // Digest only bumps, every image's in one pull request a day, which is
+    // most of the volume above: the nightly rebuilds of the organization's own
+    // images, and LinuxServer's weekly ones. Last in the list, so it takes
+    // digests out of the groups above (later rules win). A digest bump is the
+    // same tag rebuilt, and each of these merges unattended on its own today,
+    // so the group adds no risk a member did not have, only the cost that one
+    // bad member holds the rest until it is split out.
+    //
+    // Left out, each keeping a branch of its own: the held images (released by
+    // hand, docs/MANUAL_IMAGE_RELEASES.md; in a group they would be approved
+    // beside members carrying the automerge label), and the images isolated
+    // above for their blast radius, gluetun and the download clients with
+    // their neighbors. tests/test_renovate_pins.py keeps the held list here
+    // equal to the runbook's.
+    {
+      matchDatasources: ["docker"],
+      matchUpdateTypes: ["digest"],
+      matchPackageNames: [
+        "!gcr.io/cadvisor/cadvisor",
+        "!ghcr.io/cleanuparr/cleanuparr",
+        "!ghcr.io/esanchezm/prometheus-qbittorrent-exporter",
+        "!ghcr.io/hotio/whisparr",
+        "!ghcr.io/nperez0111/koreader-sync",
+        "!quay.io/navidys/prometheus-podman-exporter",
+        "!docker.io/qmcgaw/gluetun",
+        "!docker.io/flaresolverr/flaresolverr",
+        "!docker.io/linuxserver/wireguard",
+        "!docker.io/linuxserver/qbittorrent",
+        "!docker.io/linuxserver/sabnzbd",
+        "!docker.io/linuxserver/nzbget",
+        "!docker.io/linuxserver/nzbhydra2",
+        "!docker.io/jlesage/jdownloader-2",
+        "!docker.io/linuxserver/jellyfin",
+        "!docker.io/gethomepage/homepage",
+      ],
+      groupName: "docker digests",
+      groupSlug: "docker-digests",
+    },
   ],
 
   customManagers: [

@@ -629,6 +629,38 @@ def test_held_images_never_merge_unattended():
         f"{RENOVATE_CONFIG.name} puts held images in groups: {grouped}. Keep each "
         f"held image on a branch of its own."
     )
+    # A group that names no package takes everything it does not leave out,
+    # so it has to leave out every held image.
+    for rule in _renovate_config().get("packageRules", []):
+        names = rule.get("matchPackageNames", [])
+        if "groupName" in rule and names and all(n.startswith("!") for n in names):
+            missing = held - {name[1:] for name in names}
+            assert not missing, (
+                f"the {rule['groupName']!r} group in {RENOVATE_CONFIG.name} takes every "
+                f"package it does not leave out, and leaves out none of {sorted(missing)}"
+            )
+
+
+def _negated_names() -> list[str]:
+    """Every name a packageRules entry leaves out with a leading `!`."""
+    return sorted(
+        {
+            name[1:]
+            for rule in _renovate_config().get("packageRules", [])
+            for name in rule.get("matchPackageNames", [])
+            if name.startswith("!") and "*" not in name and not name.startswith("!/")
+        }
+    )
+
+
+@pytest.mark.parametrize("package", _negated_names())
+def test_negated_package_names_a_real_dependency(package):
+    """A name left out has to be a real dependency too: a typo there leaves
+    nothing out, so the image it meant lands in the rule after all."""
+    assert package in _annotated_dependency_names(), (
+        f"packageRules in {RENOVATE_CONFIG.name} leaves out {package!r}, which no "
+        f"`# renovate:` annotation declares, so it leaves out nothing"
+    )
 
 
 class _ComposeLoader(yaml.SafeLoader):
