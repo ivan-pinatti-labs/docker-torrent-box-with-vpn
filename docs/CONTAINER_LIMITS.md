@@ -29,7 +29,7 @@ containers on any CPU.
 | NZBHydra2 | `nzbhydra2` | `NZBHYDRA2_CPUS` | `NZBHYDRA2_MEMORY` | `1` | `1gb` |
 | Gluetun | `gluetun` | `GLUETUN_CPUS` | `GLUETUN_MEMORY` | `1` | `1gb` |
 | Jellyfin | `jellyfin` | `JELLYFIN_CPUS` | `JELLYFIN_MEMORY` | `1` | `1gb` |
-| Calibre | `calibre` | `CALIBRE_CPUS` | `CALIBRE_MEMORY` | `0.5` | `1gb` |
+| Calibre | `calibre` | `CALIBRE_CPUS` | `CALIBRE_MEMORY` | `0.5` | `2gb` |
 | Calibre-web | `calibre-web` | `CALIBREWEB_CPUS` | `CALIBREWEB_MEMORY` | `0.5` | `512mb` |
 | Audiobookshelf | `audiobookshelf` | `AUDIOBOOKSHELF_CPUS` | `AUDIOBOOKSHELF_MEMORY` | `0.5` | `512mb` |
 | KOReader sync | `korsync` | `KORSYNC_CPUS` | `KORSYNC_MEMORY` | `1` | `256mb` |
