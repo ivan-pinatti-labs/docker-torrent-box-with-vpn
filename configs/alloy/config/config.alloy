@@ -550,14 +550,15 @@ loki.process "redact" {
 
   // key=value in a query string, a command line or a config dump: apikey=,
   // api-key=, internalApiKey=, token=, passkey=, password=, torrent_pass=.
-  // Quoted first, then bare.
+  // Quoted first, then bare. After an & a JSON logger escaped (\u0026, as Go
+  // and .NET write it) \b finds no boundary, so that prefix is named too.
   stage.replace {
-    expression = `(?i)(?:\b|_|internal)(?:api[-_]?key|access_?token|token|passkey|password|passwd|pass|pwd|secret)=(?:"((?:[^"\\]|\\.)+)"|'((?:[^'\\]|\\.)+)')`
+    expression = `(?i)(?:\b|_|internal|\\u0026)(?:api[-_]?key|access_?token|token|passkey|password|passwd|pass|pwd|secret)=(?:"((?:[^"\\]|\\.)+)"|'((?:[^'\\]|\\.)+)')`
     replace    = "<redacted>"
   }
 
   stage.replace {
-    expression = `(?i)(?:\b|_|internal)(?:api[-_]?key|access_?token|token|passkey|password|passwd|pass|pwd|secret)=([^&\s"'\\]+)`
+    expression = `(?i)(?:\b|_|internal|\\u0026)(?:api[-_]?key|access_?token|token|passkey|password|passwd|pass|pwd|secret)=([^&\s"'\\]+)`
     replace    = "<redacted>"
   }
 

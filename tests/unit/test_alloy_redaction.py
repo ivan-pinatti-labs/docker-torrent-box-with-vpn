@@ -94,6 +94,8 @@ JELLYFIN_TOKEN = "69" * 16
 ABS_PASSWORD = "hunter" * 2  # pragma: allowlist secret
 ABS_TOKEN = ".".join(part * 8 for part in "abc")
 CW_COOKIE = "c" * 20
+ESCAPED_KEY = "7e" * 16
+ESCAPED_PASSKEY = "8f" * 12
 SAB_PASSWORD = "news" * 3  # pragma: allowlist secret
 QBT_PASSWORD = "qbt" * 4  # pragma: allowlist secret
 
@@ -195,6 +197,20 @@ SECRETS = [
         "(N) 2026-12-02T15:50:00 - WebAPI login: https://qbt/api/v2/auth/login?username=admin"
         f"&password={QBT_PASSWORD}",
         [QBT_PASSWORD],
+    ),
+    # A JSON log line from a Go or .NET logger, which escape & as \u0026: the
+    # key follows a digit there, so a word boundary alone never matched it.
+    (
+        "json",
+        '{"level":"debug","msg":"GET https://indexer.example/api?t=search'
+        f'\\u0026apikey={ESCAPED_KEY}\\u0026q=batman"}}',
+        [ESCAPED_KEY],
+    ),
+    (
+        "json",
+        '{"level":"debug","msg":"GET https://tracker.example/rss?uid=9'
+        f'\\u0026passkey={ESCAPED_PASSKEY}"}}',
+        [ESCAPED_PASSKEY],
     ),
 ]
 
@@ -363,6 +379,7 @@ MORE = [
     "line",
     [
         "GET /maps?compass=north&bypass=yes",
+        '{"msg":"GET /maps?x=1\\u0026compass=north\\u0026bypass=yes"}',
         "2026-12-02 15:28:44|INFO    |root      |Updated the compass=north setting|",
     ],
 )
