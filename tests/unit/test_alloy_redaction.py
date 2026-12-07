@@ -94,6 +94,10 @@ JELLYFIN_TOKEN = "69" * 16
 ABS_PASSWORD = "hunter" * 2  # pragma: allowlist secret
 ABS_TOKEN = ".".join(part * 8 for part in "abc")
 CW_COOKIE = "c" * 20
+ESCAPED_KEY = "7e" * 16
+ESCAPED_PASSKEY = "8f" * 12
+ESCAPED_PW_A = "9a" * 8  # pragma: allowlist secret
+ESCAPED_PW_B = "b9" * 8  # pragma: allowlist secret
 SAB_PASSWORD = "news" * 3  # pragma: allowlist secret
 QBT_PASSWORD = "qbt" * 4  # pragma: allowlist secret
 
@@ -195,6 +199,59 @@ SECRETS = [
         "(N) 2026-12-02T15:50:00 - WebAPI login: https://qbt/api/v2/auth/login?username=admin"
         f"&password={QBT_PASSWORD}",
         [QBT_PASSWORD],
+    ),
+    # A JSON log line from a Go or .NET logger, which escape & as \u0026: the
+    # key follows a digit there, so a word boundary alone never matched it.
+    (
+        "json",
+        '{"level":"debug","msg":"GET https://indexer.example/api?t=search'
+        f'\\u0026apikey={ESCAPED_KEY}\\u0026q=batman"}}',
+        [ESCAPED_KEY],
+    ),
+    (
+        "json",
+        '{"level":"debug","msg":"GET https://tracker.example/rss?uid=9'
+        f'\\u0026passkey={ESCAPED_PASSKEY}"}}',
+        [ESCAPED_PASSKEY],
+    ),
+    # In JSON escaped quotes, and with a JSON escape inside a bare value.
+    (
+        "json",
+        f'{{"msg":"GET /login?user=a\\u0026password=\\"{ESCAPED_PW_A} {ESCAPED_PW_B}\\""}}',
+        [ESCAPED_PW_A, ESCAPED_PW_B],
+    ),
+    (
+        "json",
+        f'{{"msg":"GET /login?user=a\\u0026password={ESCAPED_PW_A}\\u002B{ESCAPED_PW_B}\\u0026q=x"}}',
+        [ESCAPED_PW_A, ESCAPED_PW_B],
+    ),
+    # .NET's quotes, and a backslash inside a bare value, both JSON escaped.
+    (
+        "json",
+        f'{{"msg":"password=\\u0022{ESCAPED_PW_A} {ESCAPED_PW_B}\\u0022 status=ok"}}',
+        [ESCAPED_PW_A, ESCAPED_PW_B],
+    ),
+    (
+        "json",
+        f'{{"msg":"options user=a\\u0026password={ESCAPED_PW_A}\\\\{ESCAPED_PW_B}"}}',
+        [ESCAPED_PW_A, ESCAPED_PW_B],
+    ),
+    # An empty .NET quoted value does not hide the next one, an escaped quote
+    # inside one does not end it, and an apostrophe stays inside a bare one.
+    (
+        "json",
+        f'{{"msg":"password=\\u0022\\u0022 token=\\u0022{ESCAPED_PW_A}\\u0022"}}',
+        [ESCAPED_PW_A],
+    ),
+    (
+        "json",
+        f'{{"msg":"password=\\u0022{ESCAPED_PW_A}\\\\\\u0022{ESCAPED_PW_B}\\u0022"}}',
+        [ESCAPED_PW_A, ESCAPED_PW_B],
+    ),
+    (
+        "json",
+        f'{{"msg":"/login?user=a\\u0026password={ESCAPED_PW_A}\\u0027{ESCAPED_PW_B}\\u0026q=x"}}',
+        [ESCAPED_PW_A, ESCAPED_PW_B],
     ),
 ]
 
@@ -363,6 +420,7 @@ MORE = [
     "line",
     [
         "GET /maps?compass=north&bypass=yes",
+        '{"msg":"GET /maps?x=1\\u0026compass=north\\u0026bypass=yes"}',
         "2026-12-02 15:28:44|INFO    |root      |Updated the compass=north setting|",
     ],
 )
@@ -433,3 +491,75 @@ def test_header_list_stays_valid_json():
 
 
 # cspell:enable
+
+
+@pytest.mark.parametrize(
+    ("value", "quote"),
+    [
+        # Plain, in JSON escaped quotes, and in .NET's.
+        ("{a}\\\\{q}", '"'),
+        ("{a}\\\\\\\\{q}", '\\"'),
+        ("{a}\\\\\\\\{q}", "\\u0022"),
+    ],
+    ids=["plain", "json", "dotnet"],
+)
+def test_a_value_ending_in_an_escaped_backslash_stops_at_its_quote(value, quote):
+    # The backslashes pair up, so the password ends at its own quote and the
+    # token after it is matched, and redacted, as a value of its own.
+    password = value.format(a=ESCAPED_PW_A, q=quote)
+    line = f"password={quote}{password} token={quote}{ESCAPED_PW_B}{quote}"
+    redacted = _redact(line)
+    assert ESCAPED_PW_A not in redacted
+    assert ESCAPED_PW_B not in redacted
+    assert f"token={quote}{REDACTED}{quote}" in redacted
+
+
+@pytest.mark.parametrize(
+    "quote",
+    ['"', '\\"', "\\u0022"],
+    ids=["plain", "json", "dotnet"],
+)
+def test_a_value_ending_in_one_backslash_hides_no_next_value(quote):
+    # One backslash before the quote reads as an escaped quote, so the value
+    # runs on to the end of the line rather than stopping at the next key's
+    # opening quote and leaving that key's value behind.
+    backslash = "\\" if quote == '"' else "\\\\"
+    line = f"password={quote}{ESCAPED_PW_A}{backslash}{quote} token={quote}{ESCAPED_PW_B}{quote}"
+    redacted = _redact(line)
+    assert ESCAPED_PW_A not in redacted
+    assert ESCAPED_PW_B not in redacted
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        # A password with an escaped quote in it, then a token in the other
+        # kind of quotes holding one of the password's: the last quote on
+        # the line is inside the token, so it cannot be where the password
+        # ends.
+        'password="{a}\\"{a}" token=\'{b}"{b}\'',
+        "password='{a}\\'{a}' token=\"{b}'{b}\"",
+        # A multiline entry, merged into one: the value runs on past the
+        # newline, through the end of the entry.
+        'password="{a}\\"{a}\n{b}"',
+        "password='{a}\\'{a}\n{b}'",
+        # The same, JSON escaped, and in .NET's quotes; the value ends with
+        # the JSON string, which leaves the line valid JSON.
+        '{{"msg":"password=\\"{a}\\\\\\"{a}\\" token=\'{b}\\"{b}\'"}}',
+        '{{"msg":"password=\\u0022{a}\\\\\\u0022{a}\\u0022 token=\'{b}\\u0022{b}\'"}}',
+    ],
+    ids=["plain", "mirrored", "multiline", "multiline-single", "json", "dotnet"],
+)
+def test_an_escaped_quote_hides_no_value_after_it(line):
+    redacted = _redact(line.format(a=ESCAPED_PW_A, b=ESCAPED_PW_B))
+    assert ESCAPED_PW_A not in redacted
+    assert ESCAPED_PW_B not in redacted
+    if redacted.startswith("{"):
+        json.loads(redacted)
+
+
+def test_an_escaped_value_ends_at_the_next_escaped_ampersand():
+    """A bare value runs on through a JSON escape inside it, and stops at the
+    escaped & that starts the next parameter, which is kept."""
+    line = f'{{"msg":"GET /a?b=1\\u0026apikey={ESCAPED_PW_A}\\u002B{ESCAPED_PW_B}\\u0026q=x"}}'
+    assert _redact(line) == '{"msg":"GET /a?b=1\\u0026apikey=<redacted>\\u0026q=x"}'
