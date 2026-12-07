@@ -193,6 +193,20 @@ shared schedule. The arr suite, the observability stack, and the library and rea
 grouped anyway, purely to keep the number of pull requests down, and grouping only makes sense
 where a bad member costs little: those three groups hold images that have not caused a problem
 recently, or, for the observability stack, sit behind a profile that is disabled by default.
+A major release of an arr suite image is left out of its group and arrives alone, since it is a
+migration to review on its own; grouped, the prowlarr 3 major waited behind the recyclarr 9 one.
+
+Two rules keep updates moving under `prHourlyLimit`. Renovate opens the most important first, by
+`prPriority` and then by update type with majors last, and digest bumps alone arrived about as fast
+as it opened pull requests, so a major could wait weeks. Every digest only bump now goes into one
+`docker digests` pull request, one at a time (once it merges, a later run may open the next), and
+it is opened ahead of majors, which come next, when both are ready in a run (priority orders
+what a run opens; it reserves no slot). That group leaves out the held images (in a
+group they would be approved beside members carrying the `automerge` label), the images isolated
+for their blast radius (gluetun and the download clients with their neighbors), and
+`docker.io/linuxserver/mods`, pinned in `build/lazylibrarian/Dockerfile`, which the Pin Only lane
+does not accept. Those keep branches of their own; everything else, the ungrouped pins below
+included, shares the group for digests.
 
 The observability stack went from three images to eleven when the exporters were annotated, and
 the integration suite does exercise all of them. That was not true at first: CI applied one
@@ -248,8 +262,8 @@ in `.github/renovate.json5` for the evidence, and
 running service what version it actually is, which is the check that would have caught PR #137
 directly instead of relying on a human noticing an implausible major-version jump.
 
-Four more pins are ungrouped without that argument applying to them, simply because there is no
-group they belong in: `docker.io/library/alpine` for the reason above,
+Four more pins are ungrouped (except for digests, above) without that argument applying to them,
+because there is no group they belong in: `docker.io/library/alpine` for the reason above,
 `docker.io/linuxserver/mylar3` because it is the base of a wrapper this repository builds rather
 than an image it pulls, `ghcr.io/notifiarr/notifiarr` because its service is commented out, and
 `docker.io/linuxserver/jackett` because it has no service at all. The last two are watched

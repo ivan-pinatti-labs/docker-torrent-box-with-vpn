@@ -33,6 +33,7 @@ No containers and no stack state, so they need no stack either:
 """
 
 import re
+import sys
 from pathlib import Path
 
 import json5
@@ -123,6 +124,12 @@ FROM_BASE_VERSION = re.compile(r"^FROM\s+(?P<ref>\S+):\$\{BASE_VERSION\}", re.MU
 # config can actually parse is the whole of
 # test_renovate_regex_matches_every_annotation.
 ANNOTATION = re.compile(r"#\s*renovate:.*?\bdepName=(\S+)")
+# The image a Dockerfile FROM names literally, without its tag or digest; one
+# built from a variable (`${BASE_VERSION}` and the like) names nothing here.
+FROM_IMAGE = re.compile(
+    r"^FROM\s+(?:--\S+\s+)*([^\s:@$]+(?:/[^\s:@$]+)*)(?::[^\s@$]+)?(?:@\S+)?(?:\s|$)",
+    re.MULTILINE,
+)
 
 DIGEST_SUFFIX = re.compile(r"@sha256:[0-9a-f]{64}$")
 
@@ -320,19 +327,39 @@ PIP_PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*==", re.MULTILINE)
 
 def _annotated_dependency_names() -> set[str]:
     """Every depName any `# renovate:` annotation in the repository declares,
-    and every package a requirement file pins."""
+    every image a build/ Dockerfile's FROM names literally, and every package
+    a requirement file pins."""
     sources = [
         VERSIONS_FILE,
         PRE_COMMIT_CONFIG,
         MAKEFILE,
         *sorted(WORKFLOWS.glob("*.yml")),
+        *sorted((REPO_ROOT / "build").glob("*/Dockerfile")),
     ]
     declared = set()
     for path in sources:
         declared.update(ANNOTATION.findall(path.read_text()))
+    # An image a build/ FROM names literally, which Renovate's Dockerfile
+    # manager finds without an annotation.
+    for path in sorted((REPO_ROOT / "build").glob("*/Dockerfile")):
+        declared.update(FROM_IMAGE.findall(path.read_text()))
     for path in PIP_REQUIREMENTS:
         declared.update(PIP_PIN.findall(path.read_text()))
     return declared
+
+
+def test_annotated_dependency_names_accepts_unannotated_from(tmp_path, monkeypatch):
+    """A build/ FROM with no annotation above it still declares its image,
+    and one built from a variable declares nothing."""
+    dockerfile = tmp_path / "build" / "example" / "Dockerfile"
+    dockerfile.parent.mkdir(parents=True)
+    dockerfile.write_text(
+        "FROM docker.io/example/unannotated:1.0 AS base\nFROM ${BASE_IMAGE}\n"
+    )
+    monkeypatch.setattr(sys.modules[__name__], "REPO_ROOT", tmp_path)
+    names = _annotated_dependency_names()
+    assert "docker.io/example/unannotated" in names
+    assert not [name for name in names if "$" in name]
 
 
 def test_versions_block_holds_pins():
@@ -628,6 +655,112 @@ def test_held_images_never_merge_unattended():
     assert not grouped, (
         f"{RENOVATE_CONFIG.name} puts held images in groups: {grouped}. Keep each "
         f"held image on a branch of its own."
+    )
+    # A group over docker images that names no package takes every image it
+    # does not leave out (all of them, with no matchPackageNames at all), so
+    # it has to leave out every held image.
+    for rule in _renovate_config().get("packageRules", []):
+        names = rule.get("matchPackageNames", [])
+        if (
+            "groupName" in rule
+            and "docker" in rule.get("matchDatasources", [])
+            and all(n.startswith("!") for n in names)
+        ):
+            missing = held - {name[1:] for name in names}
+            assert not missing, (
+                f"the {rule['groupName']!r} group in {RENOVATE_CONFIG.name} takes every "
+                f"package it does not leave out, and leaves out none of {sorted(missing)}"
+            )
+
+
+def _rule(group: str) -> dict:
+    [rule] = [
+        rule
+        for rule in _renovate_config().get("packageRules", [])
+        if rule.get("groupName") == group
+    ]
+    return rule
+
+
+def test_arr_suite_leaves_majors_alone():
+    """A major of one arr image opens on its own, not inside the arr suite
+    group, so it neither waits on nor holds the other images' updates."""
+    types = _rule("arr suite").get("matchUpdateTypes", [])
+    assert {"patch", "minor", "digest"} <= set(types), (
+        f"the arr suite group in {RENOVATE_CONFIG.name} takes only {types}"
+    )
+    assert "major" not in types, (
+        f"the arr suite group in {RENOVATE_CONFIG.name} takes majors again"
+    )
+
+
+def test_digests_then_majors_open_before_the_rest():
+    """Majors outrank the default priority (0), and the docker digests group,
+    the bulk of the volume in one pull request, outranks the majors."""
+    rules = _renovate_config().get("packageRules", [])
+    [major] = [
+        rule
+        for rule in rules
+        if rule.get("matchUpdateTypes") == ["major"] and "prPriority" in rule
+    ]
+    assert set(major) == {"matchUpdateTypes", "prPriority"}, (
+        f"the majors priority rule in {RENOVATE_CONFIG.name} matches on more than "
+        f"the update type, so some majors miss it: {sorted(major)}"
+    )
+    digests = _rule("docker digests")
+    assert major["prPriority"] > 0
+    assert digests.get("prPriority", 0) > major["prPriority"]
+    # Last, so it takes digests out of the groups above it (later rules win).
+    assert rules[-1].get("groupName") == "docker digests", (
+        f"the docker digests group is no longer the last rule in {RENOVATE_CONFIG.name}"
+    )
+
+
+def test_digest_group_leaves_out_pins_pin_only_refuses():
+    """The docker digests group leaves out every image pinned under build/.
+
+    The Pin Only lane accepts digest changes only in the files
+    .github/pin-only.yml lists, and build/*/Dockerfile is not one of them. A
+    group pull request touching one is never approved, which would hold every
+    other digest in it too.
+    """
+    group = _rule("docker digests")
+    left_out = {
+        name[1:] for name in group.get("matchPackageNames", []) if name.startswith("!")
+    }
+    # Annotated pins, and any image a FROM names literally, which Renovate's
+    # own Dockerfile manager finds without an annotation.
+    pinned = set()
+    for path in sorted((REPO_ROOT / "build").glob("*/Dockerfile")):
+        text = path.read_text()
+        pinned.update(ANNOTATION.findall(text))
+        pinned.update(FROM_IMAGE.findall(text))
+    assert pinned, "found no pin under build/, so this test checks nothing"
+    assert pinned <= left_out, (
+        f"the docker digests group takes {sorted(pinned - left_out)}, pinned under build/, "
+        f"which the Pin Only lane refuses"
+    )
+
+
+def _negated_names() -> list[str]:
+    """Every name a packageRules entry leaves out with a leading `!`."""
+    return sorted(
+        {
+            name[1:]
+            for rule in _renovate_config().get("packageRules", [])
+            for name in rule.get("matchPackageNames", [])
+            if name.startswith("!") and "*" not in name and not name.startswith("!/")
+        }
+    )
+
+
+@pytest.mark.parametrize("package", _negated_names())
+def test_negated_package_names_a_real_dependency(package):
+    """A name left out has to be a real dependency too: a typo there leaves
+    nothing out, so the image it meant lands in the rule after all."""
+    assert package in _annotated_dependency_names(), (
+        f"packageRules in {RENOVATE_CONFIG.name} leaves out {package!r}, which no "
+        f"`# renovate:` annotation declares, so it leaves out nothing"
     )
 
 
