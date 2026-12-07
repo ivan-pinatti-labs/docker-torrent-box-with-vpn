@@ -302,8 +302,12 @@ seed_once() {
     return 0
   fi
   "$@" || return 1
+  # A ledger edited by hand may end without a newline; the key then starts a
+  # line of its own rather than joining the last one, in the same one write.
+  local start=""
+  [[ ! -s "$SEEDED_DEFAULTS_FILE" || -z "$(tail -c 1 "$SEEDED_DEFAULTS_FILE")" ]] || start=$'\n'
   # Writable a moment ago, so only a full disk or the like fails here.
-  echo "$key" >>"$SEEDED_DEFAULTS_FILE" || { echo "${label} WARNING: could not record ${key} in ${SEEDED_DEFAULTS_FILE}; if it is removed by hand, the next run sets it up again." && return 1; }
+  printf '%s%s\n' "$start" "$key" >>"$SEEDED_DEFAULTS_FILE" || { echo "${label} WARNING: could not record ${key} in ${SEEDED_DEFAULTS_FILE}; if it is removed by hand, the next run sets it up again." && return 1; }
 }
 
 # An install from before the ledger has no SEEDED_DEFAULTS_FILE: its optional
@@ -3114,9 +3118,6 @@ ensure_ini_client_addresses lazylibrarian LazyLibrarian "$LAZYLIBRARIAN_INI" \
   "sab_host=https://${GLUETUN_SERVICES_IP}" "sab_port=${SABNZBD_HTTPS_PORT}" \
   "qbittorrent_host=https://${GLUETUN_SERVICES_IP}" "qbittorrent_port=${QBITTORRENT_HTTPS_PORT}"
 adopt_seeded_defaults
-# After the adoption, since it is a default set up once; before the jobs,
-# since it may restart LazyLibrarian.
-wire_lazylibrarian_notifier
 start_job audiobookshelf ensure_audiobookshelf_setup
 start_job calibre ensure_calibre_server_users
 start_job calibre-web ensure_calibre_web_setup
@@ -3175,6 +3176,12 @@ for name in "${ARR_APPS[@]}"; do
 done
 # wire_cleanuparr names what failed itself.
 wait_job cleanuparr || true
+
+# After every job: Audiobookshelf's job is what makes its first API key on a
+# fresh stack, which the notifier waits for, and this may restart
+# LazyLibrarian, which Prowlarr's job checks connectivity against. The
+# default it sets is set up once, so it follows adopt_seeded_defaults too.
+wire_lazylibrarian_notifier
 
 if [[ ${#JELLYFIN_FAILED[@]} -gt 0 ]]; then
   echo "[Jellyfin] WARNING: these apps did NOT get their Jellyfin connection wired:"

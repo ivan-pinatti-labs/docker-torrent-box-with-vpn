@@ -1821,6 +1821,33 @@ check "one that would not start again is reported" 0 out \
   "[LazyLibrarian] WARNING: could not start it again after editing its notifier settings; make start starts it."
 refute "and not recorded" configs/.seeded-defaults lazylibrarian.notifier.audiobookshelf
 
+# A fresh stack: Audiobookshelf has no key until its own job makes one, in
+# the same run, and the notifier is set once it has.
+deployment
+put configs/.seeded-defaults ""
+lazylibrarian_plain_ini
+put configs/audiobookshelf/secrets/api_key.txt ""
+rule 'wget -qO- http://127.0.0.1:13378/status$' 0 '{"isInit": false}'
+rule 'Bearer abs-token http://127.0.0.1:13378/api/api-keys$' 0 '{"apiKeys": []}'
+rule '--post-data=\{.*\} http://127.0.0.1:13378/api/api-keys$' 0 '{"apiKey": {"apiKey": "first-abs-key"}}' # pragma: allowlist secret
+run
+check "the key Audiobookshelf's job made is saved" 0 configs/audiobookshelf/secrets/api_key.txt first-abs-key
+check "and the notifier is set in the same run" 0 out \
+  "[Audiobookshelf] Creating initial API key..." "[LazyLibrarian] Pointing its custom notifier at Audiobookshelf..."
+check "and recorded" 0 configs/.seeded-defaults lazylibrarian.notifier.audiobookshelf
+
+# A ledger whose last line has no newline (edited by hand): a default recorded
+# after it starts a line of its own.
+deployment
+put configs/.seeded-defaults "prowlarr.indexer.internetarchive"
+lazylibrarian_plain_ini
+run
+for key in prowlarr.indexer.internetarchive lazylibrarian.notifier.audiobookshelf; do
+  if ! grep -qxF "${key}" "${__repo}/configs/.seeded-defaults"; then
+    fail "each default keeps a line of its own: ${key}"
+  fi
+done
+
 # A container made before the script was mounted waits to be made again.
 deployment
 put configs/.seeded-defaults ""
