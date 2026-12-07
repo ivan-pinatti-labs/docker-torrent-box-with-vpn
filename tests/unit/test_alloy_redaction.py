@@ -225,6 +225,17 @@ SECRETS = [
         f'{{"msg":"GET /login?user=a\\u0026password={ESCAPED_PW_A}\\u002B{ESCAPED_PW_B}\\u0026q=x"}}',
         [ESCAPED_PW_A, ESCAPED_PW_B],
     ),
+    # .NET's quotes, and a backslash inside a bare value, both JSON escaped.
+    (
+        "json",
+        f'{{"msg":"password=\\u0022{ESCAPED_PW_A} {ESCAPED_PW_B}\\u0022 status=ok"}}',
+        [ESCAPED_PW_A, ESCAPED_PW_B],
+    ),
+    (
+        "json",
+        f'{{"msg":"options user=a\\u0026password={ESCAPED_PW_A}\\\\{ESCAPED_PW_B}"}}',
+        [ESCAPED_PW_A, ESCAPED_PW_B],
+    ),
 ]
 
 
