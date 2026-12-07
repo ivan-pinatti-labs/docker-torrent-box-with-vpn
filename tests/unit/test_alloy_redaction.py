@@ -500,8 +500,11 @@ def test_header_list_stays_valid_json():
         ("{a}\\\\{q}", '"'),
         ("{a}\\\\\\\\{q}", '\\"'),
         ("{a}\\\\\\\\{q}", "\\u0022"),
+        # Two backslashes before a single quote may be a JSON escaped
+        # quote, so a single-quoted value needs four to stop there.
+        ("{a}\\\\\\\\{q}", "'"),
     ],
-    ids=["plain", "json", "dotnet"],
+    ids=["plain", "json", "dotnet", "single"],
 )
 def test_a_value_ending_in_an_escaped_backslash_stops_at_its_quote(value, quote):
     # The backslashes pair up, so the password ends at its own quote and the
@@ -547,8 +550,18 @@ def test_a_value_ending_in_one_backslash_hides_no_next_value(quote):
         # the JSON string, which leaves the line valid JSON.
         '{{"msg":"password=\\"{a}\\\\\\"{a}\\" token=\'{b}\\"{b}\'"}}',
         '{{"msg":"password=\\u0022{a}\\\\\\u0022{a}\\u0022 token=\'{b}\\u0022{b}\'"}}',
+        # A double quote and a comma inside the value do not end it.
+        "password='{a}\\'{a}\",{b}'",
     ],
-    ids=["plain", "mirrored", "multiline", "multiline-single", "json", "dotnet"],
+    ids=[
+        "plain",
+        "mirrored",
+        "multiline",
+        "multiline-single",
+        "json",
+        "dotnet",
+        "plain-quote-comma",
+    ],
 )
 def test_an_escaped_quote_hides_no_value_after_it(line):
     redacted = _redact(line.format(a=ESCAPED_PW_A, b=ESCAPED_PW_B))
@@ -556,6 +569,31 @@ def test_an_escaped_quote_hides_no_value_after_it(line):
     assert ESCAPED_PW_B not in redacted
     if redacted.startswith("{"):
         json.loads(redacted)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        # JSON mostly leaves single quotes alone, so an escaped one reaches
+        # the line as two backslashes and a quote.
+        '{{"msg":"password=\'{a}\\\\\'{a}\' token=\\"{b}\'{b}\\""}}',
+        '{{"msg":"password=\'{a}\\\\\'{a}\'","detail":"token=\'{b}\'"}}',
+        "[\"password='{a}\\\\'{a}'\"]",
+        # An escaped backslash and then an escaped quote, JSON escaped: six.
+        '{{"msg":"password=\'{a}' + "\\" * 6 + "'{a}'\"}}",
+        # In plain text the same two backslashes are an escaped one, and
+        # are read the JSON way too, whatever follows.
+        "password='{a}\\\\' token=\",{b}\" retry=2",
+        '"worker" password=\'{a}\\\\\' token=",{b}" retry=2',
+    ],
+    ids=["json", "json-next-field", "json-array", "json-six", "plain", "plain-label"],
+)
+def test_two_backslashes_before_a_single_quote_hide_the_rest(line):
+    # Redacted to the end of the entry, which leaves a JSON line unparsable:
+    # no later double quote is safely the end of the JSON string.
+    redacted = _redact(line.format(a=ESCAPED_PW_A, b=ESCAPED_PW_B))
+    assert ESCAPED_PW_A not in redacted
+    assert ESCAPED_PW_B not in redacted
 
 
 def test_an_escaped_value_ends_at_the_next_escaped_ampersand():
