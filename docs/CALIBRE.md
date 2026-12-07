@@ -148,11 +148,12 @@ calibre starts**, and start the server.
 
 The container's health check reads that the same way. It always probes the desktop page,
 served by KasmVNC from a process of its own, and probes the content server on port 8081 as
-well once `server-config.txt` exists, which is how it tells that the server is meant to be
-running. An install with the server off is judged on the desktop page alone. Without the
-second probe a container whose `calibre` program was killed, the content server with it,
-kept reporting `healthy` while every request behind `/calibre_content/` answered 502
-(#621).
+well when the GUI starts it with itself: `autolaunch_server` in `gui.py.json`, the setting
+**Run server automatically when calibre starts** writes (`server-config.txt` is seeded on
+every install, so it says nothing about whether the server runs). An install with the
+server off is judged on the desktop page alone. Without the second probe, a container
+whose `calibre` program was killed, the content server with it, kept reporting `healthy`
+while every request behind `/calibre_content/` answered 502 (#621).
 
 Each check logs its result, with the library, id, title and missing formats of every broken
 entry:

@@ -233,13 +233,16 @@ services:
       #
       # The desktop page comes from KasmVNC, a separate process, so it keeps
       # answering after the calibre program itself died and took the content
-      # server with it (#621). That second port is probed only when the
-      # server is configured (server-config.txt, seeded by `make bootstrap`
-      # and started with the GUI through gui.py.json's autolaunch_server), so
-      # an install that never enabled it is judged on the desktop page alone.
+      # server with it (#621). That second port is probed only when gui.py.json
+      # starts the server with the GUI (autolaunch_server true), the setting
+      # Preferences > Sharing over the net > Run server automatically writes:
+      # server-config.txt is seeded on every install (`make bootstrap`), so it
+      # says nothing about whether the server runs; an install with the server
+      # off is judged on the desktop page alone.
       test: >
         curl --silent --output /dev/null http://127.0.0.1:${CALIBRE_DESKTOP_HTTP_PORT}/ &&
-        { [ ! -f /config/.config/calibre/server-config.txt ] ||
+        { ! grep -Eq '"autolaunch_server"[[:space:]]*:[[:space:]]*true'
+        /config/.config/calibre/gui.py.json ||
         curl --silent --output /dev/null http://127.0.0.1:${CALIBRE_GUI_WEB_HTTP_PORT}/; } ||
         exit 1
 
