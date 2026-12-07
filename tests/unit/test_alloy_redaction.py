@@ -493,6 +493,43 @@ def test_header_list_stays_valid_json():
 # cspell:enable
 
 
+@pytest.mark.parametrize(
+    ("value", "quote"),
+    [
+        # Plain, in JSON escaped quotes, and in .NET's.
+        ("{a}\\\\{q}", '"'),
+        ("{a}\\\\\\\\{q}", '\\"'),
+        ("{a}\\\\\\\\{q}", "\\u0022"),
+    ],
+    ids=["plain", "json", "dotnet"],
+)
+def test_a_value_ending_in_an_escaped_backslash_stops_at_its_quote(value, quote):
+    # The backslashes pair up, so the password ends at its own quote and the
+    # token after it is matched, and redacted, as a value of its own.
+    password = value.format(a=ESCAPED_PW_A, q=quote)
+    line = f"password={quote}{password} token={quote}{ESCAPED_PW_B}{quote}"
+    redacted = _redact(line)
+    assert ESCAPED_PW_A not in redacted
+    assert ESCAPED_PW_B not in redacted
+    assert f"token={quote}{REDACTED}{quote}" in redacted
+
+
+@pytest.mark.parametrize(
+    "quote",
+    ['"', '\\"', "\\u0022"],
+    ids=["plain", "json", "dotnet"],
+)
+def test_a_value_ending_in_one_backslash_hides_no_next_value(quote):
+    # One backslash before the quote reads as an escaped quote, so the value
+    # runs on to the last quote on the line rather than stopping at the next
+    # key's opening quote and leaving that key's value behind.
+    backslash = "\\" if quote == '"' else "\\\\"
+    line = f"password={quote}{ESCAPED_PW_A}{backslash}{quote} token={quote}{ESCAPED_PW_B}{quote}"
+    redacted = _redact(line)
+    assert ESCAPED_PW_A not in redacted
+    assert ESCAPED_PW_B not in redacted
+
+
 def test_an_escaped_value_ends_at_the_next_escaped_ampersand():
     """A bare value runs on through a JSON escape inside it, and stops at the
     escaped & that starts the next parameter, which is kept."""
