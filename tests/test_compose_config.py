@@ -52,6 +52,26 @@ def test_calibre_database_is_kept_off_data(service):
     assert "${CONFIG_FOLDER}/calibre/library-db:/calibre-db:z" in definition["volumes"]
 
 
+def test_calibre_healthcheck_probes_the_content_server():
+    """The desktop page outlives the calibre program, the content server does not.
+
+    KasmVNC serves the desktop page from a process of its own, so a container
+    whose calibre program was killed still reported healthy while the content
+    server was gone and every /calibre_content/ request behind it answered 502
+    (#621). The second probe is gated on server-config.txt, file Calibre only
+    has once its content server is set up, so an install that never enabled it
+    is judged on the desktop page alone.
+    """
+    compose = yaml.safe_load(
+        (REPO_ROOT / "docker-compose-media-library.yml").read_text()
+    )
+    test = compose["services"]["calibre"]["healthcheck"]["test"]
+
+    assert "${CALIBRE_DESKTOP_HTTP_PORT}" in test
+    assert "${CALIBRE_GUI_WEB_HTTP_PORT}" in test
+    assert "/config/.config/calibre/server-config.txt" in test
+
+
 def test_jellyfin_finds_its_web_root():
     """Jellyfin is pointed at the web root the image ships.
 

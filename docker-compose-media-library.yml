@@ -230,7 +230,18 @@ services:
       # No --fail on purpose: the GUI answers 401 when web authentication is
       # enabled, which still proves liveness. Only a failed connection (curl
       # exit code) marks the container unhealthy; no credentials needed.
-      test: curl --silent --output /dev/null http://127.0.0.1:${CALIBRE_DESKTOP_HTTP_PORT}/ || exit 1
+      #
+      # The desktop page comes from KasmVNC, a separate process, so it keeps
+      # answering after the calibre program itself died and took the content
+      # server with it (#621). That second port is probed only when the
+      # server is configured (server-config.txt, seeded by `make bootstrap`
+      # and started with the GUI through gui.py.json's autolaunch_server), so
+      # an install that never enabled it is judged on the desktop page alone.
+      test: >
+        curl --silent --output /dev/null http://127.0.0.1:${CALIBRE_DESKTOP_HTTP_PORT}/ &&
+        { [ ! -f /config/.config/calibre/server-config.txt ] ||
+        curl --silent --output /dev/null http://127.0.0.1:${CALIBRE_GUI_WEB_HTTP_PORT}/; } ||
+        exit 1
 
   calibre-web:
     <<: *limit-calibreweb
