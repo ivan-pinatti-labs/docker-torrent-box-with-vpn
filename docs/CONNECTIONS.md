@@ -445,18 +445,63 @@ set up just confirms it and moves on.
 to work (download clients, Prowlarr applications) it sets up whenever
 it is missing. A default it seeds only for convenience it sets up once, records in
 `configs/.seeded-defaults`, and never sets up again, so a default you remove
-by hand stays removed (#611). Today that is Prowlarr's Internet Archive
-indexer (`prowlarr.indexer.internetarchive`).
+by hand stays removed (#611). Today those are:
+
+- Prowlarr's Internet Archive indexer (`prowlarr.indexer.internetarchive`).
+- LazyLibrarian's custom notifier, pointed at
+  `scripts/lazylibrarian-audiobookshelf.py`
+  (`lazylibrarian.notifier.audiobookshelf`), only with Audiobookshelf on: see
+  "LazyLibrarian tells Audiobookshelf" below. A custom notifier already
+  running another script is left as it is.
+- A nightly scan (04:00) on each Audiobookshelf book library that has no
+  schedule of its own (`audiobookshelf.library.<id>.scan`), looked for on
+  every run, since libraries are made in its dashboard.
+
+How the ledger behaves:
 
 - To have one set up again, delete its line from `configs/.seeded-defaults`
   and run `make wire_connections`.
 - `make bootstrap` starts the file empty, so a fresh install sets them all
-  up. An install from before the file records every one as already set up
-  on its next run and sets none up, since one missing there was removed by
-  hand.
+  up. An install from before the file records the ones it already had
+  (the Internet Archive indexer) as set up on its next run and sets none of
+  those up, since one missing there was removed by hand; the defaults added
+  since are set up once.
 - One that failed to set up is not recorded, and the next run tries again.
 - With a ledger it cannot read or write, it sets up no default, says so in
   its output, and the rest of the wiring goes on.
+
+## LazyLibrarian tells Audiobookshelf
+
+Audiobookshelf sees a new book through its folder watcher or a library scan.
+The watcher relies on file system change events, which a network share
+(SMB/CIFS, NFS) mounted as `DATA_FOLDER` never delivers, so an audiobook
+LazyLibrarian imports used to stay invisible until someone scanned by hand
+(#549). Now:
+
+- LazyLibrarian's custom notifier (Settings, Notifications, Custom) runs
+  `scripts/lazylibrarian-audiobookshelf.py`, mounted at `/scripts/` in its
+  container. On "Added to Library" for an audiobook it asks Audiobookshelf
+  to scan each of its book libraries, which only reads what changed; its
+  Test button lists the libraries, so a working setup shows as one.
+- It reaches Audiobookshelf at `http://audiobookshelf-http:${AUDIOBOOKSHELF_HTTP_PORT}`
+  on the `apps` network, which Audiobookshelf now joins, with the API key
+  `make wire_connections` made (`configs/audiobookshelf/secrets/api_key.txt`,
+  bind mounted read only at `/run/secrets/audiobookshelf_api_key`, so it sees
+  the key as soon as it is written).
+- A nightly scan on each book library catches books copied in by hand.
+- A LazyLibrarian routed through the VPN (`VPN_ON`) shares gluetun's
+  network and its resolver, which knows no container name, so its notifier
+  cannot reach Audiobookshelf and logs the error; the nightly scan picks the
+  book up instead.
+
+Both are set up once (above). LazyLibrarian logs the script's answer, and a
+failure (Audiobookshelf down, a key it refuses) as an error, in its own log.
+The notifier waits while LazyLibrarian's container predates the script's
+mount (`make start` keeps existing containers): `make update` makes it
+again, and the next `make wire_connections` sets the notifier. A custom
+notifier running another script is left as it is, and the Audiobookshelf
+one is set once that one is cleared. With Audiobookshelf's profile turned off,
+or while its key file still holds the bootstrap placeholder, nothing is set.
 
 ## What's already wired, and why this script doesn't touch it
 
