@@ -1,10 +1,12 @@
 import configparser
+import http.server
 import ipaddress
 import os
 import re
+import shutil
+import socket
 import subprocess
-import sys
-import time
+import threading
 from pathlib import Path
 
 import pytest
@@ -87,18 +89,21 @@ AUTOLAUNCH_TRUE_COMPACT = '{"autolaunch_server":true}'
 AUTOLAUNCH_FALSE = '{\n  "autolaunch_server": false\n}\n'
 
 
-def _render_calibre_healthcheck(tmp_path, gui_py_json):
+def _render_calibre_healthcheck(
+    tmp_path, gui_py_json, desktop_port=8080, content_port=8081
+):
     """Return the health check ready to run, its config path inside `tmp_path`.
 
-    The ports take the values from `.env.example`, and `gui.py.json` is placed
-    where the check reads it, so the command can run as the container runs it.
+    The ports take the values from `.env.example` (or the ports the caller
+    serves), and `gui.py.json` is placed where the check reads it, so the
+    command can run as the container runs it.
     """
     compose = yaml.safe_load(
         (REPO_ROOT / "docker-compose-media-library.yml").read_text()
     )
     test = compose["services"]["calibre"]["healthcheck"]["test"]
-    test = test.replace("${CALIBRE_DESKTOP_HTTP_PORT}", "8080")
-    test = test.replace("${CALIBRE_GUI_WEB_HTTP_PORT}", "8081")
+    test = test.replace("${CALIBRE_DESKTOP_HTTP_PORT}", str(desktop_port))
+    test = test.replace("${CALIBRE_GUI_WEB_HTTP_PORT}", str(content_port))
     gui_path = tmp_path / "gui.py.json"
     test = test.replace("/config/.config/calibre/gui.py.json", str(gui_path))
     if gui_py_json is not None:
@@ -106,23 +111,73 @@ def _render_calibre_healthcheck(tmp_path, gui_py_json):
     return test
 
 
-def _run_calibre_healthcheck(tmp_path, test, answering):
-    """Run the health check with a `curl` that only answers given URLs.
+def _run_calibre_healthcheck(tmp_path, test, answering=None):
+    """Run the health check with real `curl`, or a stub answering given URLs.
 
-    Every URL in `answering` makes curl exit 0, the way any HTTP answer does
-    without `--fail`, a 401 included. Any other URL, or a dead port, exits 1.
+    With `answering=None` the command runs with the real curl, so its HTTP
+    semantics are exercised — any answer, a 401 included, exits 0 (the check
+    deliberately carries no `--fail`, see the comment above the compose
+    test), a failed connection exits non-zero. With a set, every URL in it
+    makes the stub exit 0, any other URL — or a dead port — exits 1, which
+    pins the conditional execution without needing a server.
     """
-    stub_dir = tmp_path / "bin"
-    stub_dir.mkdir(exist_ok=True)
-    cases = "".join(f"{url}) exit 0;; " for url in answering)
-    (stub_dir / "curl").write_text(
-        '#!/bin/sh\nurl=\nfor arg in "$@"; do\n'
-        '  case "$arg" in http*) url="$arg";; esac\ndone\n'
-        f'case "$url" in {cases}*) exit 1;; esac\n'
-    )
-    (stub_dir / "curl").chmod(0o755)
-    env = {"PATH": f"{stub_dir}:{os.environ.get('PATH', '')}"}
+    env = dict(os.environ)
+    if answering is not None:
+        stub_dir = tmp_path / "bin"
+        stub_dir.mkdir(exist_ok=True)
+        cases = "".join(f"{url}) exit 0;; " for url in answering)
+        (stub_dir / "curl").write_text(
+            '#!/bin/sh\nurl=\nfor arg in "$@"; do\n'
+            '  case "$arg" in http*) url="$arg";; esac\ndone\n'
+            f'case "$url" in {cases}*) exit 1;; esac\n'
+        )
+        (stub_dir / "curl").chmod(0o755)
+        env["PATH"] = f"{stub_dir}:{env.get('PATH', '')}"
     return subprocess.run(["bash", "-c", test], env=env, capture_output=True).returncode
+
+
+def _http_server(status):
+    """Serve `status` for every GET on an ephemeral loopback port."""
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(status)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *_args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def _dead_port():
+    """A loopback port with nothing listening on it."""
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    return port
+
+
+def _curl_status(port):
+    """The HTTP status a real curl gets from a loopback port, 000 if none."""
+    result = subprocess.run(
+        [
+            "curl",
+            "--silent",
+            "--output",
+            os.devnull,
+            "--write-out",
+            "%{http_code}",
+            f"http://127.0.0.1:{port}/",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip()
 
 
 @pytest.mark.parametrize(
@@ -171,9 +226,9 @@ def test_calibre_healthcheck_evaluates_as_the_container_runs_it(
 ):
     """The rendered command, not just its text, decides health.
 
-        Covers the review of #642: a desktop that answers keeps an install with
-        the server off healthy even though its config file exists, a dead content
-        server on an install that starts it turns the container unhealthy, and a
+    Covers the review of #642: a desktop that answers keeps an install with
+    the server off healthy even though its config file exists, a dead content
+    server on an install that starts it turns the container unhealthy, and a
     dead desktop page does too whatever the server does.
     """
     test = _render_calibre_healthcheck(tmp_path, gui_py_json)
@@ -183,74 +238,52 @@ def test_calibre_healthcheck_evaluates_as_the_container_runs_it(
     assert exit_code == expected_exit
 
 
-def test_calibre_healthcheck_real_curl_treats_401_as_alive(tmp_path):
-    """A real curl, against real 401 answers, keeps the check healthy.
+@pytest.mark.skipif(shutil.which("curl") is None, reason="needs real curl")
+@pytest.mark.parametrize(
+    "desktop_status, content_status, expected_exit",
+    [
+        pytest.param(401, 401, 0, id="both-behind-authentication"),
+        pytest.param(200, 401, 0, id="desktop-open-content-authenticated"),
+        pytest.param(401, None, 1, id="content-server-gone"),
+        pytest.param(None, 401, 1, id="desktop-gone"),
+    ],
+)
+def test_calibre_healthcheck_takes_a_401_answer_as_alive(
+    tmp_path, desktop_status, content_status, expected_exit
+):
+    """Real curl runs the probes the way the container runs them.
 
-    The stub `curl` in the tests above answers every URL with exit 0, so a
-    `--fail` slipped into the command would turn this very case — both pages
-    answer 401 — unhealthy and the stub would not notice. This test runs the
-    health check with the system curl against two local HTTP servers that
-    answer 401, the way both the desktop page and an authenticated content
-    server do: the connection succeeds, so without `--fail` the check passes.
+    Covers the review of #642: the probes deliberately carry no `--fail`, so
+    any HTTP answer — a 401 included — still proves the process is serving:
+    that is what the desktop page answers with web authentication on, and
+    what the content server answers on an install that started it with its
+    password authentication, the default (`--fail` would turn every such
+    healthy install unhealthy, a health check having no credentials to
+    authenticate with). Only a failed connection fails the check. The test
+    uses the real curl against local servers, so adding `--fail` to either
+    probe fails it.
     """
-    servers = []
+    desktop = None if desktop_status is None else _http_server(desktop_status)
+    content = None if content_status is None else _http_server(content_status)
     try:
-        for port in (8080, 8081):
-            servers.append(
-                subprocess.Popen(
-                    [
-                        sys.executable,
-                        "-c",
-                        "import http.server, sys\n"
-                        "class H(http.server.BaseHTTPRequestHandler):\n"
-                        "    def do_GET(self):\n"
-                        "        self.send_response(401)\n"
-                        "        self.end_headers()\n"
-                        "    def log_message(self, *a):\n"
-                        "        pass\n"
-                        f"http.server.HTTPServer(('127.0.0.1', {port}), H).serve_forever()",
-                    ],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-            )
-        for _ in range(50):
-            if all(_port_answers(401, p) is not None for p in (8080, 8081)):
-                break
-            time.sleep(0.1)
+        for server, status in ((desktop, desktop_status), (content, content_status)):
+            if server is not None:
+                assert _curl_status(server.server_address[1]) == str(status)
+        test = _render_calibre_healthcheck(
+            tmp_path,
+            AUTOLAUNCH_TRUE,
+            desktop_port=(desktop.server_address[1] if desktop else _dead_port()),
+            content_port=(content.server_address[1] if content else _dead_port()),
+        )
 
-        test = _render_calibre_healthcheck(tmp_path, AUTOLAUNCH_TRUE)
+        exit_code = _run_calibre_healthcheck(tmp_path, test)
 
-        # The real curl: no --fail in the command, so a 401 answer is healthy.
-        exit_code = _run_calibre_healthcheck_real_curl(tmp_path, test)
-
-        assert exit_code == 0
+        assert exit_code == expected_exit
     finally:
-        for server in servers:
-            server.terminate()
-
-
-def _run_calibre_healthcheck_real_curl(tmp_path, test):
-    """Run the health check with the system curl, no stub on the PATH."""
-    return subprocess.run(["bash", "-c", test], capture_output=True).returncode
-
-
-def _port_answers(expected, port):
-    """Return the status a real curl gets from the local server, if up."""
-    code = subprocess.run(
-        [
-            "curl",
-            "-s",
-            "-o",
-            os.devnull,
-            "-w",
-            "%{http_code}",
-            f"http://127.0.0.1:{port}/",
-        ],
-        capture_output=True,
-        text=True,
-    )
-    return code.stdout.strip() if code.stdout.strip().isdigit() else None
+        if desktop:
+            desktop.shutdown()
+        if content:
+            content.shutdown()
 
 
 def test_jellyfin_finds_its_web_root():
