@@ -96,6 +96,8 @@ ABS_TOKEN = ".".join(part * 8 for part in "abc")
 CW_COOKIE = "c" * 20
 ESCAPED_KEY = "7e" * 16
 ESCAPED_PASSKEY = "8f" * 12
+ESCAPED_PW_A = "9a" * 8  # pragma: allowlist secret
+ESCAPED_PW_B = "b9" * 8  # pragma: allowlist secret
 SAB_PASSWORD = "news" * 3  # pragma: allowlist secret
 QBT_PASSWORD = "qbt" * 4  # pragma: allowlist secret
 
@@ -211,6 +213,17 @@ SECRETS = [
         '{"level":"debug","msg":"GET https://tracker.example/rss?uid=9'
         f'\\u0026passkey={ESCAPED_PASSKEY}"}}',
         [ESCAPED_PASSKEY],
+    ),
+    # In JSON escaped quotes, and with a JSON escape inside a bare value.
+    (
+        "json",
+        f'{{"msg":"GET /login?user=a\\u0026password=\\"{ESCAPED_PW_A} {ESCAPED_PW_B}\\""}}',
+        [ESCAPED_PW_A, ESCAPED_PW_B],
+    ),
+    (
+        "json",
+        f'{{"msg":"GET /login?user=a\\u0026password={ESCAPED_PW_A}\\u002B{ESCAPED_PW_B}\\u0026q=x"}}',
+        [ESCAPED_PW_A, ESCAPED_PW_B],
     ),
 ]
 
@@ -450,3 +463,10 @@ def test_header_list_stays_valid_json():
 
 
 # cspell:enable
+
+
+def test_an_escaped_value_ends_at_the_next_escaped_ampersand():
+    """A bare value runs on through a JSON escape inside it, and stops at the
+    escaped & that starts the next parameter, which is kept."""
+    line = f'{{"msg":"GET /a?b=1\\u0026apikey={ESCAPED_PW_A}\\u002B{ESCAPED_PW_B}\\u0026q=x"}}'
+    assert _redact(line) == '{"msg":"GET /a?b=1\\u0026apikey=<redacted>\\u0026q=x"}'
