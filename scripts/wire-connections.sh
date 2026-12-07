@@ -279,6 +279,15 @@ seeded() {
 # with <command> unless it is recorded, and records it once <command>
 # succeeds; a failure is left unrecorded, so the next run tries again. Jobs
 # run at once append whole short lines, which O_APPEND keeps apart.
+# record_seeded <key>: appends the key to the ledger. One edited by hand may
+# end without a newline; the key then starts a line of its own rather than
+# joining the last one, in the same one write.
+record_seeded() {
+  local start=""
+  [[ ! -s "$SEEDED_DEFAULTS_FILE" || -z "$(tail -c 1 "$SEEDED_DEFAULTS_FILE" 2>/dev/null)" ]] || start=$'\n'
+  printf '%s%s\n' "$start" "$1" 2>/dev/null >>"$SEEDED_DEFAULTS_FILE"
+}
+
 seed_once() {
   local label="$1" key="$2" found=0
   shift 2
@@ -302,12 +311,8 @@ seed_once() {
     return 0
   fi
   "$@" || return 1
-  # A ledger edited by hand may end without a newline; the key then starts a
-  # line of its own rather than joining the last one, in the same one write.
-  local start=""
-  [[ ! -s "$SEEDED_DEFAULTS_FILE" || -z "$(tail -c 1 "$SEEDED_DEFAULTS_FILE")" ]] || start=$'\n'
   # Writable a moment ago, so only a full disk or the like fails here.
-  printf '%s%s\n' "$start" "$key" >>"$SEEDED_DEFAULTS_FILE" || { echo "${label} WARNING: could not record ${key} in ${SEEDED_DEFAULTS_FILE}; if it is removed by hand, the next run sets it up again." && return 1; }
+  record_seeded "$key" || { echo "${label} WARNING: could not record ${key} in ${SEEDED_DEFAULTS_FILE}; if it is removed by hand, the next run sets it up again." && return 1; }
 }
 
 # An install from before the ledger has no SEEDED_DEFAULTS_FILE: its optional
@@ -1562,7 +1567,7 @@ wire_lazylibrarian_notifier() {
   podman container exists "$(cname audiobookshelf)" 2>/dev/null || return 0
   if lazylibrarian_notifier check "$LAZYLIBRARIAN_INI" "$LAZYLIBRARIAN_NOTIFIER" 2>/dev/null; then
     [[ "$SEEDED_DEFAULTS_UNKNOWN" -ne 0 ]] || seeded "$LAZYLIBRARIAN_NOTIFIER_KEY" ||
-      echo "$LAZYLIBRARIAN_NOTIFIER_KEY" 2>/dev/null >>"$SEEDED_DEFAULTS_FILE" ||
+      record_seeded "$LAZYLIBRARIAN_NOTIFIER_KEY" ||
       echo "[LazyLibrarian] WARNING: could not record ${LAZYLIBRARIAN_NOTIFIER_KEY} in ${SEEDED_DEFAULTS_FILE}; if the notifier is turned off, the next run may set it up again."
     return 0
   fi

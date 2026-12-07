@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2022 Ivan Pinatti
 //
 // Tests for the JavaScript scripts/wire-connections.sh hands to
 // Audiobookshelf's node (audiobookshelf_patch_js), which sends the PATCH that

@@ -1847,6 +1847,15 @@ for key in prowlarr.indexer.internetarchive lazylibrarian.notifier.audiobookshel
     fail "each default keeps a line of its own: ${key}"
   fi
 done
+# The same for a notifier already set, recorded without being set up.
+deployment
+put configs/.seeded-defaults "prowlarr.indexer.internetarchive"
+run
+for key in prowlarr.indexer.internetarchive lazylibrarian.notifier.audiobookshelf; do
+  if ! grep -qxF "${key}" "${__repo}/configs/.seeded-defaults"; then
+    fail "a notifier already set keeps a line of its own: ${key}"
+  fi
+done
 
 # A container made before the script was mounted waits to be made again.
 deployment
