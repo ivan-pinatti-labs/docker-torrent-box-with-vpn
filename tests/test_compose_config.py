@@ -1,6 +1,8 @@
 import configparser
 import ipaddress
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -74,6 +76,111 @@ def test_calibre_healthcheck_probes_the_content_server():
         '! grep -Eq \'"autolaunch_server"[[:space:]]*:[[:space:]]*true\' '
         "/config/.config/calibre/gui.py.json" in test
     )
+
+
+DESKTOP_URL = "http://127.0.0.1:8080/"
+CONTENT_SERVER_URL = "http://127.0.0.1:8081/"
+AUTOLAUNCH_TRUE = '{\n  "autolaunch_server": true\n}\n'
+AUTOLAUNCH_TRUE_COMPACT = '{"autolaunch_server":true}'
+AUTOLAUNCH_FALSE = '{\n  "autolaunch_server": false\n}\n'
+
+
+def _render_calibre_healthcheck(tmp_path, gui_py_json):
+    """Return the health check ready to run, its config path inside `tmp_path`.
+
+    The ports take the values from `.env.example`, and `gui.py.json` is placed
+    where the check reads it, so the command can run as the container runs it.
+    """
+    compose = yaml.safe_load(
+        (REPO_ROOT / "docker-compose-media-library.yml").read_text()
+    )
+    test = compose["services"]["calibre"]["healthcheck"]["test"]
+    test = test.replace("${CALIBRE_DESKTOP_HTTP_PORT}", "8080")
+    test = test.replace("${CALIBRE_GUI_WEB_HTTP_PORT}", "8081")
+    gui_path = tmp_path / "gui.py.json"
+    test = test.replace("/config/.config/calibre/gui.py.json", str(gui_path))
+    if gui_py_json is not None:
+        gui_path.write_text(gui_py_json)
+    return test
+
+
+def _run_calibre_healthcheck(tmp_path, test, answering):
+    """Run the health check with a `curl` that only answers given URLs.
+
+    Every URL in `answering` makes curl exit 0, the way any HTTP answer does
+    without `--fail`, a 401 included. Any other URL, or a dead port, exits 1.
+    """
+    stub_dir = tmp_path / "bin"
+    stub_dir.mkdir(exist_ok=True)
+    cases = "".join(f"{url}) exit 0;; " for url in answering)
+    (stub_dir / "curl").write_text(
+        '#!/bin/sh\nurl=\nfor arg in "$@"; do\n'
+        '  case "$arg" in http*) url="$arg";; esac\ndone\n'
+        f'case "$url" in {cases}*) exit 1;; esac\n'
+    )
+    (stub_dir / "curl").chmod(0o755)
+    env = {"PATH": f"{stub_dir}:{os.environ.get('PATH', '')}"}
+    return subprocess.run(
+        ["bash", "-c", test], env=env, capture_output=True
+    ).returncode
+
+
+@pytest.mark.parametrize(
+    "gui_py_json, answering, expected_exit",
+    [
+        pytest.param(
+            None,
+            {DESKTOP_URL},
+            0,
+            id="no-gui-config-desktop-only",
+        ),
+        pytest.param(
+            AUTOLAUNCH_FALSE,
+            {DESKTOP_URL},
+            0,
+            id="server-off-desktop-only",
+        ),
+        pytest.param(
+            AUTOLAUNCH_TRUE,
+            {DESKTOP_URL, CONTENT_SERVER_URL},
+            0,
+            id="server-on-both-answering",
+        ),
+        pytest.param(
+            AUTOLAUNCH_TRUE,
+            {DESKTOP_URL},
+            1,
+            id="server-on-content-server-dead",
+        ),
+        pytest.param(
+            AUTOLAUNCH_TRUE,
+            {CONTENT_SERVER_URL},
+            1,
+            id="desktop-dead",
+        ),
+        pytest.param(
+            AUTOLAUNCH_TRUE_COMPACT,
+            {DESKTOP_URL, CONTENT_SERVER_URL},
+            0,
+            id="compact-gui-config-still-gates",
+        ),
+    ],
+)
+def test_calibre_healthcheck_evaluates_as_the_container_runs_it(
+    tmp_path, gui_py_json, answering, expected_exit
+):
+    """The rendered command, not just its text, decides health.
+
+    Covers the review of #642: a desktop that answers keeps an install with
+    the server off healthy even though its config file exists, a dead content
+    server on an install that starts it turns the container unhealthy, and a
+    dead desktop page does too whatever the server does.
+    """
+    test = _render_calibre_healthcheck(tmp_path, gui_py_json)
+
+    exit_code = _run_calibre_healthcheck(tmp_path, test, answering)
+
+    assert exit_code == expected_exit
 
 
 def test_jellyfin_finds_its_web_root():
