@@ -554,18 +554,20 @@ loki.process "redact" {
   // backslash u0022 as .NET writes them, empty or holding an escaped one),
   // then bare. Backslashes inside a quoted value are read in pairs, so one
   // ending in an escaped backslash stops at its own closing quote. A value
-  // holding an escaped quote may instead be a value that ends in a single
-  // unescaped backslash, with the next key after it; the two cannot be told
-  // apart, so such a value runs on to the last quote on the line, which
-  // redacts too much rather than letting the next value through. After an & that a JSON logger escaped (as backslash u0026,
-  // which Go and .NET write) \b finds no boundary, so that prefix is named
-  // too. A bare value runs on through the escapes such a logger writes
-  // inside it (a doubled backslash, and backslash u ones such as u002B for
-  // + or u0027 for an apostrophe), except the ones for & and " (u0026,
-  // u0022), which end it as the plain characters do; RE2 has no lookahead,
-  // so the rest are spelled out.
+  // holding an escaped quote may instead be one that ends in a single
+  // unescaped backslash, with the next key after it. The two cannot be told
+  // apart, and no later quote is a safe end either (the next value may hold
+  // one), so such a value is redacted to the end of the line, or of the JSON
+  // string it sits in: too much, rather than letting the next value through.
+  // After an & that a JSON logger escaped (as backslash u0026, which Go and
+  // .NET write) \b finds no boundary, so that prefix is named too. A bare
+  // value runs on through the escapes such a logger writes inside it (a
+  // doubled backslash, and backslash u ones such as u002B for + or u0027 for
+  // an apostrophe), except the ones for & and " (u0026, u0022), which end it
+  // as the plain characters do; RE2 has no lookahead, so the rest are
+  // spelled out.
   stage.replace {
-    expression = `(?i)(?:\b|_|internal|\\u0026)(?:api[-_]?key|access_?token|token|passkey|password|passwd|pass|pwd|secret)=(?:"((?:[^"\\]|\\[^"]|\\".*)+)"|'((?:[^'\\]|\\[^']|\\'.*)+)'|\\"((?:[^"\\]|\\[^"\\]|\\\\(?:[^"\\]|\\[^"])|\\\\\\"(?:[^"\\]|\\.)*)+)\\"|\\u0022((?:[^"\\]|\\[^\\u]|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-9a-f])|\\\\(?:[^"\\]|\\[^u]|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-9a-f]))|\\\\\\u0022(?:[^"\\]|\\.)*)*)\\u0022)`
+    expression = `(?i)(?:\b|_|internal|\\u0026)(?:api[-_]?key|access_?token|token|passkey|password|passwd|pass|pwd|secret)=(?:"((?:[^"\\]|\\[^"])+)"|"((?:[^"\\]|\\[^"])*\\".*)|'((?:[^'\\]|\\[^'])+)'|'((?:[^'\\]|\\[^'])*\\'.*)|\\"((?:[^"\\]|\\[^"\\]|\\\\(?:[^"\\]|\\[^"]))+)\\"|\\"((?:[^"\\]|\\[^"\\]|\\\\(?:[^"\\]|\\[^"]))*\\\\\\"(?:[^"\\]|\\.)*)|\\u0022((?:[^"\\]|\\[^\\u]|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-9a-f])|\\\\(?:[^"\\]|\\[^u]|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-9a-f])))*)\\u0022|\\u0022((?:[^"\\]|\\[^\\u]|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-9a-f])|\\\\(?:[^"\\]|\\[^u]|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-9a-f])))*\\\\\\u0022(?:[^"\\]|\\.)*))`
     replace    = "<redacted>"
   }
 

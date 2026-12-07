@@ -521,13 +521,37 @@ def test_a_value_ending_in_an_escaped_backslash_stops_at_its_quote(value, quote)
 )
 def test_a_value_ending_in_one_backslash_hides_no_next_value(quote):
     # One backslash before the quote reads as an escaped quote, so the value
-    # runs on to the last quote on the line rather than stopping at the next
-    # key's opening quote and leaving that key's value behind.
+    # runs on to the end of the line rather than stopping at the next key's
+    # opening quote and leaving that key's value behind.
     backslash = "\\" if quote == '"' else "\\\\"
     line = f"password={quote}{ESCAPED_PW_A}{backslash}{quote} token={quote}{ESCAPED_PW_B}{quote}"
     redacted = _redact(line)
     assert ESCAPED_PW_A not in redacted
     assert ESCAPED_PW_B not in redacted
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        # A password with an escaped quote in it, then a token in the other
+        # kind of quotes holding one of the password's: the last quote on
+        # the line is inside the token, so it cannot be where the password
+        # ends.
+        'password="{a}\\"{a}" token=\'{b}"{b}\'',
+        "password='{a}\\'{a}' token=\"{b}'{b}\"",
+        # The same, JSON escaped, and in .NET's quotes; the value ends with
+        # the JSON string, which leaves the line valid JSON.
+        '{{"msg":"password=\\"{a}\\\\\\"{a}\\" token=\'{b}\\"{b}\'"}}',
+        '{{"msg":"password=\\u0022{a}\\\\\\u0022{a}\\u0022 token=\'{b}\\u0022{b}\'"}}',
+    ],
+    ids=["plain", "mirrored", "json", "dotnet"],
+)
+def test_an_escaped_quote_hides_no_value_after_it(line):
+    redacted = _redact(line.format(a=ESCAPED_PW_A, b=ESCAPED_PW_B))
+    assert ESCAPED_PW_A not in redacted
+    assert ESCAPED_PW_B not in redacted
+    if redacted.startswith("{"):
+        json.loads(redacted)
 
 
 def test_an_escaped_value_ends_at_the_next_escaped_ampersand():
