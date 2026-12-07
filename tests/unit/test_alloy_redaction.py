@@ -550,14 +550,17 @@ def test_a_value_ending_in_one_backslash_hides_no_next_value(quote):
         # the JSON string, which leaves the line valid JSON.
         '{{"msg":"password=\\"{a}\\\\\\"{a}\\" token=\'{b}\\"{b}\'"}}',
         '{{"msg":"password=\\u0022{a}\\\\\\u0022{a}\\u0022 token=\'{b}\\u0022{b}\'"}}',
-        # JSON leaves single quotes alone, so an escaped one reaches the
-        # line as two backslashes and a quote.
+        # JSON mostly leaves single quotes alone, so an escaped one reaches
+        # the line as two backslashes and a quote.
         '{{"msg":"password=\'{a}\\\\\'{a}\' token=\\"{b}\'{b}\\""}}',
         # The same as a whole JSON record: its string ends the line.
         "\"password='{a}\\\\'{a}'\"",
+        # An escaped backslash and then an escaped quote, JSON escaped: six.
+        '{{"msg":"password=\'{a}' + "\\" * 6 + "'{a}'\"}}",
         # Outside JSON a double quote and a comma inside the value do not
-        # end it as a JSON string would.
+        # end it as a JSON string would, nor do they after two backslashes.
         "password='{a}\\'{a}\",{b}'",
+        "password='{a}\\\\' token=\",{b}\" retry=2",
     ],
     ids=[
         "plain",
@@ -568,7 +571,9 @@ def test_a_value_ending_in_one_backslash_hides_no_next_value(quote):
         "dotnet",
         "json-single",
         "json-string",
+        "json-single-six",
         "plain-quote-comma",
+        "plain-two-quote-comma",
     ],
 )
 def test_an_escaped_quote_hides_no_value_after_it(line):

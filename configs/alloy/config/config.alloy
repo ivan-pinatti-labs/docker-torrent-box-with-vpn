@@ -548,6 +548,18 @@ loki.process "redact" {
     replace    = "<redacted>"
   }
 
+  // A single-quoted key=value inside a JSON line, holding an escaped single
+  // quote: JSON writes its backslash doubled, so two backslashes and a quote
+  // (or six, ten: an odd count, doubled). Redacted to the end of its JSON
+  // string, which keeps the line valid JSON. Only on a line that starts as
+  // JSON (an object, or one string), since elsewhere a later double quote
+  // ends no JSON string; and, anchored, only the first such value on a line.
+  // The rule below runs a second one to the end of the entry.
+  stage.replace {
+    expression = `(?i)^\s*(?:\{\s*"|")[\s\S]*?(?:\b|_|internal|\\u0026)(?:api[-_]?key|access_?token|token|passkey|password|passwd|pass|pwd|secret)='((?:(?:[^'\\]|\\[^'\\]|\\\\)*(?:[^'\\]|\\[^'\\]))?(?:\\\\\\\\)*\\\\'(?:[^"\\]|\\.)*)"\s*(?:[,}\]]|$)`
+    replace    = "<redacted>"
+  }
+
   // key=value in a query string, a command line or a config dump: apikey=,
   // api-key=, internalApiKey=, token=, passkey=, password=, torrent_pass=.
   // Quoted first (in plain quotes, or JSON escaped ones: backslash quote, or
@@ -560,14 +572,13 @@ loki.process "redact" {
   // one), so such a value is redacted to the end of the entry (every line of
   // a merged multiline one), or of the JSON string it sits in: too much,
   // rather than letting the next value through. Single quotes add one more
-  // case: JSON does not escape them, so inside a JSON string an escaped
-  // single quote arrives as two backslashes and a quote, which is also how
-  // plain text writes an escaped backslash before its closing quote. Two
-  // backslashes before a single quote are therefore read as an escaped
-  // quote, and it takes four to end the value there. Such a value runs to
-  // the end of the JSON string when one closes after it, else to the end of
-  // the entry. One backslash before the quote cannot be JSON (it doubles
-  // every backslash), so that value always runs to the end of the entry.
+  // case: JSON encoders mostly leave them as they are, so inside a JSON
+  // string an escaped single quote arrives as two backslashes and a quote,
+  // which is also how plain text writes an escaped backslash before its
+  // closing quote. A single quote therefore ends a value only after a
+  // multiple of four backslashes (none included), the counts both readings
+  // agree on; any other count reads as an escaped quote. On a line that is
+  // JSON, the rule before this one ends such a value with its JSON string.
   // After an & that a JSON logger escaped (as backslash u0026, which Go and
   // .NET write) \b finds no boundary, so that prefix is named too. A bare
   // value runs on through the escapes such a logger writes inside it (a
@@ -576,7 +587,7 @@ loki.process "redact" {
   // as the plain characters do; RE2 has no lookahead, so the rest are
   // spelled out.
   stage.replace {
-    expression = `(?i)(?:\b|_|internal|\\u0026)(?:api[-_]?key|access_?token|token|passkey|password|passwd|pass|pwd|secret)=(?:"((?:[^"\\]|\\[^"])+)"|"((?:[^"\\]|\\[^"])*\\"[\s\S]*)|'((?:[^'\\]|\\[^'\\]|\\\\)*(?:[^'\\]|\\[^'\\]|\\\\\\\\))'|'((?:[^'\\]|\\[^'\\]|\\\\)*\\\\'(?:[^"\\]|\\.)*)"\s*(?:[,}\]]|$)|'((?:[^'\\]|\\[^'\\]|\\\\)*\\\\?'[\s\S]*)|\\"((?:[^"\\]|\\[^"\\]|\\\\(?:[^"\\]|\\[^"]))+)\\"|\\"((?:[^"\\]|\\[^"\\]|\\\\(?:[^"\\]|\\[^"]))*\\\\\\"(?:[^"\\]|\\.)*)|\\u0022((?:[^"\\]|\\[^\\u]|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-9a-f])|\\\\(?:[^"\\]|\\[^u]|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-9a-f])))*)\\u0022|\\u0022((?:[^"\\]|\\[^\\u]|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-9a-f])|\\\\(?:[^"\\]|\\[^u]|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-9a-f])))*\\\\\\u0022(?:[^"\\]|\\.)*))`
+    expression = `(?i)(?:\b|_|internal|\\u0026)(?:api[-_]?key|access_?token|token|passkey|password|passwd|pass|pwd|secret)=(?:"((?:[^"\\]|\\[^"])+)"|"((?:[^"\\]|\\[^"])*\\"[\s\S]*)|'((?:(?:[^'\\]|\\[^'\\]|\\\\)*(?:[^'\\]|\\[^'\\])(?:\\\\\\\\)*|(?:\\\\\\\\)+))'|'((?:[^'\\]|\\[^'\\]|\\\\)*\\\\?'[\s\S]*)|\\"((?:[^"\\]|\\[^"\\]|\\\\(?:[^"\\]|\\[^"]))+)\\"|\\"((?:[^"\\]|\\[^"\\]|\\\\(?:[^"\\]|\\[^"]))*\\\\\\"(?:[^"\\]|\\.)*)|\\u0022((?:[^"\\]|\\[^\\u]|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-9a-f])|\\\\(?:[^"\\]|\\[^u]|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-9a-f])))*)\\u0022|\\u0022((?:[^"\\]|\\[^\\u]|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-9a-f])|\\\\(?:[^"\\]|\\[^u]|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-9a-f])))*\\\\\\u0022(?:[^"\\]|\\.)*))`
     replace    = "<redacted>"
   }
 
