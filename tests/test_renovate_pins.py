@@ -326,7 +326,8 @@ PIP_PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*==", re.MULTILINE)
 
 def _annotated_dependency_names() -> set[str]:
     """Every depName any `# renovate:` annotation in the repository declares,
-    and every package a requirement file pins."""
+    every image a build/ Dockerfile's FROM names literally, and every package
+    a requirement file pins."""
     sources = [
         VERSIONS_FILE,
         PRE_COMMIT_CONFIG,
@@ -337,6 +338,10 @@ def _annotated_dependency_names() -> set[str]:
     declared = set()
     for path in sources:
         declared.update(ANNOTATION.findall(path.read_text()))
+    # An image a build/ FROM names literally, which Renovate's Dockerfile
+    # manager finds without an annotation.
+    for path in sorted((REPO_ROOT / "build").glob("*/Dockerfile")):
+        declared.update(FROM_IMAGE.findall(path.read_text()))
     for path in PIP_REQUIREMENTS:
         declared.update(PIP_PIN.findall(path.read_text()))
     return declared
@@ -653,6 +658,49 @@ def test_held_images_never_merge_unattended():
             )
 
 
+def _rule(group: str) -> dict:
+    [rule] = [
+        rule
+        for rule in _renovate_config().get("packageRules", [])
+        if rule.get("groupName") == group
+    ]
+    return rule
+
+
+def test_arr_suite_leaves_majors_alone():
+    """A major of one arr image opens on its own, not inside the arr suite
+    group, so it neither waits on nor holds the other images' updates."""
+    types = _rule("arr suite").get("matchUpdateTypes", [])
+    assert {"patch", "minor", "digest"} <= set(types), (
+        f"the arr suite group in {RENOVATE_CONFIG.name} takes only {types}"
+    )
+    assert "major" not in types, (
+        f"the arr suite group in {RENOVATE_CONFIG.name} takes majors again"
+    )
+
+
+def test_digests_then_majors_open_before_the_rest():
+    """Majors outrank the default priority (0), and the docker digests group,
+    the bulk of the volume in one pull request, outranks the majors."""
+    rules = _renovate_config().get("packageRules", [])
+    [major] = [
+        rule
+        for rule in rules
+        if rule.get("matchUpdateTypes") == ["major"] and "prPriority" in rule
+    ]
+    assert set(major) == {"matchUpdateTypes", "prPriority"}, (
+        f"the majors priority rule in {RENOVATE_CONFIG.name} matches on more than "
+        f"the update type, so some majors miss it: {sorted(major)}"
+    )
+    digests = _rule("docker digests")
+    assert major["prPriority"] > 0
+    assert digests.get("prPriority", 0) > major["prPriority"]
+    # Last, so it takes digests out of the groups above it (later rules win).
+    assert rules[-1].get("groupName") == "docker digests", (
+        f"the docker digests group is no longer the last rule in {RENOVATE_CONFIG.name}"
+    )
+
+
 def test_digest_group_leaves_out_pins_pin_only_refuses():
     """The docker digests group leaves out every image pinned under build/.
 
@@ -661,11 +709,7 @@ def test_digest_group_leaves_out_pins_pin_only_refuses():
     group pull request touching one is never approved, which would hold every
     other digest in it too.
     """
-    [group] = [
-        rule
-        for rule in _renovate_config().get("packageRules", [])
-        if rule.get("groupName") == "docker digests"
-    ]
+    group = _rule("docker digests")
     left_out = {
         name[1:] for name in group.get("matchPackageNames", []) if name.startswith("!")
     }
