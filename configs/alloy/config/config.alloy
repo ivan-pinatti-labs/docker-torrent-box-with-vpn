@@ -566,7 +566,8 @@ loki.process "redact" {
   // backslashes before a single quote are therefore read as an escaped
   // quote, and it takes four to end the value there. Such a value runs to
   // the end of the JSON string when one closes after it, else to the end of
-  // the entry.
+  // the entry. One backslash before the quote cannot be JSON (it doubles
+  // every backslash), so that value always runs to the end of the entry.
   // After an & that a JSON logger escaped (as backslash u0026, which Go and
   // .NET write) \b finds no boundary, so that prefix is named too. A bare
   // value runs on through the escapes such a logger writes inside it (a
@@ -575,7 +576,7 @@ loki.process "redact" {
   // as the plain characters do; RE2 has no lookahead, so the rest are
   // spelled out.
   stage.replace {
-    expression = `(?i)(?:\b|_|internal|\\u0026)(?:api[-_]?key|access_?token|token|passkey|password|passwd|pass|pwd|secret)=(?:"((?:[^"\\]|\\[^"])+)"|"((?:[^"\\]|\\[^"])*\\"[\s\S]*)|'((?:[^'\\]|\\[^'\\]|\\\\)*(?:[^'\\]|\\[^'\\]|\\\\\\\\))'|'((?:[^'\\]|\\[^'\\]|\\\\)*\\\\?'(?:[^"\\]|\\.)*)"\s*[,}\]]|'((?:[^'\\]|\\[^'\\]|\\\\)*\\\\?'[\s\S]*)|\\"((?:[^"\\]|\\[^"\\]|\\\\(?:[^"\\]|\\[^"]))+)\\"|\\"((?:[^"\\]|\\[^"\\]|\\\\(?:[^"\\]|\\[^"]))*\\\\\\"(?:[^"\\]|\\.)*)|\\u0022((?:[^"\\]|\\[^\\u]|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-9a-f])|\\\\(?:[^"\\]|\\[^u]|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-9a-f])))*)\\u0022|\\u0022((?:[^"\\]|\\[^\\u]|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-9a-f])|\\\\(?:[^"\\]|\\[^u]|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-9a-f])))*\\\\\\u0022(?:[^"\\]|\\.)*))`
+    expression = `(?i)(?:\b|_|internal|\\u0026)(?:api[-_]?key|access_?token|token|passkey|password|passwd|pass|pwd|secret)=(?:"((?:[^"\\]|\\[^"])+)"|"((?:[^"\\]|\\[^"])*\\"[\s\S]*)|'((?:[^'\\]|\\[^'\\]|\\\\)*(?:[^'\\]|\\[^'\\]|\\\\\\\\))'|'((?:[^'\\]|\\[^'\\]|\\\\)*\\\\'(?:[^"\\]|\\.)*)"\s*(?:[,}\]]|$)|'((?:[^'\\]|\\[^'\\]|\\\\)*\\\\?'[\s\S]*)|\\"((?:[^"\\]|\\[^"\\]|\\\\(?:[^"\\]|\\[^"]))+)\\"|\\"((?:[^"\\]|\\[^"\\]|\\\\(?:[^"\\]|\\[^"]))*\\\\\\"(?:[^"\\]|\\.)*)|\\u0022((?:[^"\\]|\\[^\\u]|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-9a-f])|\\\\(?:[^"\\]|\\[^u]|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-9a-f])))*)\\u0022|\\u0022((?:[^"\\]|\\[^\\u]|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-9a-f])|\\\\(?:[^"\\]|\\[^u]|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-9a-f])))*\\\\\\u0022(?:[^"\\]|\\.)*))`
     replace    = "<redacted>"
   }
 

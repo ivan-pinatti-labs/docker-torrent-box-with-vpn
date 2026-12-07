@@ -553,6 +553,11 @@ def test_a_value_ending_in_one_backslash_hides_no_next_value(quote):
         # JSON leaves single quotes alone, so an escaped one reaches the
         # line as two backslashes and a quote.
         '{{"msg":"password=\'{a}\\\\\'{a}\' token=\\"{b}\'{b}\\""}}',
+        # The same as a whole JSON record: its string ends the line.
+        "\"password='{a}\\\\'{a}'\"",
+        # Outside JSON a double quote and a comma inside the value do not
+        # end it as a JSON string would.
+        "password='{a}\\'{a}\",{b}'",
     ],
     ids=[
         "plain",
@@ -562,13 +567,15 @@ def test_a_value_ending_in_one_backslash_hides_no_next_value(quote):
         "json",
         "dotnet",
         "json-single",
+        "json-string",
+        "plain-quote-comma",
     ],
 )
 def test_an_escaped_quote_hides_no_value_after_it(line):
     redacted = _redact(line.format(a=ESCAPED_PW_A, b=ESCAPED_PW_B))
     assert ESCAPED_PW_A not in redacted
     assert ESCAPED_PW_B not in redacted
-    if redacted.startswith("{"):
+    if redacted.startswith(("{", '"')):
         json.loads(redacted)
 
 
