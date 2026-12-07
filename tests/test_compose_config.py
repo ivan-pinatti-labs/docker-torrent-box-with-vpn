@@ -1,6 +1,7 @@
 import configparser
 import ipaddress
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -77,6 +78,53 @@ def test_calibre_healthcheck_probes_the_content_server_too():
     assert "${CALIBRE_DESKTOP_HTTP_PORT}" in command
     assert "${CALIBRE_GUI_WEB_HTTP_PORT}" in command
     assert "--fail" not in command
+    # The two probes are joined so that either failed connection fails the
+    # check: `curl A || curl B || exit 1` would pass whenever either port
+    # answers, and a live desktop page would again hide a dead program.
+    assert "&&" in command
+
+
+@pytest.mark.parametrize(
+    "desktop,content,expected",
+    [
+        (True, True, 0),  # both answer: healthy
+        (True, False, 1),  # KasmVNC alive, the calibre program dead (#621)
+        (False, True, 1),  # the desktop page down, both probes must still run
+        (False, False, 1),
+    ],
+)
+def test_calibre_healthcheck_fails_when_either_probe_fails(desktop, content, expected):
+    """The healthcheck command, run with both probes' outcomes controlled.
+
+    Expands the compose file's command with the two port variables, replaces
+    each curl with a stub that reports the outcome the scenario gives it, and
+    checks the command's exit code: only both connections succeeding keeps
+    the container healthy.
+    """
+    compose = yaml.safe_load(
+        (REPO_ROOT / "docker-compose-media-library.yml").read_text()
+    )
+    healthcheck = compose["services"]["calibre"]["healthcheck"]
+    command = (
+        healthcheck["test"]
+        if isinstance(healthcheck["test"], str)
+        else " ".join(healthcheck["test"])
+    )
+    expanded = command.replace("${CALIBRE_DESKTOP_HTTP_PORT}", "8080").replace(
+        "${CALIBRE_GUI_WEB_HTTP_PORT}", "8081"
+    )
+    # true/false stand in for the probes: `exit` would end the shell at the
+    # first curl and never run the second.
+    script = expanded.replace(
+        "curl --silent --output /dev/null http://127.0.0.1:8080/",
+        "true" if desktop else "false",
+    ).replace(
+        "curl --silent --output /dev/null http://127.0.0.1:8081/",
+        "true" if content else "false",
+    )
+    code = subprocess.run(["sh", "-c", script], capture_output=True).returncode
+
+    assert code == expected
 
 
 def test_jellyfin_finds_its_web_root():
