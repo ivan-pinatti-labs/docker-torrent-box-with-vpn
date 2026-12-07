@@ -52,6 +52,33 @@ def test_calibre_database_is_kept_off_data(service):
     assert "${CONFIG_FOLDER}/calibre/library-db:/calibre-db:z" in definition["volumes"]
 
 
+def test_calibre_healthcheck_probes_the_content_server_too():
+    """The desktop page alone cannot tell a dead calibre program from a live one.
+
+    KasmVNC, the separate process that serves the desktop page
+    (CALIBRE_DESKTOP_HTTP_PORT), keeps answering after the calibre program
+    itself has died (#621): the content server (CALIBRE_GUI_WEB_HTTP_PORT)
+    and the wireless device connection run inside the program, so a stack can
+    report `healthy` with nothing to restart. The healthcheck must connect
+    to both ports; without --fail, as a 401 to an anonymous request still
+    proves liveness.
+    """
+    compose = yaml.safe_load(
+        (REPO_ROOT / "docker-compose-media-library.yml").read_text()
+    )
+    healthcheck = compose["services"]["calibre"]["healthcheck"]
+    command = (
+        healthcheck["test"]
+        if isinstance(healthcheck["test"], str)
+        else " ".join(healthcheck["test"])
+    )
+
+    assert "curl" in command
+    assert "${CALIBRE_DESKTOP_HTTP_PORT}" in command
+    assert "${CALIBRE_GUI_WEB_HTTP_PORT}" in command
+    assert "--fail" not in command
+
+
 def test_jellyfin_finds_its_web_root():
     """Jellyfin is pointed at the web root the image ships.
 

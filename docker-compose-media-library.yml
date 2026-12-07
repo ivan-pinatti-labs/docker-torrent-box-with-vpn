@@ -227,10 +227,14 @@ services:
       - ${DATA_FOLDER}:/data${DATA_VOLUME_FLAGS}
     healthcheck:
       <<: *healthcheck-defaults
-      # No --fail on purpose: the GUI answers 401 when web authentication is
-      # enabled, which still proves liveness. Only a failed connection (curl
-      # exit code) marks the container unhealthy; no credentials needed.
-      test: curl --silent --output /dev/null http://127.0.0.1:${CALIBRE_DESKTOP_HTTP_PORT}/ || exit 1
+      # Both ports, no --fail on purpose: the GUI and the content server
+      # answer 401 when web authentication is enabled, which still proves
+      # liveness. Only a failed connection (curl exit code) marks the
+      # container unhealthy; no credentials needed. The desktop page is
+      # served by KasmVNC, a separate process that keeps answering after the
+      # calibre program itself has died, while the content server
+      # (CALIBRE_GUI_WEB_HTTP_PORT) runs inside it (#621).
+      test: curl --silent --output /dev/null http://127.0.0.1:${CALIBRE_DESKTOP_HTTP_PORT}/ && curl --silent --output /dev/null http://127.0.0.1:${CALIBRE_GUI_WEB_HTTP_PORT}/ || exit 1
 
   calibre-web:
     <<: *limit-calibreweb

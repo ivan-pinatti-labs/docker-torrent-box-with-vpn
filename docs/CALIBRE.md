@@ -144,7 +144,10 @@ A new install starts the content server with Calibre, on port 8081 with password
 authentication (`server-config.txt`, seeded by `make bootstrap`). An install from before
 that has the server off: in Calibre, open **Preferences > Sharing over the net**, set the
 port to `8081`, tick **Require username and password** and **Run server automatically when
-calibre starts**, and start the server.
+calibre starts**, and start the server. The container's healthcheck connects to both the
+desktop page and the content server, so an install that keeps the server off reports
+`unhealthy` until it is started there; a 401 to the anonymous probe still counts as alive
+(#621).
 
 Each check logs its result, with the library, id, title and missing formats of every broken
 entry:
