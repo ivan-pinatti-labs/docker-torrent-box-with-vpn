@@ -539,12 +539,16 @@ def test_a_value_ending_in_one_backslash_hides_no_next_value(quote):
         # ends.
         'password="{a}\\"{a}" token=\'{b}"{b}\'',
         "password='{a}\\'{a}' token=\"{b}'{b}\"",
+        # A multiline entry, merged into one: the value runs on past the
+        # newline, through the end of the entry.
+        'password="{a}\\"{a}\n{b}"',
+        "password='{a}\\'{a}\n{b}'",
         # The same, JSON escaped, and in .NET's quotes; the value ends with
         # the JSON string, which leaves the line valid JSON.
         '{{"msg":"password=\\"{a}\\\\\\"{a}\\" token=\'{b}\\"{b}\'"}}',
         '{{"msg":"password=\\u0022{a}\\\\\\u0022{a}\\u0022 token=\'{b}\\u0022{b}\'"}}',
     ],
-    ids=["plain", "mirrored", "json", "dotnet"],
+    ids=["plain", "mirrored", "multiline", "multiline-single", "json", "dotnet"],
 )
 def test_an_escaped_quote_hides_no_value_after_it(line):
     redacted = _redact(line.format(a=ESCAPED_PW_A, b=ESCAPED_PW_B))
