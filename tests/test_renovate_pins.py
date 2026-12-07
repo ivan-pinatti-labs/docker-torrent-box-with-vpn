@@ -33,6 +33,7 @@ No containers and no stack state, so they need no stack either:
 """
 
 import re
+import sys
 from pathlib import Path
 
 import json5
@@ -345,6 +346,20 @@ def _annotated_dependency_names() -> set[str]:
     for path in PIP_REQUIREMENTS:
         declared.update(PIP_PIN.findall(path.read_text()))
     return declared
+
+
+def test_annotated_dependency_names_accepts_unannotated_from(tmp_path, monkeypatch):
+    """A build/ FROM with no annotation above it still declares its image,
+    and one built from a variable declares nothing."""
+    dockerfile = tmp_path / "build" / "example" / "Dockerfile"
+    dockerfile.parent.mkdir(parents=True)
+    dockerfile.write_text(
+        "FROM docker.io/example/unannotated:1.0 AS base\nFROM ${BASE_IMAGE}\n"
+    )
+    monkeypatch.setattr(sys.modules[__name__], "REPO_ROOT", tmp_path)
+    names = _annotated_dependency_names()
+    assert "docker.io/example/unannotated" in names
+    assert not [name for name in names if "$" in name]
 
 
 def test_versions_block_holds_pins():
