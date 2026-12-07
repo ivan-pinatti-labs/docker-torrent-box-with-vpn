@@ -236,6 +236,23 @@ SECRETS = [
         f'{{"msg":"options user=a\\u0026password={ESCAPED_PW_A}\\\\{ESCAPED_PW_B}"}}',
         [ESCAPED_PW_A, ESCAPED_PW_B],
     ),
+    # An empty .NET quoted value does not hide the next one, an escaped quote
+    # inside one does not end it, and an apostrophe stays inside a bare one.
+    (
+        "json",
+        f'{{"msg":"password=\\u0022\\u0022 token=\\u0022{ESCAPED_PW_A}\\u0022"}}',
+        [ESCAPED_PW_A],
+    ),
+    (
+        "json",
+        f'{{"msg":"password=\\u0022{ESCAPED_PW_A}\\\\\\u0022{ESCAPED_PW_B}\\u0022"}}',
+        [ESCAPED_PW_A, ESCAPED_PW_B],
+    ),
+    (
+        "json",
+        f'{{"msg":"/login?user=a\\u0026password={ESCAPED_PW_A}\\u0027{ESCAPED_PW_B}\\u0026q=x"}}',
+        [ESCAPED_PW_A, ESCAPED_PW_B],
+    ),
 ]
 
 
