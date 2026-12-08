@@ -647,11 +647,12 @@ def test_grafana_refuses_anonymous_reads(running_containers, path):
         pytest.skip("grafana profile is disabled")
     skip_if_not_running("grafana", running_containers)
 
-    resp = requests.get(
-        base_url(https=True) + GRAFANA_PATH + path,
-        verify=False,
-        timeout=TIMEOUT,
-    )
+    # trust_env off: requests would otherwise send credentials from a .netrc
+    # on the test runner, and the request would no longer be anonymous.
+    session = requests.Session()
+    session.trust_env = False
+    session.verify = False
+    resp = session.get(base_url(https=True) + GRAFANA_PATH + path, timeout=TIMEOUT)
     assert resp.status_code == 401, (
         f"Grafana answered {resp.status_code} to an anonymous {path}: {resp.text[:200]}"
     )

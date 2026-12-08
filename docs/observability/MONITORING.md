@@ -239,9 +239,12 @@ Configuration: `configs/grafana/config/grafana.ini`. Key settings:
 - `root_url = %(protocol)s://%(domain)s/admin/grafana/`: required for correct asset paths
   behind the subpath proxy
 - `serve_from_sub_path = true`: required for subpath proxy
-- `[auth.anonymous] enabled = false`: nothing is readable without logging in, dashboards,
-  the Loki logs behind them and the alert rules included (#653). `/api/health` stays open,
-  and Homepage's Grafana widget sends its own credentials (`HOMEPAGE_FILE_GRAFANA_AUTH`).
+- `[auth.anonymous] enabled = false`: dashboards, the Loki logs behind them and the alert
+  rules need a login (#653). Two endpoints stay open without one: `/api/health`, and
+  Grafana's own `/metrics` (its internal counters, nothing read from the stack). Homepage's
+  Grafana widget sends its own credentials (`HOMEPAGE_FILE_GRAFANA_AUTH`), but its
+  Overview dashboard is an iframe the browser loads itself, so it shows Grafana's sign in
+  page until that browser has signed in to Grafana once.
   The seed reaches a fresh bootstrap only: an existing install keeps its own `grafana.ini`,
   so set `enabled = false` under `[auth.anonymous]` there and restart Grafana. Until
   then, anyone who reaches nginx can read Grafana.
