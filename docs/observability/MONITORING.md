@@ -239,6 +239,12 @@ Configuration: `configs/grafana/config/grafana.ini`. Key settings:
 - `root_url = %(protocol)s://%(domain)s/admin/grafana/`: required for correct asset paths
   behind the subpath proxy
 - `serve_from_sub_path = true`: required for subpath proxy
+- `[auth.anonymous] enabled = false`: nothing is readable without logging in, dashboards,
+  the Loki logs behind them and the alert rules included (#653). `/api/health` stays open,
+  and Homepage's Grafana widget sends its own credentials (`HOMEPAGE_FILE_GRAFANA_AUTH`).
+  The seed reaches a fresh bootstrap only: an existing install keeps its own `grafana.ini`,
+  so set `enabled = false` under `[auth.anonymous]` there and restart Grafana. Until
+  then, anyone who reaches nginx can read Grafana.
 
 Provisioning files (datasources, dashboards, alerting) live under
 `configs/grafana/config/provisioning/`.
