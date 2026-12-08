@@ -143,10 +143,11 @@ groups:
     rules:
       # podman_exporter reports health as 1 for unhealthy (-1 none, 0 healthy,
       # 2 starting), and keeps a stopped container's last status, so only a
-      # running one (state 2) counts. Measured on v1.20.0. `== bool` keeps a
-      # series at 0 for every other running container, so one that recovers
-      # reads Normal at once and restarts its pending period; a series that
-      # vanished instead would keep it pending for another evaluation.
+      # running one (state 2) counts. Measured on v1.20.0. The `bool`
+      # comparisons keep a series at 0 for every other container, a stopped
+      # one too, so one that recovers or stops reads Normal at once and
+      # starts its pending period again; a series that vanished instead would
+      # keep it pending for another evaluation.
       - uid: container-unhealthy
         title: Container Unhealthy
         condition: C
@@ -159,7 +160,7 @@ groups:
             model:
               expr: >-
                 max by (name) ((podman_container_health == bool 1)
-                and on(id) podman_container_state == 2)
+                * on(id) group_left() (podman_container_state == bool 2))
               refId: A
               instant: true
               range: false
@@ -206,9 +207,12 @@ groups:
       # podman_limits_exporter's count of the restarts Podman made on its own,
       # by its restart policy or on a failed health check: a restart, stop or
       # start by hand does not count, and every restart counts however fast
-      # they come. A recreated container starts again from 0, which increase
-      # reads as a counter reset. Three in an hour means restarting is not
-      # fixing it; increase extrapolates to the window's edges, hence 2.5.
+      # they come. The rises of the count over the hour are summed exactly,
+      # 10 seconds at a time (increase would extrapolate past the samples),
+      # and a fall, a restart by hand setting it back to 0, adds nothing.
+      # Only containers the exporter still lists count, by ID, so a
+      # container replaced under the same name leaves its restarts behind.
+      # Three in an hour means restarting is not fixing it.
       - uid: container-restarting
         title: Container Restarting
         condition: C
@@ -219,7 +223,10 @@ groups:
               to: 0
             datasourceUid: prometheus
             model:
-              expr: max by (name) (increase(podman_container_restarts_total[1h]))
+              expr: >-
+                max by (name) (sum_over_time(clamp_min(podman_container_restarts_total
+                - podman_container_restarts_total offset 10s, 0)[1h:10s])
+                and on(id) podman_container_restarts_total)
               refId: A
               instant: true
               range: false
@@ -241,7 +248,7 @@ groups:
               conditions:
                 - evaluator:
                     type: gt
-                    params: [2.5]
+                    params: [2]
                   operator:
                     type: and
                   query:

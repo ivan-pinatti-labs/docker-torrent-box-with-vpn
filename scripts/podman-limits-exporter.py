@@ -182,8 +182,10 @@ def build_metrics() -> tuple[bytes, bool]:
     ]
     # Podman's RestartCount counts the restarts it makes on its own, by the
     # restart policy or on a failed health check, and not a restart, stop or
-    # start asked for by hand (measured on podman 5.7), so maintenance does
-    # not count (#608). podman_exporter has no such metric.
+    # start asked for by hand, which sets it back to 0 (measured on podman
+    # 5.7), so maintenance does not count (#608). podman_exporter has no such
+    # metric. Labeled by ID too, as podman_exporter's short ID, so a container
+    # recreated under the same name is a series of its own.
     restart_lines = [
         "# HELP podman_container_restarts_total Restarts Podman made on its own (restart policy, restart on health failure).",
         "# TYPE podman_container_restarts_total counter",
@@ -203,7 +205,7 @@ def build_metrics() -> tuple[bytes, bool]:
             complete = False
             continue
         restart_lines.append(
-            f'podman_container_restarts_total{{name="{name}"}} {restarts}'
+            f'podman_container_restarts_total{{id="{cid[:12]}",name="{name}"}} {restarts}'
         )
         vcpus = int(nano) / 1_000_000_000
         cpu_lines.append(
