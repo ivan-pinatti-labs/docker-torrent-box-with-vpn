@@ -439,6 +439,14 @@ def is_enabled(service_name: str) -> bool:
     return env(pvar, "disabled").lower() == "enabled"
 
 
+def switched_off(service_name: str) -> bool:
+    """Whether scripts/wire-connections.sh treats a download client's service
+    as off: only an explicit `disabled` in .env, a missing profile being the
+    enabled default of .env.example (#656)."""
+    pvar = SERVICES[service_name]["profile_var"]
+    return ENV.get(pvar) == "disabled"
+
+
 def enabled_services():
     return [name for name in SERVICES if is_enabled(name)]
 
