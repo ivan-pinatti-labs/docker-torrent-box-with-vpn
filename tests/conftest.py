@@ -1048,14 +1048,17 @@ def recreate_container(name: str, timeout: int = 180):
         timeout=timeout,
     )
     # The recreated container lost podman's restart on health failure, which
-    # every path that recreates one sets again (#608), as this does.
+    # every scripted recreate sets again (#608), as this does. The script
+    # waits for the container to turn healthy first; one that does not stays
+    # without it, which test_unhealthy_container_gets_restarted then reports,
+    # so a caller here is not failed for it.
     subprocess.run(  # nosec B603 - the repository's own script, fixed arguments
         [str(REPO_ROOT / "scripts" / "arm-health-restart.sh"), name],
         cwd=REPO_ROOT,
-        env={**os.environ, "RUNTIME": "podman", "CONTAINER_PREFIX": CONTAINER_PREFIX},
-        check=True,
+        env={**os.environ, "RUNTIME": "podman"},
+        check=False,
         capture_output=True,
-        timeout=60,
+        timeout=360,
     )
 
 

@@ -155,11 +155,16 @@ def _restart_count(name: str) -> str:
 def test_a_failed_health_check_restarts_the_container(running_containers):
     """The action takes effect: a container the script armed gets restarted.
 
-    A throwaway container from the VPN image (alpine, so it has `sleep` and
-    `false`, and it is already pulled), with no network, labeled with a
-    compose project of its own and given a health check that always fails.
-    Whatever schedules health checks here (systemd's timers on a host, the
-    nested image's ticker in CI) runs it, and podman restarts the container.
+    A throwaway container from the VPN image (alpine, so it has `sleep`,
+    `test` and `touch`, and it is already pulled), with no network, labeled
+    as service `sleeper` of a compose project of its own. Its health check
+    passes until /arm-probe-fail exists, so the script, which waits for a
+    container to turn healthy, arms it; the file then makes every check fail.
+    Whatever
+    schedules health checks here (systemd's timers on a host, the nested
+    image's ticker in CI) runs them, and podman restarts the container.
+    Skipped where nothing runs them, which the probe never turning healthy
+    shows.
     """
     vpn_provider = env("VPN_PROVIDER", "gluetun")
     skip_if_not_running(vpn_provider, running_containers)
@@ -189,8 +194,10 @@ def test_a_failed_health_check_restarts_the_container(running_containers):
             "none",
             "--label",
             f"com.docker.compose.project={project}",
+            "--label",
+            "com.docker.compose.service=sleeper",
             "--health-cmd",
-            "false",
+            "test ! -e /arm-probe-fail",
             "--health-interval",
             "5s",
             "--health-retries",
@@ -204,26 +211,37 @@ def test_a_failed_health_check_restarts_the_container(running_containers):
         check=True,
     )
     try:
-        subprocess.run(  # nosec B603 - the repository's own script, fixed arguments
-            [str(REPO_ROOT / "scripts" / "arm-health-restart.sh"), name],
+        armed = subprocess.run(  # nosec B603 - the repository's own script, fixed arguments
+            [str(REPO_ROOT / "scripts" / "arm-health-restart.sh"), "sleeper"],
             cwd=REPO_ROOT,
             env={
                 **os.environ,
                 "RUNTIME": "podman",
-                "CONTAINER_PREFIX": "",
                 "COMPOSE_PROJECT_NAME": project,
+                "ARM_HEALTH_TIMEOUT": "90",
             },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if armed.returncode != 0 and "not healthy after" in armed.stderr:
+            pytest.skip(
+                "nothing runs health checks here: the probe never turned healthy"
+            )
+        assert armed.returncode == 0, armed.stderr
+        assert _health_on_failure_action(name) == "restart"
+        subprocess.run(  # nosec B607 - podman is a trusted, fixed CLI in this stack
+            ["podman", "exec", name, "touch", "/arm-probe-fail"],
             capture_output=True,
             check=True,
         )
-        assert _health_on_failure_action(name) == "restart"
         restarts = _restart_count(name)
         deadline = time.time() + 120
         while restarts in ("", "0") and time.time() < deadline:
             time.sleep(5)
             restarts = _restart_count(name)
         assert restarts not in ("", "0"), (
-            f"'{name}' failed every health check for 120s and was never restarted"
+            f"'{name}' failed its health checks for 120s and was never restarted"
         )
     finally:
         subprocess.run(  # nosec B607 - podman is a trusted, fixed CLI in this stack

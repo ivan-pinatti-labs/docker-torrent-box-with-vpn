@@ -879,10 +879,11 @@ endef
 
 # Sets podman's restart on health failure on the containers the compose files
 # in $(1) just started (#608): scripts/arm-health-restart.sh says which and
-# why. Only a warning when podman refuses: the stack is up by then, and a
-# failed start here would stop `make update` before it wires the connections.
+# why; it waits for each to turn healthy first. Only a warning when podman
+# refuses or one never turns healthy: the stack is up by then, and a failed
+# start here would stop `make update` before it wires the connections.
 define arm_health_restart
-RUNTIME=$(RUNTIME) CONTAINER_PREFIX=$(CONTAINER_PREFIX) VPN_PROVIDER=$(VPN_PROVIDER) \
+RUNTIME=$(RUNTIME) VPN_PROVIDER=$(VPN_PROVIDER) \
 	./scripts/arm-health-restart.sh $$($(COMPOSE) $(1) --profile enabled config --services 2>/dev/null) || \
 	echo "WARNING: restart on health failure is not set on every container; an unhealthy one stays as it is until restarted by hand."
 endef

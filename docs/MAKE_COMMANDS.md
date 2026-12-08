@@ -90,6 +90,9 @@ set -a; . <(grep -hE '^[A-Z0-9_]+_VERSION=' versions.env .env); set +a
 podman-compose --file docker-compose.yml --profile enabled up -d --force-recreate jdownloader2
 ```
 
+Then run `make start`, which recreates nothing, to set Podman's restart on health failure on the
+recreated container again ([PODMAN.md](PODMAN.md#podman-restarts-a-container-that-turns-unhealthy)).
+
 ### Unattended updates
 
 `make update-schedule` is off by default for a reason: some image updates run

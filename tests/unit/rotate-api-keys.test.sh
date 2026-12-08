@@ -169,7 +169,8 @@ check "rejects an unknown target" 1 err "Unknown target: everything"
 # The whole stack, on a podman that refuses restart on health failure (#608).
 deployment
 rule '^podman update --help' 0 '      --health-on-failure string'
-rule 'com.docker.compose.project.* homepage$' 0 "${COMPOSE_PROJECT_NAME:-repo}|none"
+rule 'compose.service=homepage --format' 0 'homepage-id'
+rule '^podman container inspect .* homepage-id$' 0 'none|healthy'
 rule '^podman update --health-on-failure=restart' 125 ''
 run all
 check "all rotates every service" 0 out \
@@ -236,7 +237,7 @@ if [[ -z "${put_line}" || -z "${revoke_line}" || "${put_line}" -gt "${revoke_lin
 fi
 check "homepage is recreated" 0 log "podman-compose --file docker-compose.yml --profile enabled up -d --force-recreate homepage"
 check "the recreated homepage gets restart on health failure back" 0 log \
-  "podman update --health-on-failure=restart homepage"
+  "podman update --health-on-failure=restart homepage-id"
 check "a refusal is only a warning" 0 err \
   "WARNING: restart on health failure is not set on homepage; run make start to set it."
 check "permissions are repaired" 0 log "permissions.py repair --runtime podman --recursive"

@@ -228,7 +228,8 @@ check "a password never starts with a dash" 0 out "bazarr          bazarr       
 # The whole stack, on a podman that refuses restart on health failure (#608).
 deployment
 rule '^podman update --help' 0 '      --health-on-failure string'
-rule 'com.docker.compose.project.* homepage$' 0 "${COMPOSE_PROJECT_NAME:-repo}|none"
+rule 'compose.service=homepage --format' 0 'homepage-id'
+rule '^podman container inspect .* homepage-id$' 0 'none|healthy'
 rule '^podman update --health-on-failure=restart' 125 ''
 run all
 check "a refusal to set it on the recreated homepage is only a warning" 0 err \
@@ -238,10 +239,11 @@ check "a refusal to set it on the recreated homepage is only a warning" 0 err \
 deployment
 # A podman whose update can set restart on health failure (#608).
 rule '^podman update --help' 0 '      --health-on-failure string'
-rule 'com.docker.compose.project.* homepage$' 0 "${COMPOSE_PROJECT_NAME:-repo}|none"
+rule 'compose.service=homepage --format' 0 'homepage-id'
+rule '^podman container inspect .* homepage-id$' 0 'none|healthy'
 run all
 check "the recreated homepage gets restart on health failure back" 0 log \
-  "podman update --health-on-failure=restart homepage"
+  "podman update --health-on-failure=restart homepage-id"
 check "all rotates every service" 0 out \
   "Restarting secret consumers: qbittorrent_exporter sabnzbd_exporter calibre jdownloader2" \
   "Recreating homepage to load the new keys..." \

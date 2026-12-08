@@ -72,6 +72,12 @@ a health check, through `scripts/arm-health-restart.sh`. A qBittorrent left disc
 VPN reconnect (#608) then restarts on its own once its health check fails its retries. A
 container is only restarted for what its own health check detects.
 
+- A container is set only once it is healthy: `make start` waits up to `ARM_HEALTH_TIMEOUT`
+  seconds (300) for the ones still coming up, so a slow first start is never restarted before it
+  is up. One still not healthy then is named in a warning and left as it is; the next `make start`
+  sets it.
+- Containers are found by this checkout's compose project and service labels, so a second
+  checkout whose containers would take the same names never changes the first one's.
 - Gluetun is left out. It restarts its own VPN when its check fails, and restarting the container
   would leave the containers sharing its network namespace without a network (see `make
   heal_vpn_dependents`).
@@ -80,9 +86,8 @@ container is only restarted for what its own health check detects.
   update` on the running container; with a Podman whose `podman update` lacks
   `--health-on-failure`, `make start` says so and goes on without it. A recreated container loses
   it: `make start` sets it again, and so do the rotation scripts after they recreate homepage.
-  After `make rotate_certificate`'s recreate, run `make start` (it recreates nothing).
-- Only a container of this checkout's compose project is changed, so a second checkout whose
-  containers would take the same names never changes the first one's.
+  After `make rotate_certificate`'s recreate, or any recreate by hand, run `make start` (it
+  recreates nothing).
 - Podman schedules health checks with systemd timers. Without a systemd user session nothing runs
   them, so nothing turns unhealthy or restarts, unless something else runs them, as the nested
   test stack's health ticker does ([TESTING.md](TESTING.md)).

@@ -1072,7 +1072,7 @@ if podman container exists "$(cname homepage)" 2>/dev/null; then
     exit 1
   fi
   # The recreated container lost podman's restart on health failure (#608).
-  RUNTIME=podman CONTAINER_PREFIX="${CONTAINER_PREFIX}" "${SCRIPT_DIR}/arm-health-restart.sh" homepage ||
+  RUNTIME=podman "${SCRIPT_DIR}/arm-health-restart.sh" homepage ||
     echo "WARNING: restart on health failure is not set on homepage; run make start to set it." >&2
 fi
 
