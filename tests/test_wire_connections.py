@@ -515,9 +515,10 @@ def test_wiring_is_idempotent(running_containers):
             )
     # cleanuparr_connection refuses a second entry of the same name.
     if is_enabled("cleanuparr") and "cleanuparr" in running_containers:
-        assert cleanuparr_connection(
-            "configuration/download_client", "clients", "qBittorrent"
-        )
+        if is_enabled("qbittorrent"):
+            assert cleanuparr_connection(
+                "configuration/download_client", "clients", "qBittorrent"
+            )
         for app, name in CLEANUPARR_ARR_NAMES.items():
             if is_enabled(app):
                 assert cleanuparr_connection(f"configuration/{app}", "instances", name)
@@ -921,6 +922,8 @@ def test_cleanuparr_accepts_the_stacks_certificate(running_containers):
 def test_cleanuparr_qbittorrent_passes_its_own_test(running_containers):
     """Logged in, on gluetun's services address, with the password it stores."""
     _skip_unless_cleanuparr(running_containers)
+    if not is_enabled("qbittorrent"):
+        pytest.skip("qBittorrent is switched off, so no client is wired (#656)")
     client = cleanuparr_connection(
         "configuration/download_client", "clients", "qBittorrent"
     )

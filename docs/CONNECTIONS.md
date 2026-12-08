@@ -55,8 +55,9 @@ table, created through `POST /api/<version>/downloadclient`. The script:
   it as unavailable. The script does not delete it itself, since it cannot
   tell it from one added by hand for another instance. A profile `.env` does
   not name counts as on. With qBittorrent off, Cleanuparr's qBittorrent
-  client is not wired either; Mylar's and LazyLibrarian's seeded addresses
-  are left as they are.
+  client is not wired either. Mylar's and LazyLibrarian's seeded clients do
+  not depend on the profile: their addresses keep following
+  `GLUETUN_SERVICES_IP` either way.
 - Fetches the app's own `/downloadclient/schema` for the QBittorrent and
   Sabnzbd implementations, which already carries every field at a sensible
   default, and only overrides what's actually connection-specific: host,

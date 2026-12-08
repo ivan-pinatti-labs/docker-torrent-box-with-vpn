@@ -2010,7 +2010,8 @@ rule 'curl -sk --fail -H X-Api-Key: \S+ \S+/downloadclient$' 0 '[
 run
 check "a switched off qBittorrent gets no client" 0 out \
   "[sonarr] qBittorrent is switched off, so its download client is not wired."
-refute "and a stale one is not corrected" log "/downloadclient/1"
+refute "and none is created" out "[sonarr] Creating qBittorrent download client..."
+refute "nor posted" log "-X POST -w"
 
 # With qBittorrent switched off, Cleanuparr's qBittorrent client is not wired.
 deployment
