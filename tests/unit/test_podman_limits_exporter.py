@@ -107,7 +107,7 @@ def test_build_metrics_leaves_out_a_container_removed_since_the_listing(
     exporter, podman_api
 ):
     podman_api["/v4.0.0/libpod/containers/json?all=true"] = [
-        {"Id": "gone", "Names": ["gone"]}
+        {"Id": "gone", "Names": ["gone"], "State": "running", "Restarts": 3}
     ]
     podman_api["/v4.0.0/libpod/containers/gone/json"] = Status(
         b"404 Not Found", {"cause": "no such container"}
@@ -127,9 +127,12 @@ def test_build_metrics(exporter, podman_api):
         {"Id": "cccc", "Names": ["broken"], "State": "running", "Restarts": 0},
         {"Id": "dddd", "Names": ["unlimited"], "State": "running", "Restarts": 0},
         {"Id": "eeee", "Names": ["looping"], "State": "exited", "Restarts": 4},
-        # A podman whose listing carries no Restarts reports no counter, not 0.
+        # A podman whose listing carries no Restarts reports no counter, not 0,
+        # unless inspect has the count.
         {"Id": "ffff", "Names": ["unknown"], "State": "running"},
+        {"Id": "gggg", "Names": ["inspected"], "State": "running"},
     ]
+    podman_api["/v4.0.0/libpod/containers/gggg/json"] = {"RestartCount": 2}
     podman_api["/v4.0.0/libpod/containers/aaaa/json"] = {
         "HostConfig": {"NanoCpus": 1_500_000_000, "PidsLimit": 512},
     }
@@ -165,6 +168,10 @@ def test_build_metrics(exporter, podman_api):
     )
     assert 'podman_container_cpu_limit_vcpus{name="unknown"} 0.0000' in lines
     assert not [line for line in lines if 'restarts_total{id="ffff"' in line]
+    assert 'podman_container_restarts_total{id="gggg",name="inspected"} 2' in lines
+    # A container whose lookup failed (removed since the listing) gets no
+    # counter either.
+    assert not [line for line in lines if 'restarts_total{id="cccc"' in line]
     # A failed lookup leaves the container's limits out rather than reporting
     # 0, which the gauges use for "unlimited", and marks the body incomplete.
     assert not [

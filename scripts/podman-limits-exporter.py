@@ -163,8 +163,8 @@ def build_metrics() -> tuple[bytes, bool]:
     # in a restart loop spends most of its time exited between restarts, so
     # a listing of running containers would drop it from most scrapes, the
     # very container Container Restarting is for. The limits below come from
-    # the running ones alone. One request, so the scrape takes no longer than
-    # it did with the running listing.
+    # the running ones alone. One listing request rather than a second one for
+    # the counter.
     everyone = podman_get("/v4.0.0/libpod/containers/json?all=true")
     containers = [c for c in everyone if c.get("State", "running") == "running"]
     complete = True
@@ -198,6 +198,7 @@ def build_metrics() -> tuple[bytes, bool]:
         "# HELP podman_container_restarts_total Restarts Podman made on its own (restart policy, restart on health failure).",
         "# TYPE podman_container_restarts_total counter",
     ]
+    gone = set()
     for c in containers:
         cid = c.get("Id", "")
         names = c.get("Names") or [cid[:12]]
@@ -209,8 +210,13 @@ def build_metrics() -> tuple[bytes, bool]:
             pids = host.get("PidsLimit") or 0
             cgroup_path = detail.get("State", {}).get("CgroupPath") or ""
         except Exception:
+            # Gone since the listing, or unreadable: no counter for it either.
+            gone.add(cid)
             complete = False
             continue
+        if c.get("Restarts") is None and detail.get("RestartCount") is not None:
+            # A listing without Restarts: inspect has the same count.
+            c["Restarts"] = detail["RestartCount"]
         vcpus = int(nano) / 1_000_000_000
         cpu_lines.append(
             f'podman_container_cpu_limit_vcpus{{name="{name}"}} {vcpus:.4f}'
@@ -239,11 +245,12 @@ def build_metrics() -> tuple[bytes, bool]:
     # The listing's Restarts is RestartCount (measured on podman 5.7, for a
     # running and an exited container).
     for c in everyone:
-        if c.get("Restarts") is None:
-            # A podman whose listing has no Restarts: leave the container out
-            # rather than report 0, which would hide a restart loop.
-            continue
         cid = c.get("Id", "")
+        if c.get("Restarts") is None or cid in gone:
+            # No count from the listing nor from inspect, or a container
+            # removed since the listing: leave it out rather than report a
+            # number, as 0 would hide a restart loop.
+            continue
         names = c.get("Names") or [cid[:12]]
         name = names[0].lstrip("/")
         restart_lines.append(
