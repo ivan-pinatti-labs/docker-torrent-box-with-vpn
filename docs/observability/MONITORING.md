@@ -62,8 +62,10 @@ read-only. The script queries the libpod API and exposes five gauges and a count
   container whose `memory.current` or `memory.stat` cannot be read is left out rather than
   reported as `0`.
 - `podman_container_restarts_total`: Podman's `RestartCount`, the restarts it made on its own
-  by the restart policy or on a failed health check, and not one by hand. The Container
-  Restarting alert reads it ([ALERTING.md](ALERTING.md#containers-that-stay-unhealthy)).
+  by the restart policy or on a failed health check, and not one by hand, which sets it back to
+  `0`. Labeled by `id` (the short ID, as `podman_exporter` has it) as well as `name`, so a
+  container recreated under the same name is a series of its own. The Container Restarting
+  alert reads it ([ALERTING.md](ALERTING.md#containers-that-stay-unhealthy)).
 
 The whole cgroup tree is mounted, rather than only the user's own containers, because
 the path differs by cgroup manager: systemd puts containers under the user's

@@ -887,8 +887,9 @@ def test_container_restarting_counts_restarts_on_health_failure(
     The probe's check always fails, and podman restarts it each time a check
     runs: this test's `podman healthcheck run`, or the nested image's ticker,
     which runs every check every 10 seconds in CI. Which one ran it does not
-    matter, so the test waits for podman's own count to reach three and then
-    for the query to agree.
+    matter. The query counts rises from the first count Prometheus sampled,
+    so the test waits for the query to list the probe, then for podman's own
+    count to rise three more, then for the query to agree.
     """
     if not is_enabled("podman_limits_exporter"):
         pytest.skip("PODMAN_LIMITS_EXPORTER_PROFILE is disabled")
@@ -896,17 +897,21 @@ def test_container_restarting_counts_restarts_on_health_failure(
     name = _run_probe(running_containers, "--health-on-failure", "restart")
     expr = _rule_expr("container-restarting")
     try:
+        assert _wait_for_series(prometheus_url, expr, name, present=True), (
+            f"the rule's query never listed {name}"
+        )
+        target = _restart_count(name) + 3
         deadline = time.monotonic() + 120
-        while _restart_count(name) < 3 and time.monotonic() < deadline:
+        while _restart_count(name) < target and time.monotonic() < deadline:
             _fail_health_check(name)
             time.sleep(10)
-        assert _restart_count(name) >= 3, (
+        assert _restart_count(name) >= target, (
             f"podman did not restart {name} on its failed health checks"
         )
         series = _wait_for_series(
-            prometheus_url, expr, name, present=True, check=lambda v: v > 2.5
+            prometheus_url, expr, name, present=True, check=lambda v: v > 2
         )
-        assert series and float(series[0]["value"][1]) > 2.5, (
+        assert series and float(series[0]["value"][1]) > 2, (
             f"podman restarted {name} three times but the rule's query reports {series}"
         )
     finally:

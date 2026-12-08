@@ -107,15 +107,21 @@ leaves:
   hand since `make start` (`make arm_health_restart` sets it again); or a podman whose
   `podman update` cannot set it. `podman_exporter` reports health as `-1` (no health check),
   `0` (healthy), `1` (unhealthy) or `2` (starting), and keeps a stopped container's last
-  status, so the rule only counts a container whose state is running. Every other running
-  container reads `0`, so one that recovers restarts the 10 minutes at once.
+  status, so the rule only counts a container whose state is running. Every other container,
+  stopped ones included, reads `0`, so one that recovers or stops restarts the 10 minutes at
+  once.
 - **Container Restarting** fires when Podman restarted a container on its own three or more
   times in the last hour, so restarting does not fix it. It reads
   `podman_container_restarts_total` from `podman_limits_exporter`, which is Podman's
   `RestartCount`: the restarts made by the restart policy after an exit or on a failed health
-  check, however close together. A `podman restart`, stop or start by hand does not count
-  (measured on podman 5.7), so maintenance does not fire it, and a recreated container, such
-  as after `make update`, counts from 0 again.
+  check, however close together. A `podman restart`, stop or start by hand does not count and
+  sets it back to `0` (measured on podman 5.7), so maintenance does not fire it. The rule sums
+  the count's rises over the hour, 10 seconds at a time, so it is exact where `increase` would
+  extrapolate past the samples, and a fall adds nothing. It counts only containers the
+  exporter still lists, by ID, so a container replaced under the same name, such as after
+  `make update`, leaves its old restarts behind. Restarts before the exporter first lists a
+  container are not counted; one that stops restarting has recovered, and one that goes on
+  is counted from then.
 
 Container Unhealthy reads `podman_exporter` and Container Restarting `podman_limits_exporter`,
 so each sees no data without its exporter, which is OK: on Docker nothing in the stack reports

@@ -367,11 +367,12 @@ def test_unhealthy_counts_only_running_containers():
     last status (measured on v1.20.0), so a stopped one must not count."""
     rule = _rule("Container Unhealthy")
     expr = " ".join(_exprs(rule)[0].split())
-    # `== bool` keeps a 0 series for a healthy running container, so one
-    # that recovers resets its pending period at once.
+    # The bool comparisons keep a 0 series for a healthy or stopped
+    # container, so one that recovers or stops resets its pending period at
+    # once. group_left keeps the name label, which on(id) alone would drop.
     assert expr == (
         "max by (name) ((podman_container_health == bool 1) "
-        "and on(id) podman_container_state == 2)"
+        "* on(id) group_left() (podman_container_state == bool 2))"
     )
     # Long enough for podman's restart on health failure to act first (#608).
     assert rule["for"] == "10m"
@@ -379,15 +380,19 @@ def test_unhealthy_counts_only_running_containers():
 
 def test_restarting_counts_the_restarts_podman_made_itself():
     """Podman's RestartCount, through podman_limits_exporter, counts every
-    restart it made on its own and none made by hand."""
+    restart it made on its own and none made by hand. Its rises are summed
+    exactly rather than extrapolated, a fall (a restart by hand sets it to 0)
+    adds nothing, and only containers still listed count, by ID."""
     rule = _rule("Container Restarting")
-    assert _exprs(rule) == [
-        "max by (name) (increase(podman_container_restarts_total[1h]))"
-    ]
+    expr = " ".join(_exprs(rule)[0].split())
+    assert expr == (
+        "max by (name) (sum_over_time(clamp_min(podman_container_restarts_total "
+        "- podman_container_restarts_total offset 10s, 0)[1h:10s]) "
+        "and on(id) podman_container_restarts_total)"
+    )
     threshold = next(q for q in rule["data"] if q["refId"] == "C")
     evaluator = threshold["model"]["conditions"][0]["evaluator"]
-    # Three, allowing for increase's extrapolation to the window's edges.
-    assert evaluator == {"type": "gt", "params": [2.5]}
+    assert evaluator == {"type": "gt", "params": [2]}
 
 
 @pytest.mark.parametrize("title", CONTAINER_HEALTH_RULES)

@@ -144,8 +144,13 @@ def test_build_metrics(exporter, podman_api):
     assert "# TYPE podman_container_pids_limit gauge" in lines
     # Podman's own restarts (#608), 0 when it reports none.
     assert "# TYPE podman_container_restarts_total counter" in lines
-    assert 'podman_container_restarts_total{name="sonarr"} 3' in lines
-    assert 'podman_container_restarts_total{name="unlimited"} 0' in lines
+    assert 'podman_container_restarts_total{id="aaaa",name="sonarr"} 3' in lines
+    assert 'podman_container_restarts_total{id="dddd",name="unlimited"} 0' in lines
+    # The short ID, as podman_exporter labels it.
+    assert (
+        'podman_container_restarts_total{id="bbbbbbbbbbbb",name="bbbbbbbbbbbb"} 0'
+        in lines
+    )
     # A failed lookup leaves the container out rather than reporting 0, which
     # the gauges use for "unlimited", and marks the body incomplete.
     assert not [line for line in lines if 'name="broken"' in line]
