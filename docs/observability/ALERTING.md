@@ -16,7 +16,7 @@ qBittorrent Slow Checks (1h, for conditions that only change over hours/days), G
 | Container CPU > 90% | Per-container CPU averaged over 5 m exceeds 90% of all host cores | 5 m | (default) |
 | Container Memory > 80% | Per-container memory the kernel cannot drop, in RAM or swapped out (total usage where it is not reported), vs. configured limit exceeds 80% | 5 m | (default) |
 | Container Unhealthy | A running container reports `unhealthy` (needs `podman_exporter`) | 10 m | warning |
-| Container Restarting | A container restarted three or more times in the last hour (needs `podman_exporter`) | 0 s | warning |
+| Container Restarting | Podman restarted a container on its own three or more times in the last hour (needs `podman_limits_exporter`) | 0 s | warning |
 | Host Disk > 80% | Any real filesystem (excl. rootfs) above 80% used | 10 m | warning |
 | Host Disk > 90% | Any real filesystem above 90% used | 5 m | critical |
 | node_exporter Down | Prometheus cannot scrape `node_exporter` | 5 m | critical |
@@ -107,16 +107,20 @@ leaves:
   hand since `make start` (`make arm_health_restart` sets it again); or a podman whose
   `podman update` cannot set it. `podman_exporter` reports health as `-1` (no health check),
   `0` (healthy), `1` (unhealthy) or `2` (starting), and keeps a stopped container's last
-  status, so the rule only counts a container whose state is running.
-- **Container Restarting** fires when a container restarted three or more times in the last
-  hour, so restarting does not fix it. A restart keeps the container's ID and moves its start
-  time, so the rule counts the changes of `podman_container_started_seconds` per ID. A
-  recreation, such as `make update` after a new image, is a new ID and does not count. It sees
-  any restart, by a failed health check or by the restart policy after an exit.
+  status, so the rule only counts a container whose state is running. Every other running
+  container reads `0`, so one that recovers restarts the 10 minutes at once.
+- **Container Restarting** fires when Podman restarted a container on its own three or more
+  times in the last hour, so restarting does not fix it. It reads
+  `podman_container_restarts_total` from `podman_limits_exporter`, which is Podman's
+  `RestartCount`: the restarts made by the restart policy after an exit or on a failed health
+  check, however close together. A `podman restart`, stop or start by hand does not count
+  (measured on podman 5.7), so maintenance does not fire it, and a recreated container, such
+  as after `make update`, counts from 0 again.
 
-Both read `podman_exporter`, so they see no data without it, which is OK: on Docker nothing in
-the stack reports container health, as cAdvisor has no health metric. Like Container CPU and
-Container Memory, they see every container of the podman user, not only this stack's.
+Container Unhealthy reads `podman_exporter` and Container Restarting `podman_limits_exporter`,
+so each sees no data without its exporter, which is OK: on Docker nothing in the stack reports
+container health, as cAdvisor has no health metric. Like Container CPU and Container Memory,
+they see every container of the podman user, not only this stack's.
 
 ## Downloads that stop moving
 

@@ -367,24 +367,27 @@ def test_unhealthy_counts_only_running_containers():
     last status (measured on v1.20.0), so a stopped one must not count."""
     rule = _rule("Container Unhealthy")
     expr = " ".join(_exprs(rule)[0].split())
+    # `== bool` keeps a 0 series for a healthy running container, so one
+    # that recovers resets its pending period at once.
     assert expr == (
-        "max by (name) (podman_container_health == 1 "
+        "max by (name) ((podman_container_health == bool 1) "
         "and on(id) podman_container_state == 2)"
     )
     # Long enough for podman's restart on health failure to act first (#608).
     assert rule["for"] == "10m"
 
 
-def test_restarting_counts_restarts_per_container():
-    """A restart keeps the ID and moves the start time; a recreation is a
-    new ID, so it does not count."""
+def test_restarting_counts_the_restarts_podman_made_itself():
+    """Podman's RestartCount, through podman_limits_exporter, counts every
+    restart it made on its own and none made by hand."""
     rule = _rule("Container Restarting")
     assert _exprs(rule) == [
-        "max by (name) (changes(podman_container_started_seconds[1h]))"
+        "max by (name) (increase(podman_container_restarts_total[1h]))"
     ]
     threshold = next(q for q in rule["data"] if q["refId"] == "C")
     evaluator = threshold["model"]["conditions"][0]["evaluator"]
-    assert evaluator == {"type": "gt", "params": [2]}
+    # Three, allowing for increase's extrapolation to the window's edges.
+    assert evaluator == {"type": "gt", "params": [2.5]}
 
 
 @pytest.mark.parametrize("title", CONTAINER_HEALTH_RULES)
