@@ -357,3 +357,44 @@ def test_stuck_download_rules_notify_daily(title):
     # Short updates, so a new outage is emailed at once; daily reminders.
     assert route["group_interval"] == "5m"
     assert route["repeat_interval"] == "24h"
+
+
+CONTAINER_HEALTH_RULES = ["Container Unhealthy", "Container Restarting"]
+
+
+def test_unhealthy_counts_only_running_containers():
+    """podman_exporter reports unhealthy as 1 and keeps a stopped container's
+    last status (measured on v1.20.0), so a stopped one must not count."""
+    rule = _rule("Container Unhealthy")
+    expr = " ".join(_exprs(rule)[0].split())
+    assert expr == (
+        "max by (name) (podman_container_health == 1 "
+        "and on(id) podman_container_state == 2)"
+    )
+    # Long enough for podman's restart on health failure to act first (#608).
+    assert rule["for"] == "10m"
+
+
+def test_restarting_counts_restarts_per_container():
+    """A restart keeps the ID and moves the start time; a recreation is a
+    new ID, so it does not count."""
+    rule = _rule("Container Restarting")
+    assert _exprs(rule) == [
+        "max by (name) (changes(podman_container_started_seconds[1h]))"
+    ]
+    threshold = next(q for q in rule["data"] if q["refId"] == "C")
+    evaluator = threshold["model"]["conditions"][0]["evaluator"]
+    assert evaluator == {"type": "gt", "params": [2]}
+
+
+@pytest.mark.parametrize("title", CONTAINER_HEALTH_RULES)
+def test_container_health_rules_are_quiet_without_podman_exporter(title):
+    """Docker, or a stack without podman_exporter, has no health metric."""
+    assert _rule(title)["noDataState"] == "OK"
+
+
+@pytest.mark.parametrize("title", CONTAINER_HEALTH_RULES)
+def test_container_health_annotations_name_the_container(title):
+    for text in _rule(title)["annotations"].values():
+        assert "{{ $labels.name }}" in text
+        assert "$values" not in text
