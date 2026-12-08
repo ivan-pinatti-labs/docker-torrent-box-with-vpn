@@ -399,12 +399,19 @@ check "and the run reaches the summary and the validation" 0 out \
   "sabnzbd         sabnzbd         $(new_password sabnzbd)" \
   "$(ok sabnzbd)"
 
-# A consumer an operator stopped before the rotation stays stopped (an
-# exporter that leaks the key it reads, #657).
+# A stopped exporter stays stopped (an exporter that leaks the key it reads,
+# #657); one whose state cannot be read is left alone and named.
 deployment
 stopped sabnzbd_exporter
 run sabnzbd
-check "a stopped exporter is left stopped" 0 out "Leaving sabnzbd_exporter stopped, as it was before the rotation."
+check "a stopped exporter is left stopped" 0 out "Leaving sabnzbd_exporter stopped; it reads the new value when next started."
+refute "and not restarted" log "podman restart sabnzbd_exporter"
+
+deployment
+rule '^podman container inspect --format \{\{.State.Running\}\} sabnzbd_exporter$' 125 ""
+run sabnzbd
+check "an exporter whose state cannot be read is named" 0 err \
+  "WARNING: could not tell whether sabnzbd_exporter runs, so it was not restarted; restart it to load the new value."
 refute "and not restarted" log "podman restart sabnzbd_exporter"
 
 # qBittorrent that cannot be rotated.

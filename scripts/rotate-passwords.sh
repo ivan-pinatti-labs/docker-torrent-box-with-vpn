@@ -1566,21 +1566,6 @@ run_parallel_group() {
   rm -rf "$PARALLEL_TMPDIR"
 }
 
-# The exporters that were already stopped before any rotation: one an
-# operator stopped (one that leaks the key it reads, #657) stays stopped
-# rather than being started again by the restart below; it reads the new
-# value from its secret file when it is next started. Calibre and
-# jDownloader2 are not in this list: they are the services being rotated,
-# whose validation needs them up. Only a definite "not running" counts, so
-# an inspect that fails still restarts the exporter onto the new value.
-CONSUMERS_STOPPED_BEFORE=()
-for consumer in qbittorrent_exporter sabnzbd_exporter; do
-  if podman container exists "$(cname "$consumer")" 2>/dev/null &&
-    [[ "$(podman container inspect --format '{{.State.Running}}' "$(cname "$consumer")" 2>/dev/null)" == false ]]; then
-    CONSUMERS_STOPPED_BEFORE+=("$consumer")
-  fi
-done
-
 case "$TARGET" in
 audiobookshelf) rotate_if_enabled audiobookshelf rotate_audiobookshelf ;;
 bazarr) rotate_if_enabled bazarr rotate_bazarr ;;
@@ -1680,16 +1665,35 @@ if [[ ${#RESTART_CONSUMERS[@]} -gt 0 ]]; then
       fi
       continue
     fi
-    if [[ " ${CONSUMERS_STOPPED_BEFORE[*]} " == *" ${consumer} "* ]]; then
-      echo ""
-      echo "Leaving ${consumer} stopped, as it was before the rotation."
-      continue
-    fi
     # The container's own name, CONTAINER_PREFIX included: a bare name is
     # not one podman knows when the prefix is set (#655).
-    if podman container exists "$(cname "$consumer")" 2>/dev/null; then
-      existing_consumers+=("$(cname "$consumer")")
+    if ! podman container exists "$(cname "$consumer")" 2>/dev/null; then
+      continue
     fi
+    # An exporter is restarted only if it runs now: podman restart would
+    # start a stopped one, such as an exporter an operator stopped because
+    # it logs the key it reads (#657). A stopped one reads the new value
+    # when next started. Its state is read here, not before the rotation, so
+    # one started meanwhile still moves to the new value. Calibre and
+    # jDownloader2 are the services being rotated, stopped by their own
+    # rotation, and are always started again.
+    case "$consumer" in
+    *_exporter)
+      case "$(podman container inspect --format '{{.State.Running}}' "$(cname "$consumer")" 2>/dev/null)" in
+      true) ;;
+      false)
+        echo ""
+        echo "Leaving ${consumer} stopped; it reads the new value when next started."
+        continue
+        ;;
+      *)
+        echo "WARNING: could not tell whether ${consumer} runs, so it was not restarted; restart it to load the new value." >&2
+        continue
+        ;;
+      esac
+      ;;
+    esac
+    existing_consumers+=("$(cname "$consumer")")
   done
   if [[ ${#existing_consumers[@]} -gt 0 ]]; then
     echo ""
