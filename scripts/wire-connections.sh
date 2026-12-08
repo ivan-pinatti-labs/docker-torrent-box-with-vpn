@@ -2005,6 +2005,60 @@ ensure_sabnzbd_client() {
   echo "[$app_name] Created."
 }
 
+# A download client whose service is switched off is removed rather than
+# left enabled and unreachable, which each app reports in its health checks
+# and which the next run would put back after a hand deletion (#656). As
+# Cleanuparr's instances do (#558). A profile missing from .env counts as on.
+# Args: profile_var
+download_client_off() {
+  local profile
+  profile=$(env_value "$1" 2>/dev/null) || profile=enabled
+  [[ "$profile" != enabled ]]
+}
+
+# Args: app_name container scheme port api_ver api_key implementation label
+remove_download_client() {
+  local app_name="$1" container="$2" scheme="$3" port="$4" api_ver="$5" api_key="$6"
+  local implementation="$7" label="$8"
+  local base_url="${scheme}://127.0.0.1:${port}/${app_name}/api/${api_ver}/downloadclient"
+  local list id response failed=0
+  if ! list=$(container_curl "$container" -sk --fail -H "X-Api-Key: ${api_key}" "$base_url"); then
+    echo "[$app_name] WARNING: could not list its download clients, so a ${label} client was not removed."
+    return 1
+  fi
+  for id in $(jq -r --arg impl "$implementation" 'map(select(.implementation == $impl)) | .[].id' <<<"$list"); do
+    echo "[$app_name] Removing the ${label} download client, its profile is off..."
+    if ! response=$(send_arr_connection "$container" DELETE "${base_url}/${id}" "$api_key" ""); then # pragma: allowlist secret
+      echo "[$app_name] WARNING: could not remove the ${label} download client: ${response:0:300}"
+      failed=1
+    fi
+  done
+  return "$failed"
+}
+
+# ensure_qbittorrent_client or ensure_sabnzbd_client while the service's
+# profile is on, remove_download_client once it is off.
+# Args: app_name container scheme port api_ver api_key category client
+wire_download_client() {
+  local client="$8"
+  case "$client" in
+  qbittorrent)
+    if download_client_off QBITTORRENT_PROFILE; then
+      remove_download_client "${@:1:6}" QBittorrent qBittorrent
+    else
+      ensure_qbittorrent_client "${@:1:7}"
+    fi
+    ;;
+  sabnzbd)
+    if download_client_off SABNZBD_PROFILE; then
+      remove_download_client "${@:1:6}" Sabnzbd SABnzbd
+    else
+      ensure_sabnzbd_client "${@:1:7}"
+    fi
+    ;;
+  esac
+}
+
 # ---------------------------------------------------------------------------
 # Arr app dispatch: host prereqs plus both download clients for one app.
 # curl's -k is harmless against a plain http:// URL (Sonarr's own scheme),
@@ -2303,9 +2357,9 @@ wire_arr_app() {
   # status_bits, not returned immediately, so both can fail independently
   # and still be reported accurately; see ARR_JOB_DOWNLOAD_CLIENT_FAILED_BIT.
   local status_bits=0
-  ensure_qbittorrent_client "$app_name" "$container" "$scheme" "$port" "$api_ver" "$key" "$qbit_category" ||
+  wire_download_client "$app_name" "$container" "$scheme" "$port" "$api_ver" "$key" "$qbit_category" qbittorrent ||
     status_bits=$((status_bits | ARR_JOB_DOWNLOAD_CLIENT_FAILED_BIT))
-  ensure_sabnzbd_client "$app_name" "$container" "$scheme" "$port" "$api_ver" "$key" "$sab_category" ||
+  wire_download_client "$app_name" "$container" "$scheme" "$port" "$api_ver" "$key" "$sab_category" sabnzbd ||
     status_bits=$((status_bits | ARR_JOB_DOWNLOAD_CLIENT_FAILED_BIT))
 
   # The Jellyfin connection is not made here but by wire_arr_jellyfin, once
@@ -2410,8 +2464,8 @@ wire_prowlarr_apps() {
   # `set -e` for everything inside a command placed on the left of `||`,
   # including nested subshells, so a wrapper here cannot make a failure
   # inside the function stop where it actually happened.
-  ensure_qbittorrent_client prowlarr prowlarr https "$PROWLARR_HTTPS_PORT" v1 "$prowlarr_key" prowlarr || true
-  ensure_sabnzbd_client prowlarr prowlarr https "$PROWLARR_HTTPS_PORT" v1 "$prowlarr_key" prowlarr || true
+  wire_download_client prowlarr prowlarr https "$PROWLARR_HTTPS_PORT" v1 "$prowlarr_key" prowlarr qbittorrent || true
+  wire_download_client prowlarr prowlarr https "$PROWLARR_HTTPS_PORT" v1 "$prowlarr_key" prowlarr sabnzbd || true
 
   ensure_prowlarr_indexer_proxy "$prowlarr_key" || true
 
@@ -3035,7 +3089,8 @@ cleanuparr_queue_cleaner_jq() {
 .enabled = true |
 .failedImport.patternMode = "Include" |
 .failedImport.maxStrikes = ([.failedImport.maxStrikes, 3] | max) |
-.failedImport.patterns += ($patterns - .failedImport.patterns)
+.failedImport.patterns += ($patterns - .failedImport.patterns) |
+if .errored then .errored.maxStrikes = ([.errored.maxStrikes, 3] | max) else . end
 JQ
 }
 
@@ -3043,9 +3098,14 @@ JQ
 # one of CLEANUPARR_FAILED_IMPORT_PATTERNS, and removing it after three
 # strikes, three of its five minute runs: Cleanuparr's minimum. Raising the
 # strikes or adding patterns in its UI survives a rerun; the shipped patterns
-# are put back. Its other strikes (stalled, metadata, errored) keep
-# Cleanuparr's defaults, which are off, and the Malware Blocker stays off:
-# qBittorrent's excluded file names already keep those files off disk.
+# are put back. Errored downloads get three strikes too (#654): qBittorrent
+# stops a torrent at its first failed write and never retries it, and each
+# strike resumes it, the last one removes it from the arr's queue so it is
+# searched again. A Cleanuparr older than its errored rule (2.10.11) has no
+# such section and is left without one. The stalled and metadata strikes keep
+# Cleanuparr's defaults, which are off, deletePrivate is left off, and the
+# Malware Blocker stays off: qBittorrent's excluded file names already keep
+# those files off disk.
 ensure_cleanuparr_queue_cleaner() {
   local current wanted
   current=$(cleanuparr_keyed GET configuration/queue_cleaner) || return 1

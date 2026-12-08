@@ -46,6 +46,10 @@ table, created through `POST /api/<version>/downloadclient`. The script:
   cert: `AuthenticationMethod=Forms` makes the app reject any `config/host`
   update, including one that only touches certificate validation, unless a
   WebUI login already exists.
+- Wires each client only while its service is on: with `QBITTORRENT_PROFILE`
+  or `SABNZBD_PROFILE` off, that client is removed from every app instead
+  (#656), so no app reports a client it cannot reach, and a rerun does not
+  put back one deleted by hand. A profile `.env` does not name counts as on.
 - Fetches the app's own `/downloadclient/schema` for the QBittorrent and
   Sabnzbd implementations, which already carries every field at a sensible
   default, and only overrides what's actually connection-specific: host,
@@ -360,10 +364,19 @@ in its own database, so `wire_cleanuparr` makes them through its API, at
   They are qBittorrent's excluded extensions less `.com` and `.js`, which
   also turn up in legitimate status messages (release titles and URLs, and
   `.json`). A pattern is a case insensitive substring of the message, so
-  `.exe` matches the path the message names. Stalled, metadata and errored
-  strikes keep Cleanuparr's defaults, which are off, and so does its Malware
-  Blocker: when every file of a torrent is already skipped it reports nothing
-  to block, so with the excluded file names on it would never act.
+  `.exe` matches the path the message names.
+
+  Errored downloads get three strikes too (#654). qBittorrent stops a torrent
+  at its first failed write (`File error alert`) and never retries it, so
+  without this one sits in `error` until someone resumes it by hand. Each
+  strike resumes the torrent, and the last removes it from the arr's queue
+  so it is searched again; `deletePrivate` stays off. A higher count set in
+  Cleanuparr's UI (Queue Cleaner, Errored Downloads) survives a rerun.
+
+  Stalled and metadata strikes keep Cleanuparr's defaults, which are off,
+  and so does its Malware Blocker: when every file of a torrent is already
+  skipped it reports nothing to block, so with the excluded file names on it
+  would never act.
 
 Cleanuparr never returns a stored password or key, so a connection that
 exists at the right address is tested with what it stores and left alone

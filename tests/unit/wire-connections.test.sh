@@ -1183,6 +1183,21 @@ check "in place" 0 log "/cleanuparr/api/configuration/download_client/qbt-id" "/
 check "with what the files hold now" 0 log '"host":"https://10.0.0.2:8443"' '"apiKey":"key-sonarr"' # pragma: allowlist secret
 check "raised strikes and added patterns survive" 0 log '"maxStrikes":5,"patternMode":"Include","patterns":[".exe","custom",".scr"'
 
+# Errored downloads get three strikes, so a torrent stopped by a write error
+# is resumed (#654); a higher count set in the UI survives.
+deployment
+containers cleanuparr
+rule "${CLEANUPARR} GET .*${CLEANUPARR_API}/configuration/queue_cleaner$" 0 \
+  $'{"enabled": true, "failedImport": {"maxStrikes": 3, "patternMode": "Include", "patterns": [".exe", ".scr", ".bat", ".cmd", ".pif", ".msi", ".lnk", ".vbs", ".ps1"]}, "errored": {"maxStrikes": 0, "deletePrivate": false}}\n200'
+run
+check "errored downloads get three strikes" 0 log '"errored":{"maxStrikes":3,"deletePrivate":false}'
+deployment
+containers cleanuparr
+rule "${CLEANUPARR} GET .*${CLEANUPARR_API}/configuration/queue_cleaner$" 0 \
+  $'{"enabled": true, "failedImport": {"maxStrikes": 3, "patternMode": "Include", "patterns": [".exe", ".scr", ".bat", ".cmd", ".pif", ".msi", ".lnk", ".vbs", ".ps1"]}, "errored": {"maxStrikes": 5, "deletePrivate": false}}\n200'
+run
+refute "five errored strikes are already enough" out "[Cleanuparr] Striking failed imports of the excluded file types..."
+
 # Cleanuparr not answering.
 deployment
 containers cleanuparr
@@ -1964,5 +1979,36 @@ run
 chmod 644 "${__repo}/configs/.seeded-defaults"
 check "a set notifier it cannot record is said" 0 out \
   "[LazyLibrarian] WARNING: could not record lazylibrarian.notifier.audiobookshelf in configs/.seeded-defaults"
+
+# A download client whose service is switched off is removed from every arr
+# app and Prowlarr rather than created or kept (#656); the other one stays.
+deployment
+containers sonarr prowlarr
+printf 'SABNZBD_PROFILE=disabled\n' >>"${__repo}/.env" # pragma: allowlist secret
+rule 'curl -sSk -X DELETE .*/downloadclient/[0-9]+$' 0 $'\n200'
+run
+check "a switched off SABnzbd loses its client" 0 out \
+  "[sonarr] Removing the SABnzbd download client, its profile is off..." \
+  "[prowlarr] Removing the SABnzbd download client, its profile is off..."
+check "by its id" 0 log "-X DELETE -w \n%{http_code} -H X-Api-Key: key-sonarr"
+refute "and is not put back" out "[sonarr] SABnzbd download client already exists, skipping."
+check "qBittorrent's stays" 0 out "[sonarr] qBittorrent download client already exists, skipping."
+
+deployment
+containers sonarr
+printf 'QBITTORRENT_PROFILE=disabled\n' >>"${__repo}/.env" # pragma: allowlist secret
+rule 'curl -sSk -X DELETE .*/downloadclient/[0-9]+$' 0 $'\n500'
+run
+check "a qBittorrent client that cannot be removed is reported" 0 out \
+  "[sonarr] Removing the qBittorrent download client, its profile is off..." \
+  "[sonarr] WARNING: could not remove the qBittorrent download client: "
+
+deployment
+containers sonarr
+printf 'SABNZBD_PROFILE=disabled\n' >>"${__repo}/.env" # pragma: allowlist secret
+rule 'sonarr curl -sk --fail -H X-Api-Key: \S+ \S+/downloadclient$' 22 ""
+run
+check "a client list it cannot read is reported" 0 out \
+  "[sonarr] WARNING: could not list its download clients, so a SABnzbd client was not removed."
 
 finish

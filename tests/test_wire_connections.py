@@ -953,7 +953,9 @@ def test_cleanuparr_queue_cleaner_strikes_the_excluded_types(running_containers)
     assert failed_import["patternMode"] == "Include"
     assert set(cleanuparr_failed_import_patterns()) <= set(failed_import["patterns"])
     assert queue_cleaner["downloadingMetadataMaxStrikes"] == 0
-    assert queue_cleaner["errored"]["maxStrikes"] == 0
+    # Errored downloads are struck, so a torrent stopped by a write error is
+    # resumed (#654).
+    assert queue_cleaner["errored"]["maxStrikes"] >= 3
 
     status, body = cleanuparr_api("configuration/malware_blocker")
     assert status == 200, (
