@@ -19,6 +19,12 @@ so there is nothing to set here.
 This stack does not use CPU pinning. The Linux scheduler remains free to place
 containers on any CPU.
 
+The defaults below are what a fresh checkout seeds. An existing install keeps
+its own `.env`, so when a default rises — `CALIBRE_MEMORY` went from `1gb` to
+`2gb` because large Calibre exports were killed at the old ceiling (#621) —
+edit the value in your `.env` yourself and recreate the container
+(`make down && make start`, or `podman-compose up -d calibre`) to pick it up.
+
 | Group | Services | CPU env | Memory env | Default CPU | Default MEM |
 | --- | --- | --- | --- | --- | --- |
 | Nginx | `nginx` | `NGINX_CPUS` | `NGINX_MEMORY` | `0.5` | `512mb` |

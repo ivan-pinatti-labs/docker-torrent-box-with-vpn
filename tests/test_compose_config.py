@@ -30,6 +30,22 @@ from conftest import (
 REPO_ROOT = Path(__file__).parent.parent
 
 
+def test_calibre_memory_default_leaves_headroom_for_large_exports():
+    """CALIBRE_MEMORY defaults to 2gb, and a revert to 1gb must fail a test.
+
+    The export in #621 was killed at the old 1gb default and peaked near
+    1.33 GB before finishing cleanly under 2gb, so the seeded default is
+    what gives a default install the headroom the issue asked for.
+    """
+    assert _env_example("CALIBRE_MEMORY") == "2gb"
+    compose = yaml.safe_load(
+        (REPO_ROOT / "docker-compose-media-library.yml").read_text()
+    )
+    assert compose["services"]["calibre"]["deploy"]["resources"]["limits"][
+        "memory"
+    ] == "${CALIBRE_MEMORY}"
+
+
 def test_audiobookshelf_mounts_full_metadata_tree():
     compose = yaml.safe_load(
         (REPO_ROOT / "docker-compose-media-library.yml").read_text()
