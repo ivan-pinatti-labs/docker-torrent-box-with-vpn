@@ -42,21 +42,23 @@ Pull requests from forks go through the same stages, with three differences:
   the checks may sit waiting after a push.
 - `SonarQube` cannot run on a fork, because a fork's pull request receives no
   `SONAR_TOKEN`. Once the review is settled and a maintainer has read the
-  exact revision, they push your branch to this repository and open the pull
-  request from there instead; your commits, and your name on them, carry
-  over. A branch here runs its own workflows with the repository's secrets,
-  which is why that read comes first.
+  exact revision, they push that commit, by its SHA, to a branch in this
+  repository and open the pull request from there instead; your commits, and
+  your name on them, carry over. A branch here runs its own workflows with
+  the repository's secrets, which is why that read comes first, and why a
+  push to your fork after it is not picked up on its own.
 - You cannot start the suite yourself, so say in the pull request when your
   change has settled and a maintainer will comment for you.
 
 ### Answering review comments
 
-Answer every CodeRabbit comment on its own thread: reply with the commit that
-fixes it, or say plainly why you are declining it, then resolve the
-conversation. Branch protection blocks the merge on any unresolved
-conversation whatever the checks say, so a fix pushed without a reply still
-leaves the pull request waiting. When CodeRabbit answers your reply with a
-follow up, settle that too before resolving. On a pull request a maintainer
+Answer every CodeRabbit comment that opens a conversation on the diff, on its
+own thread: reply with the commit that fixes it, or say plainly why you are
+declining it, then resolve the conversation. Branch protection blocks the
+merge on any unresolved conversation whatever the checks say, so a fix
+pushed without that leaves the pull request waiting until someone resolves
+it. When CodeRabbit answers your reply with a follow up, settle that too
+before resolving. On a pull request a maintainer
 opened for you, only they can resolve a conversation, so reply and leave the
 resolving to them.
 
@@ -181,8 +183,8 @@ changes upstream.
 - Leave file modes alone: only scripts carry the executable bit. An editor or
   a copy from another filesystem can set it on anything, and `git diff` then
   shows `old mode 100644` and `new mode 100755` on that file; set it back
-  with `chmod -x <file>` and `git add <file>`, which fixes both the file and
-  the index
+  with `chmod -x <file>` and `git add --chmod=-x -- <file>`, which fix the
+  file and the index alike, even in a clone with `core.fileMode=false`
 - Use `make sanity_fast` for the normal local validation path
 - Use `make sanity_full` before pushing. The pre-commit gitleaks hook only sees
   the staged diff, while the pre-push pass scans the full git history. See
