@@ -470,11 +470,12 @@ def test_grafana_running_version_matches_pin(running_containers):
 
     # Grafana states here whether it treated this request as signed in, so
     # the credentials are checked by the same call that reads the version
-    # rather than inferred from a status code. Anonymous access is enabled in
-    # this stack, so rejected credentials do not produce a 401: they produce a
-    # 200 carrying an empty version. That is a real failure and must not be a
-    # skip, or wrong credentials would leave GRAFANA_VERSION unverified while
-    # the suite reported success.
+    # rather than inferred from a status code. The seed keeps anonymous access
+    # off (#653), so rejected credentials get a 401 and fail the status check
+    # above; an install that turned it back on answers them with a 200
+    # carrying an empty version instead. Either way that is a real failure and
+    # must not be a skip, or wrong credentials would leave GRAFANA_VERSION
+    # unverified while the suite reported success.
     assert not build_info.get("hideVersion", True), (
         "Grafana served this request anonymously, so it masked the version "
         f"and GRAFANA_VERSION went unverified. The admin credentials in "

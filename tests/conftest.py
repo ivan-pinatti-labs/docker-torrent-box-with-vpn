@@ -505,10 +505,10 @@ def grafana_admin_credentials():
     which is what `scripts/seed-configs.sh` produces the live file from.
 
     Getting this wrong fails silently rather than loudly, which is why it is
-    read in one place here. With `[auth.anonymous] enabled = true`, Grafana answers
-    a request carrying wrong Basic Auth credentials with HTTP 200 and an
-    anonymous body, never 401, so a caller that treats 401 as "no credentials
-    configured" never fires and simply runs unauthenticated forever.
+    read in one place here. The seed keeps `[auth.anonymous]` off (#653), so
+    wrong Basic Auth credentials get a 401; an install that turned anonymous
+    access back on answers them with HTTP 200 and an anonymous body instead,
+    which is why callers check `buildInfo.hideVersion` rather than the status.
     """
     for rel in (GRAFANA_INI, GRAFANA_INI + ".example"):
         path = REPO_ROOT / rel

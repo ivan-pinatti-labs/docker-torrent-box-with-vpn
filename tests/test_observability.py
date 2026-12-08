@@ -587,16 +587,19 @@ def grafana_session():
     credentials come from `grafana.ini` alone, which is what
     `grafana_admin_credentials` reads.
 
-    The check was `if resp.status_code == 401`, which can never fire. With
-    `[auth.anonymous] enabled = true`, Grafana answers wrong Basic Auth with
-    HTTP 200 and an anonymous body rather than 401. So the skip never
-    triggered, and this fixture has been returning an unauthenticated session
-    the whole time. The tests using it passed anyway because an anonymous
-    Viewer can read what they assert, which is exactly why nobody noticed.
+    The check was `if resp.status_code == 401`, which could never fire while
+    the stack shipped `[auth.anonymous] enabled = true`: Grafana then answers
+    wrong Basic Auth with HTTP 200 and an anonymous body rather than 401. So
+    the skip never triggered, and this fixture returned an unauthenticated
+    session the whole time; the tests using it passed because an anonymous
+    Viewer could read what they assert. The seed now keeps anonymous access
+    off (#653), so wrong credentials get a 401, but an install can still turn
+    it on.
 
     `/api/frontend/settings` is asked instead, because Grafana states in
     `buildInfo.hideVersion` whether it treated the request as signed in.
-    That is a direct answer rather than an inference from a status code.
+    That is a direct answer rather than an inference from a status code, and
+    it holds whichever way anonymous access is set.
     """
     user, password = grafana_admin_credentials()
     assert user and password, (
@@ -634,6 +637,33 @@ def test_grafana_health(running_containers):
     assert resp.status_code == 200
     data = resp.json()
     assert data.get("database") == "ok", f"Grafana database not ok: {data}"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/search",
+        "/v1/provisioning/alert-rules",
+        # The rule reading API, not only the provisioning one.
+        "/prometheus/grafana/api/v1/rules",
+    ],
+)
+def test_grafana_refuses_anonymous_reads(running_containers, path):
+    """Without credentials Grafana answers 401 for dashboards and alert rules
+    (#653), while /api/health above stays open."""
+    if not is_enabled("grafana"):
+        pytest.skip("grafana profile is disabled")
+    skip_if_not_running("grafana", running_containers)
+
+    # trust_env off: requests would otherwise send credentials from a .netrc
+    # on the test runner, and the request would no longer be anonymous.
+    session = requests.Session()
+    session.trust_env = False
+    session.verify = False
+    resp = session.get(base_url(https=True) + GRAFANA_PATH + path, timeout=TIMEOUT)
+    assert resp.status_code == 401, (
+        f"Grafana answered {resp.status_code} to an anonymous {path}: {resp.text[:200]}"
+    )
 
 
 def test_grafana_prometheus_datasource_healthy(
