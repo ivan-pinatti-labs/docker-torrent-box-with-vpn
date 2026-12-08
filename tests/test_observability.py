@@ -747,17 +747,17 @@ def _series_for(prometheus_url: str, expr: str, name: str) -> list[dict]:
     return [r for r in data["data"]["result"] if r["metric"].get("name") == name]
 
 
-def _wait_for_series(prometheus_url, expr, name, present, check=None, timeout=90):
-    """Polls until `name` has a series (present) or none (not present).
+def _wait_for_series(prometheus_url, expr, name, check=None, timeout=90):
+    """Polls until the query has a series for `name`, whose value `check`
+    accepts when given, and returns what it last had.
 
-    Prometheus scrapes podman_exporter every 10 seconds. `check` must also
-    hold for the series' value when given.
+    Prometheus scrapes both exporters every 10 seconds.
     """
     deadline = time.monotonic() + timeout
     while True:
         series = _series_for(prometheus_url, expr, name)
         found = bool(series) and (check is None or check(float(series[0]["value"][1])))
-        if found == present or time.monotonic() > deadline:
+        if found or time.monotonic() > deadline:
             return series
         time.sleep(5)
 
@@ -842,16 +842,14 @@ def test_container_unhealthy_sees_a_running_unhealthy_container(
     running_containers, prometheus_url
 ):
     """Container Unhealthy's query reports a running unhealthy container by
-    name, and drops it once stopped, although podman_exporter keeps its last
+    name as 1, and as 0 once stopped, although podman_exporter keeps its last
     health status."""
     name = _run_probe(running_containers)
     expr = _rule_expr("container-unhealthy")
     try:
         _fail_health_check(name)
         # A healthy running container reads 0, an unhealthy one 1.
-        series = _wait_for_series(
-            prometheus_url, expr, name, present=True, check=lambda v: v == 1
-        )
+        series = _wait_for_series(prometheus_url, expr, name, check=lambda v: v == 1)
         assert series and float(series[0]["value"][1]) == 1, (
             f"{name} turned unhealthy but the rule's query reports {series}"
         )
@@ -861,8 +859,10 @@ def test_container_unhealthy_sees_a_running_unhealthy_container(
             check=True,
             timeout=60,
         )
-        assert not _wait_for_series(prometheus_url, expr, name, present=False), (
-            f"{name} is stopped but the rule's query still reports it"
+        # A stopped container reads 0, so it starts its pending period again.
+        series = _wait_for_series(prometheus_url, expr, name, check=lambda v: v == 0)
+        assert series and float(series[0]["value"][1]) == 0, (
+            f"{name} is stopped but the rule's query reports {series}"
         )
     finally:
         _remove(name)
@@ -897,7 +897,7 @@ def test_container_restarting_counts_restarts_on_health_failure(
     name = _run_probe(running_containers, "--health-on-failure", "restart")
     expr = _rule_expr("container-restarting")
     try:
-        assert _wait_for_series(prometheus_url, expr, name, present=True), (
+        assert _wait_for_series(prometheus_url, expr, name), (
             f"the rule's query never listed {name}"
         )
         target = _restart_count(name) + 3
@@ -908,9 +908,7 @@ def test_container_restarting_counts_restarts_on_health_failure(
         assert _restart_count(name) >= target, (
             f"podman did not restart {name} on its failed health checks"
         )
-        series = _wait_for_series(
-            prometheus_url, expr, name, present=True, check=lambda v: v > 2
-        )
+        series = _wait_for_series(prometheus_url, expr, name, check=lambda v: v > 2)
         assert series and float(series[0]["value"][1]) > 2, (
             f"podman restarted {name} three times but the rule's query reports {series}"
         )

@@ -97,31 +97,34 @@ covered: exportarr has no collector for it.
 ## Containers that stay unhealthy
 
 A failed health check changes nothing by itself (#608). Under podman, `make start` sets
-podman's restart on health failure on every container with a health check except gluetun
-([PODMAN.md](../PODMAN.md)), so an unhealthy container is restarted. Two rules catch what that
-leaves:
+podman's restart on health failure on every container with a health check except gluetun, once
+each is healthy ([PODMAN.md](../PODMAN.md)), so an unhealthy container is restarted. Two rules
+catch what that leaves:
 
 - **Container Unhealthy** fires when a running container has reported `unhealthy` for 10
   minutes. A container podman restarts on health failure leaves `unhealthy` at once, so this
-  is one nothing restarts: gluetun, which restarts its own VPN instead; a container recreated by
-  hand since `make start` (`make arm_health_restart` sets it again); or a podman whose
-  `podman update` cannot set it. `podman_exporter` reports health as `-1` (no health check),
-  `0` (healthy), `1` (unhealthy) or `2` (starting), and keeps a stopped container's last
-  status, so the rule only counts a container whose state is running. Every other container,
-  stopped ones included, reads `0`, so one that recovers or stops restarts the 10 minutes at
-  once.
+  is one nothing restarts: gluetun, which restarts its own VPN instead; a container still
+  starting when `make start` stopped waiting (`ARM_HEALTH_TIMEOUT`) or recreated by hand since
+  (`make arm_health_restart` sets it); or a podman whose `podman update` cannot set it.
+  `podman_exporter` reports health as `-1` (no health check), `0` (healthy), `1` (unhealthy)
+  or `2` (starting), and keeps a stopped container's last status, so the rule only counts a
+  container whose state is running. Every other container, stopped ones included, reads `0`,
+  so one that recovers or stops restarts the 10 minutes at once, and each container is its own
+  alert by ID, so a replacement under the same name starts its own 10 minutes.
 - **Container Restarting** fires when Podman restarted a container on its own three or more
   times in the last hour, so restarting does not fix it. It reads
   `podman_container_restarts_total` from `podman_limits_exporter`, which is Podman's
   `RestartCount`: the restarts made by the restart policy after an exit or on a failed health
   check, however close together. A `podman restart`, stop or start by hand does not count and
   sets it back to `0` (measured on podman 5.7), so maintenance does not fire it. The rule sums
-  the count's rises over the hour, 10 seconds at a time, so it is exact where `increase` would
-  extrapolate past the samples, and a fall adds nothing. It counts only containers the
-  exporter still lists, by ID, so a container replaced under the same name, such as after
-  `make update`, leaves its old restarts behind. Restarts before the exporter first lists a
-  container are not counted; one that stops restarting has recovered, and one that goes on
-  is counted from then.
+  the count's rises over the hour, 10 seconds at a time, each against the last sample before:
+  it is exact where `increase` would extrapolate past the samples, a scrape that missed the
+  container between restarts loses none, and a fall adds nothing. The hour is that of the
+  samples, which trail the restarts by up to the exporter's 30 second cache and a scrape. It
+  counts only containers the exporter still lists, by ID, so a container replaced under the
+  same name, such as after `make update`, leaves its old restarts behind. Restarts before the
+  exporter first lists a container are not counted; one that stops restarting has recovered,
+  and one that goes on is counted from then.
 
 Container Unhealthy reads `podman_exporter` and Container Restarting `podman_limits_exporter`,
 so each sees no data without its exporter, which is OK: on Docker nothing in the stack reports
