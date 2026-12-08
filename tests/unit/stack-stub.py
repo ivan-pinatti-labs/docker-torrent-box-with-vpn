@@ -23,7 +23,7 @@ call no rule matches gets the default below:
 podman keeps a small model of the containers: <state>/containers lists the
 ones that exist and <state>/stopped the ones not running. `container exists`,
 `container inspect` and `inspect` answer from it, `stop` and `start` change
-it, `run` builds the scratch Calibre-Web database the wiring script asks the
+it, `restart` fails on a name it does not hold, as podman does, `run` builds the scratch Calibre-Web database the wiring script asks the
 real image for, and `exec` succeeds silently. jq runs the filters the
 scripts use, each one written out below in Python rather than interpreted,
 so a filter the table does not know is an error. yq reads and assigns paths
@@ -135,6 +135,16 @@ def podman(args: list[str]) -> int:
         return 0
     if args[0] == "start":
         set_stopped(args[1:], False)
+        return 0
+    if args[0] == "restart":
+        # As podman does: a name it does not know fails the whole call (#655).
+        for name in [a for a in args[1:] if not a.startswith("-")]:
+            if name not in existing:
+                print(
+                    f'Error: no container with name or ID "{name}" found: no such container',
+                    file=sys.stderr,
+                )
+                return 125
         return 0
     if args[0] == "run":
         fresh_calibre_web_db(args)

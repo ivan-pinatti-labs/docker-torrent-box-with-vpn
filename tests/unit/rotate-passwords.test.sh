@@ -386,6 +386,19 @@ check "a refused Grafana password is not written" 1 configs/grafana/config/grafa
 refute "and is not reported as new" out "grafana         admin"
 check "the other rotations carry on" 1 out "$(ok bazarr)"
 
+# A deployment whose containers carry CONTAINER_PREFIX (#655): the consumers
+# are restarted by their own names, and the run goes on to the summary.
+deployment
+sed -i 's/^CONTAINER_PREFIX=$/CONTAINER_PREFIX=live-/' "${__repo}/.env"
+mapfile -t __prefixed < <(printf 'live-%s\n' "${SERVICES[@]}" homepage qbittorrent_exporter sabnzbd_exporter)
+containers "${__prefixed[@]}"
+run sabnzbd
+check "a prefixed consumer is restarted by its own name" 0 log "podman restart live-sabnzbd_exporter"
+check "and the run reaches the summary and the validation" 0 out \
+  "Restarting secret consumers: live-sabnzbd_exporter" \
+  "sabnzbd         sabnzbd         $(new_password sabnzbd)" \
+  "$(ok sabnzbd)"
+
 # qBittorrent that cannot be rotated.
 deployment
 sql configs/sonarr/config/sonarr.db "DELETE FROM DownloadClients"

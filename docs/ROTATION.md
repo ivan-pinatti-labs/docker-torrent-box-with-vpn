@@ -271,6 +271,13 @@ alphabetical by service.
   `configs/sabnzbd/secrets/api_key.txt` (read directly by sabnzbd_exporter
   and Homepage), the Servarr `DownloadClients` tables, LazyLibrarian, Mylar,
   and Notifiarr.
+
+  sabnzbd_exporter 0.1.80 logs SABnzbd's API key in plain text on every
+  scrape (#657), into the container log and, under podman's journald log
+  driver, the host journal. A deployment that ran it with
+  `SABNZBD_EXPORTER_PROFILE=enabled` should rotate SABnzbd's key once it runs
+  an exporter image with the fix (msroest/sabnzbd_exporter#38):
+  `make rotate_passwords SERVICE=sabnzbd`.
 - **Servarr apps** (Lidarr, Prowlarr, Radarr, Sonarr, Whisparr):
   the new login password is set through each app's host config API, which
   hashes it internally.

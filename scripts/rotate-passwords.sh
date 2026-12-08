@@ -1665,8 +1665,10 @@ if [[ ${#RESTART_CONSUMERS[@]} -gt 0 ]]; then
       fi
       continue
     fi
+    # The container's own name, CONTAINER_PREFIX included: a bare name is
+    # not one podman knows when the prefix is set (#655).
     if podman container exists "$(cname "$consumer")" 2>/dev/null; then
-      existing_consumers+=("$consumer")
+      existing_consumers+=("$(cname "$consumer")")
     fi
   done
   if [[ ${#existing_consumers[@]} -gt 0 ]]; then
