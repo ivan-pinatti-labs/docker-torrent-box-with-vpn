@@ -36,9 +36,25 @@ twice and the expensive one is spent only on the version being merged. See
 required check actually proves, and what blocks on its own versus what needs
 a person.
 
-Pull requests from forks are tested exactly the same way. You cannot start the
-suite yourself, so say in the pull request when your change has settled and a
-maintainer will comment for you.
+Pull requests from forks go through the same stages, with three differences:
+
+- GitHub can hold a fork's workflow runs until a maintainer approves them, so
+  the checks may sit waiting after a push.
+- `SonarQube` cannot run on a fork, because a fork's pull request receives no
+  `SONAR_TOKEN`. A maintainer pushes your branch to this repository and opens
+  the pull request from there instead; your commits, and your name on them,
+  carry over.
+- You cannot start the suite yourself, so say in the pull request when your
+  change has settled and a maintainer will comment for you.
+
+### Answering review comments
+
+Answer every CodeRabbit comment on its own thread: reply with the commit that
+fixes it, or say plainly why you are declining it, then resolve the
+conversation. Branch protection blocks the merge on any unresolved
+conversation whatever the checks say, so a fix pushed without a reply still
+leaves the pull request waiting. When CodeRabbit answers your reply with a
+follow up, settle that too before resolving.
 
 ### The detail
 
@@ -138,7 +154,7 @@ under the same [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
 that covers the project. Feel free to contact the maintainers if that's a
 concern.
 
-## Report bugs using Github's [issues](https://github.com/briandk/transcriptase-atom/issues)
+## Report bugs using Github's [issues](https://github.com/ivan-pinatti-labs/docker-torrent-box-with-vpn/issues)
 
 I use GitHub issues to track public bugs. Report a bug by
 [opening a new issue](https://github.com/ivan-pinatti-labs/docker-torrent-box-with-vpn/issues/new);
@@ -158,6 +174,10 @@ running the pre-commit hooks, including the pre-push stage, before sending
 changes upstream.
 
 - 2 spaces for indentation rather than tabs
+- Leave file modes alone: only scripts carry the executable bit. An editor or
+  a copy from another filesystem can set it on anything, and `git diff` then
+  shows `old mode 100644` and `new mode 100755` on that file; set it back
+  with `git update-index --chmod=-x <file>`
 - Use `make sanity_fast` for the normal local validation path
 - Use `make sanity_full` before pushing. The pre-commit gitleaks hook only sees
   the staged diff, while the pre-push pass scans the full git history. See
