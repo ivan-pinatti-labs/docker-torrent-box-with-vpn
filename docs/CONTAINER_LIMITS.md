@@ -23,10 +23,12 @@ The defaults below are what a fresh checkout seeds. An existing install keeps
 its own `.env`, so when a default rises — `CALIBRE_MEMORY` went from `1gb` to
 `2gb` because large Calibre exports were killed at the old ceiling (#621) —
 edit the value in your `.env` yourself and recreate the container
-(`make down && make start`, or `podman-compose up -d calibre`, with the image
-pins exported first as [docs/MAKE_COMMANDS.md](MAKE_COMMANDS.md) shows: a
-seeded `.env` has no `CALIBRE_VERSION`, so a compose command typed outside
-`make` cannot resolve the pinned image on its own) to pick it up.
+(`make down && make start`, or `podman-compose --profile enabled up -d
+calibre` when `CALIBRE_PROFILE=enabled` — podman-compose 1.6.0 does not
+activate a named service's profile on its own, with the image pins exported
+first as [docs/MAKE_COMMANDS.md](MAKE_COMMANDS.md) shows: a seeded `.env` has
+no `CALIBRE_VERSION`, so a compose command typed outside `make` cannot
+resolve the pinned image on its own) to pick it up.
 
 | Group | Services | CPU env | Memory env | Default CPU | Default MEM |
 | --- | --- | --- | --- | --- | --- |
