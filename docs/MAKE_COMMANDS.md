@@ -23,12 +23,13 @@ directly.
 
 | Target | What it does |
 | --- | --- |
-| `make start` | Starts the full stack: creates required networks, starts Gluetun and waits for it to be healthy, then starts everything else. |
+| `make start` | Starts the full stack: creates required networks, starts Gluetun and waits for it to be healthy, then starts everything else. Under Podman it then sets restart on health failure on every container with a health check but Gluetun, once each is healthy ([PODMAN.md](PODMAN.md#podman-restarts-a-container-that-turns-unhealthy)). |
 | `make start_library` | Starts only the Media Library containers (`docker-compose-media-library.yml`). |
 | `make start_observability` | Starts only the observability stack (Prometheus, Loki, Grafana, Alloy, exporters). |
 | `make stop` / `make stop_all` | Stops all containers without removing them. Stopped containers keep their names, so this does not free them for a second checkout or a `CONTAINER_PREFIX` change; that takes `make down` (see the `CONTAINER_PREFIX` notes in `.env.example`). |
 | `make down` | Stops **and removes** all containers (state on disk is untouched). Under Podman it finds them by the compose project label, so it also removes containers created before a `CONTAINER_PREFIX` change, and it fails, keeping the remembered `VPN_ON`, when a container or network of the project is left behind. |
-| `make restart` | Restarts Gluetun first and waits for it to be healthy, then restarts everything else, avoiding a race where VPN-namespace-sharing containers (qBittorrent, SABnzbd, JDownloader2) restart concurrently with Gluetun and get left attached to its old, torn-down network namespace. |
+| `make restart` | Restarts Gluetun first and waits for it to be healthy, then restarts everything else, avoiding a race where VPN-namespace-sharing containers (qBittorrent, SABnzbd, JDownloader2) restart concurrently with Gluetun and get left attached to its old, torn-down network namespace. Under Podman it takes restart on health failure off first and sets it again once each container is healthy. |
+| `make arm_health_restart` | Under Podman, sets restart on health failure on every container with a health check but Gluetun, once each is healthy, as `make start` does ([PODMAN.md](PODMAN.md#podman-restarts-a-container-that-turns-unhealthy)). |
 | `make heal_vpn_dependents` | Detects and restarts any container still attached to Gluetun's *previous* network namespace after Gluetun restarted on its own (its `restart: unless-stopped` policy, or a lost WireGuard handshake) outside of `make restart`. |
 | `make pull_docker_images` | Pulls every enabled image without stopping or restarting anything. |
 | `make build_images` | Builds the two custom images this stack maintains itself (LazyLibrarian, Mylar). `bootstrap` calls this automatically; run it by hand to rebuild after bumping `LAZYLIBRARIAN_VERSION`/`MYLAR_VERSION`. |
@@ -89,6 +90,9 @@ still wins:
 set -a; . <(grep -hE '^[A-Z0-9_]+_VERSION=' versions.env .env); set +a
 podman-compose --file docker-compose.yml --profile enabled up -d --force-recreate jdownloader2
 ```
+
+Then run `make start`, which recreates nothing, to set Podman's restart on health failure on the
+recreated container again ([PODMAN.md](PODMAN.md#podman-restarts-a-container-that-turns-unhealthy)).
 
 ### Unattended updates
 

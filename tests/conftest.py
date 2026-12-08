@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 import uuid
+import warnings
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -1047,6 +1048,26 @@ def recreate_container(name: str, timeout: int = 180):
         capture_output=True,
         timeout=timeout,
     )
+    # The recreated container lost podman's restart on health failure, which
+    # every scripted recreate sets again (#608), as this does. The script
+    # waits for the container to turn healthy first; one that does not stays
+    # without it, which test_unhealthy_container_gets_restarted then reports,
+    # so a caller here is not failed for it, nor for a wait that outlasts this
+    # one (an ARM_HEALTH_TIMEOUT above 360s in the environment).
+    try:
+        subprocess.run(  # nosec B603 - the repository's own script, fixed arguments
+            [str(REPO_ROOT / "scripts" / "arm-health-restart.sh"), name],
+            cwd=REPO_ROOT,
+            env={**os.environ, "RUNTIME": "podman"},
+            check=False,
+            capture_output=True,
+            timeout=360,
+        )
+    except subprocess.TimeoutExpired:
+        warnings.warn(
+            f"restart on health failure not set on {name} within 360s",
+            stacklevel=2,
+        )
 
 
 def wait_for_homepage_ready(timeout: int = 90) -> bool:

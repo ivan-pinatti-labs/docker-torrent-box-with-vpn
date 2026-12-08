@@ -124,3 +124,5 @@ echo "(the first line exports the image pins, see docs/MAKE_COMMANDS.md, \"Image
 echo "  set -a; . <(grep -hE '^[A-Z0-9_]+_VERSION=' versions.env .env); set +a"
 echo "  podman-compose --file docker-compose.yml --profile enabled up -d --force-recreate \\"
 echo "    lidarr prowlarr radarr sonarr whisparr jellyfin nzbhydra2 nginx"
+echo "Then run make start, which recreates nothing, to set podman's restart on health"
+echo "failure again on the recreated containers (see docs/PODMAN.md)."

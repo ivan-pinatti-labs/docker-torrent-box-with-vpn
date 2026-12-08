@@ -1681,6 +1681,9 @@ if [[ ${#RESTART_CONSUMERS[@]} -gt 0 ]]; then
       echo "ERROR: homepage still would not recreate after retries" >&2
       exit 1
     fi
+    # The recreated container lost podman's restart on health failure (#608).
+    RUNTIME=podman "${SCRIPT_DIR}/arm-health-restart.sh" homepage ||
+      echo "WARNING: restart on health failure is not set on homepage; run make start to set it." >&2
   fi
 fi
 

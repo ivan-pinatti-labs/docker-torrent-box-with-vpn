@@ -207,8 +207,11 @@ stack)
   step "Start the stack"
   # Interrupted short of any outer limit, so a hang ends with the state
   # dumped below rather than a bare cancellation.
+  # ARM_HEALTH_RESTART=off: setting restart on health failure waits for every
+  # container to turn healthy, which the step after this one bounds on its
+  # own clock; it is set once that wait is over (#608).
   rc=0
-  timeout --signal=INT 420 make start || rc=$?
+  timeout --signal=INT 420 make start ARM_HEALTH_RESTART=off || rc=$?
   if [[ "$rc" -ne 0 ]]; then
     show_stack
     fail "make start did not finish (exit $rc)."
@@ -223,6 +226,12 @@ stack)
     fail "Containers were still starting after 300s."
   fi
   show_stack
+
+  step "Set restart on health failure"
+  # Left out of make start above. A container still unhealthy is waited for
+  # (lidarr has needed more than 120s, past the ticker's retries), and a
+  # warning here is reported by the suite's own health and action tests.
+  timeout 330 make arm_health_restart || echo "make arm_health_restart did not finish; the container tests report what it left."
 
   step "Wire app to app connections"
   # Jellyfin and Audiobookshelf issue their API keys live, so Homepage's

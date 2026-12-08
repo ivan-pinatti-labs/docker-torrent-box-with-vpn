@@ -112,6 +112,8 @@ check "drops / + = from the new password" 0 log "pass:NEWpassword"
 check "stores the new password in cert.conf" 0 repo/certs/cert.conf "CERT_PASSWORD=NEWpassword"
 check "updates an app with SSL on" 0 repo/configs/radarr/config/config.xml "<SslCertPassword>NEWpassword<"
 check "reports it" 0 out "[Radarr] OK"
+check "says to set restart on health failure again after the recreate" 0 out \
+  "Then run make start, which recreates nothing, to set podman's restart on health"
 check "skips an app with SSL off" 0 out "[Sonarr] skipped (SSL disabled, no SslCertPassword element)"
 check "updates Jellyfin" 0 repo/configs/jellyfin/config/network.xml "<CertificatePassword>NEWpassword<"
 check "updates NZBHydra2 through yq" 0 log "sslKey=NEWpassword"
