@@ -72,7 +72,8 @@ class FakeSocket:
 
 @pytest.fixture
 def podman_api(exporter, monkeypatch):
-    FakeSocket.responses = {}
+    # Every container, for the restart counter; empty unless a test sets it.
+    FakeSocket.responses = {"/v4.0.0/libpod/containers/json?all=true": []}
     FakeSocket.connected_to = []
     monkeypatch.setattr(exporter.socket, "socket", FakeSocket)
     return FakeSocket.responses
@@ -105,8 +106,8 @@ def test_podman_get_refuses_a_reply_without_a_status(exporter, monkeypatch):
 def test_build_metrics_leaves_out_a_container_removed_since_the_listing(
     exporter, podman_api
 ):
-    podman_api["/v4.0.0/libpod/containers/json?all=false"] = [
-        {"Id": "gone", "Names": ["gone"]}
+    podman_api["/v4.0.0/libpod/containers/json?all=true"] = [
+        {"Id": "gone", "Names": ["gone"], "State": "running", "Restarts": 3}
     ]
     podman_api["/v4.0.0/libpod/containers/gone/json"] = Status(
         b"404 Not Found", {"cause": "no such container"}
@@ -117,17 +118,25 @@ def test_build_metrics_leaves_out_a_container_removed_since_the_listing(
 
 
 def test_build_metrics(exporter, podman_api):
-    listing = "/v4.0.0/libpod/containers/json?all=false"
-    podman_api[listing] = [
-        {"Id": "aaaa", "Names": ["/sonarr"]},
-        {"Id": "bbbbbbbbbbbbbbbb", "Names": []},
-        {"Id": "cccc", "Names": ["broken"]},
-        {"Id": "dddd", "Names": ["unlimited"]},
+    # One listing of every container: the limits come from the running ones,
+    # the restart counter from all of them, one exited between restarts
+    # included (#608).
+    podman_api["/v4.0.0/libpod/containers/json?all=true"] = [
+        {"Id": "aaaa", "Names": ["/sonarr"], "State": "running", "Restarts": 3},
+        {"Id": "bbbbbbbbbbbbbbbb", "Names": [], "State": "running", "Restarts": 0},
+        {"Id": "cccc", "Names": ["broken"], "State": "running", "Restarts": 0},
+        {"Id": "dddd", "Names": ["unlimited"], "State": "running", "Restarts": 0},
+        {"Id": "eeee", "Names": ["looping"], "State": "exited", "Restarts": 4},
+        # A podman whose listing carries no Restarts reports no counter, not 0,
+        # unless inspect has the count.
+        {"Id": "ffff", "Names": ["unknown"], "State": "running"},
+        {"Id": "gggg", "Names": ["inspected"], "State": "running"},
     ]
+    podman_api["/v4.0.0/libpod/containers/gggg/json"] = {"RestartCount": 2}
     podman_api["/v4.0.0/libpod/containers/aaaa/json"] = {
         "HostConfig": {"NanoCpus": 1_500_000_000, "PidsLimit": 512},
-        "RestartCount": 3,
     }
+    podman_api["/v4.0.0/libpod/containers/ffff/json"] = {}
     podman_api["/v4.0.0/libpod/containers/bbbbbbbbbbbbbbbb/json"] = {
         "HostConfig": {"NanoCpus": 250_000_000, "PidsLimit": 0}
     }
@@ -146,19 +155,35 @@ def test_build_metrics(exporter, podman_api):
     assert "# TYPE podman_container_restarts_total counter" in lines
     assert 'podman_container_restarts_total{id="aaaa",name="sonarr"} 3' in lines
     assert 'podman_container_restarts_total{id="dddd",name="unlimited"} 0' in lines
+    # A container exited between restarts still reports its count, and only
+    # the counter: it has no running limits to report.
+    assert 'podman_container_restarts_total{id="eeee",name="looping"} 4' in lines
+    assert [line for line in lines if 'name="looping"' in line] == [
+        'podman_container_restarts_total{id="eeee",name="looping"} 4'
+    ]
     # The short ID, as podman_exporter labels it.
     assert (
         'podman_container_restarts_total{id="bbbbbbbbbbbb",name="bbbbbbbbbbbb"} 0'
         in lines
     )
-    # A failed lookup leaves the container out rather than reporting 0, which
-    # the gauges use for "unlimited", and marks the body incomplete.
-    assert not [line for line in lines if 'name="broken"' in line]
+    assert 'podman_container_cpu_limit_vcpus{name="unknown"} 0.0000' in lines
+    assert not [line for line in lines if 'restarts_total{id="ffff"' in line]
+    assert 'podman_container_restarts_total{id="gggg",name="inspected"} 2' in lines
+    # A container whose lookup failed (removed since the listing) gets no
+    # counter either.
+    assert not [line for line in lines if 'restarts_total{id="cccc"' in line]
+    # A failed lookup leaves the container's limits out rather than reporting
+    # 0, which the gauges use for "unlimited", and marks the body incomplete.
+    assert not [
+        line
+        for line in lines
+        if 'name="broken"' in line and "restarts_total" not in line
+    ]
     assert complete is False
 
 
 def test_build_metrics_is_complete_when_every_lookup_succeeds(exporter, podman_api):
-    podman_api["/v4.0.0/libpod/containers/json?all=false"] = [
+    podman_api["/v4.0.0/libpod/containers/json?all=true"] = [
         {"Id": "aaaa", "Names": ["sonarr"]}
     ]
     podman_api["/v4.0.0/libpod/containers/aaaa/json"] = {}
@@ -207,7 +232,7 @@ def test_build_metrics_reads_swap_from_the_cgroup(
     scope.mkdir(parents=True)
     (scope / "memory.swap.current").write_text("2048\n")
     (scope / "memory.swap.max").write_text("536870912\n")
-    podman_api["/v4.0.0/libpod/containers/json?all=false"] = [
+    podman_api["/v4.0.0/libpod/containers/json?all=true"] = [
         {"Id": "aaaa", "Names": ["sonarr"]},
         {"Id": "bbbb", "Names": ["gone"]},
     ]
@@ -407,7 +432,7 @@ def test_build_metrics_reports_the_memory_footprint(
     (_cgroup(tmp_path / "user" / "ffff", cached) / "memory.swap.current").write_text(
         f"{2 * MIB}\n"
     )
-    podman_api["/v4.0.0/libpod/containers/json?all=false"] = [
+    podman_api["/v4.0.0/libpod/containers/json?all=true"] = [
         {"Id": "aaaa", "Names": ["prometheus"]},
         {"Id": "bbbb", "Names": ["gone"]},
         {"Id": "cccc", "Names": ["pathless"]},
