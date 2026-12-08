@@ -231,7 +231,10 @@ Configuration: `configs/loki/config/loki.yml`.
 
 ## Grafana
 
-Default credentials: `admin` / `admin` (change on first login).
+Credentials: the `admin` user, with the password in `configs/grafana/config/grafana.ini`
+(`admin_password` under `[security]`). `make bootstrap` rotates it away from the seeded
+default and prints the new one; `make rotate_passwords SERVICE=grafana` rotates it again
+(docs/ROTATION.md).
 
 Configuration: `configs/grafana/config/grafana.ini`. Key settings:
 
@@ -241,7 +244,9 @@ Configuration: `configs/grafana/config/grafana.ini`. Key settings:
 - `serve_from_sub_path = true`: required for subpath proxy
 - `[auth.anonymous] enabled = false`: dashboards, the Loki logs behind them and the alert
   rules need a login (#653). Two endpoints stay open without one: `/api/health`, and
-  Grafana's own `/metrics` (its internal counters, nothing read from the stack). Homepage's
+  Grafana's own `/metrics` (its internal counters, nothing read from the stack). A
+  dashboard someone shared as a public dashboard also stays readable at its share link,
+  by design; revoke the share in Grafana to close it. Homepage's
   Grafana widget sends its own credentials (`HOMEPAGE_FILE_GRAFANA_AUTH`), but its
   Overview dashboard is an iframe the browser loads itself, so it shows Grafana's sign in
   page until that browser has signed in to Grafana once.

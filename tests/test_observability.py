@@ -639,7 +639,15 @@ def test_grafana_health(running_containers):
     assert data.get("database") == "ok", f"Grafana database not ok: {data}"
 
 
-@pytest.mark.parametrize("path", ["/search", "/v1/provisioning/alert-rules"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/search",
+        "/v1/provisioning/alert-rules",
+        # The rule reading API, not only the provisioning one.
+        "/prometheus/grafana/api/v1/rules",
+    ],
+)
 def test_grafana_refuses_anonymous_reads(running_containers, path):
     """Without credentials Grafana answers 401 for dashboards and alert rules
     (#653), while /api/health above stays open."""
