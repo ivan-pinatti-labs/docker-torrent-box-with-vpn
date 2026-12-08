@@ -47,12 +47,14 @@ table, created through `POST /api/<version>/downloadclient`. The script:
   update, including one that only touches certificate validation, unless a
   WebUI login already exists.
 - Wires each client only while its service is on: with `QBITTORRENT_PROFILE`
-  or `SABNZBD_PROFILE` set to `disabled`, the client this script made (on
-  `GLUETUN_SERVICES_IP`) is removed from each of these apps instead (#656), so
-  no app reports a client it cannot reach, and a rerun does not put back one
-  deleted by hand. A client added by hand for another instance stays, as
-  does the client of a service whose container is running; a profile `.env`
-  does not name counts as on. With qBittorrent off, Cleanuparr's qBittorrent
+  or `SABNZBD_PROFILE` set to `disabled`, that client is neither created nor
+  rewritten in any of these apps (#656), so one deleted or disabled by hand
+  stays that way instead of coming back on the next run. A client wired
+  before the service was switched off is left in place: delete or disable it
+  once in each app (Settings, Download Clients), or the app keeps reporting
+  it as unavailable. The script does not delete it itself, since it cannot
+  tell it from one added by hand for another instance. A profile `.env` does
+  not name counts as on. With qBittorrent off, Cleanuparr's qBittorrent
   client is not wired either; Mylar's and LazyLibrarian's seeded addresses
   are left as they are.
 - Fetches the app's own `/downloadclient/schema` for the QBittorrent and

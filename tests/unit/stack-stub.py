@@ -595,15 +595,6 @@ FILTERS = {
     "([.failedImport.maxStrikes, 3] | max) | .failedImport.patterns += ($patterns - .failedImport.patterns) | "
     "if .errored and ((.errored.maxStrikes // 0) < 3) then .errored.maxStrikes = 3 | "
     ".errored.deletePrivate = false else . end": (cleanuparr_queue_cleaner),
-    'map(select(.implementation == $impl and any(.fields[]; .name == "host" and .value == $host))) | .[].id': lambda d, a: [
-        c["id"]
-        for c in d
-        if c.get("implementation") == a["impl"]
-        and any(
-            f.get("name") == "host" and f.get("value") == a["host"]
-            for f in c.get("fields", [])
-        )
-    ],
     '.[] | select(.LibraryOptions | type == "object") | '
     "select(.LibraryOptions.MetadataSavers != [] or .LibraryOptions.SaveLocalMetadata != false) | .ItemId": (
         jellyfin_metadata_savers

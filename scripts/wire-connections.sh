@@ -2005,63 +2005,36 @@ ensure_sabnzbd_client() {
   echo "[$app_name] Created."
 }
 
-# A download client whose service is switched off is removed rather than
-# left enabled and unreachable, which each app reports in its health checks
-# and which the next run would put back after a hand deletion (#656). As
-# Cleanuparr's instances do (#558). Only `disabled` is off: a profile missing
-# from .env, or one set to another compose profile name, counts as on, since
-# removing is the destructive path. Only the client this script creates, on
-# GLUETUN_SERVICES_IP, is removed; one added by hand for another instance
-# stays. A service whose container runs is never taken for off, whatever
-# .env says (an override in the environment, say).
-# Args: profile_var service
+# A download client whose service is switched off (its profile `disabled`)
+# is neither created nor rewritten (#656): the next run used to put back one
+# deleted or disabled by hand, so each app kept reporting a client it cannot
+# reach. An existing one is left as it is, for the operator to delete or
+# disable once; removing it here would also hit a client added by hand for
+# another instance. A profile missing from .env, or set to another compose
+# profile name, counts as on.
+# Args: profile_var
 download_client_off() {
   local profile
   profile=$(env_value "$1" 2>/dev/null) || profile=enabled
-  [[ "$profile" == disabled ]] &&
-    [[ "$(podman container inspect --format '{{.State.Running}}' "$(cname "$2")" 2>/dev/null)" != true ]]
-}
-
-# Args: app_name container scheme port api_ver api_key implementation label
-remove_download_client() {
-  local app_name="$1" container="$2" scheme="$3" port="$4" api_ver="$5" api_key="$6"
-  local implementation="$7" label="$8"
-  local base_url="${scheme}://127.0.0.1:${port}/${app_name}/api/${api_ver}/downloadclient"
-  local list ids id response failed=0
-  local filter='map(select(.implementation == $impl and any(.fields[]; .name == "host" and .value == $host))) | .[].id'
-  # A list that cannot be read, or that is not the JSON list it should be,
-  # removes nothing and is reported, rather than passing as nothing to do.
-  list=$(container_curl "$container" -sk --fail -H "X-Api-Key: ${api_key}" "$base_url") || list=""
-  if ! ids=$(jq -r --arg impl "$implementation" --arg host "$GLUETUN_SERVICES_IP" "$filter" <<<"${list:-null}"); then
-    echo "[$app_name] WARNING: could not list its download clients, so a ${label} client was not removed."
-    return 1
-  fi
-  for id in $ids; do
-    echo "[$app_name] Removing the ${label} download client, its profile is off..."
-    if ! response=$(send_arr_connection "$container" DELETE "${base_url}/${id}" "$api_key" ""); then # pragma: allowlist secret
-      echo "[$app_name] WARNING: could not remove the ${label} download client: ${response:0:300}"
-      failed=1
-    fi
-  done
-  return "$failed"
+  [[ "$profile" == disabled ]]
 }
 
 # ensure_qbittorrent_client or ensure_sabnzbd_client while the service's
-# profile is on, remove_download_client once it is off.
+# profile is on, nothing once it is off.
 # Args: app_name container scheme port api_ver api_key category client
 wire_download_client() {
   local client="$8"
   case "$client" in
   qbittorrent)
-    if download_client_off QBITTORRENT_PROFILE qbittorrent; then
-      remove_download_client "${@:1:6}" QBittorrent qBittorrent
+    if download_client_off QBITTORRENT_PROFILE; then
+      echo "[$1] qBittorrent is switched off, so its download client is not wired."
     else
       ensure_qbittorrent_client "${@:1:7}"
     fi
     ;;
   sabnzbd)
-    if download_client_off SABNZBD_PROFILE sabnzbd; then
-      remove_download_client "${@:1:6}" Sabnzbd SABnzbd
+    if download_client_off SABNZBD_PROFILE; then
+      echo "[$1] SABnzbd is switched off, so its download client is not wired."
     else
       ensure_sabnzbd_client "${@:1:7}"
     fi
@@ -3152,7 +3125,7 @@ wire_cleanuparr() {
   ensure_cleanuparr_certificate_validation || failed=1
   # Not with qBittorrent switched off (#656): its connection test would fail
   # against a service that is not there on every run.
-  if download_client_off QBITTORRENT_PROFILE qbittorrent; then
+  if download_client_off QBITTORRENT_PROFILE; then
     echo "[Cleanuparr] qBittorrent is switched off, so its download client is not wired."
   else
     ensure_cleanuparr_qbittorrent || failed=1

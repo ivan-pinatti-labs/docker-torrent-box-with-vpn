@@ -166,6 +166,8 @@ def run_wire_connections(request):
 def test_qbittorrent_client_wired(app, running_containers):
     if not is_enabled(app):
         pytest.skip(f"service '{app}' profile is disabled")
+    if not is_enabled("qbittorrent"):
+        pytest.skip("qBittorrent is switched off, so no client is wired (#656)")
     clients = _download_clients(app, running_containers)
     matches = [c for c in clients if c["implementation"] == "QBittorrent"]
     assert len(matches) == 1, (
@@ -189,6 +191,8 @@ def test_qbittorrent_client_wired(app, running_containers):
 def test_sabnzbd_client_wired(app, running_containers):
     if not is_enabled(app):
         pytest.skip(f"service '{app}' profile is disabled")
+    if not is_enabled("sabnzbd"):
+        pytest.skip("SABnzbd is switched off, so no client is wired (#656)")
     _, _, _, expected_category = ARR_APPS[app]
     clients = _download_clients(app, running_containers)
     matches = [c for c in clients if c["implementation"] == "Sabnzbd"]
@@ -230,6 +234,8 @@ def test_prowlarr_qbittorrent_client_wired(running_containers):
     """
     if not is_enabled("prowlarr"):
         pytest.skip("service 'prowlarr' profile is disabled")
+    if not is_enabled("qbittorrent"):
+        pytest.skip("qBittorrent is switched off, so no client is wired (#656)")
     clients = _prowlarr_download_clients(running_containers)
     matches = [c for c in clients if c["implementation"] == "QBittorrent"]
     assert len(matches) == 1, (
@@ -245,6 +251,8 @@ def test_prowlarr_qbittorrent_client_wired(running_containers):
 def test_prowlarr_sabnzbd_client_wired(running_containers):
     if not is_enabled("prowlarr"):
         pytest.skip("service 'prowlarr' profile is disabled")
+    if not is_enabled("sabnzbd"):
+        pytest.skip("SABnzbd is switched off, so no client is wired (#656)")
     clients = _prowlarr_download_clients(running_containers)
     matches = [c for c in clients if c["implementation"] == "Sabnzbd"]
     assert len(matches) == 1, (
@@ -490,7 +498,15 @@ def test_wiring_is_idempotent(running_containers):
         if not is_enabled(app):
             continue
         clients = _download_clients(app, running_containers)
-        implementations = ("QBittorrent", "Sabnzbd")
+        # A client of a switched off service is not wired (#656).
+        implementations = [
+            impl
+            for impl, service in (
+                ("QBittorrent", "qbittorrent"),
+                ("Sabnzbd", "sabnzbd"),
+            )
+            if is_enabled(service)
+        ]
         for implementation in implementations:
             matches = [c for c in clients if c["implementation"] == implementation]
             assert len(matches) == 1, (
@@ -934,11 +950,12 @@ def test_cleanuparr_arr_instance_passes_its_own_test(app, running_containers):
 
 @pytest.mark.wiring_readonly
 def test_cleanuparr_queue_cleaner_strikes_the_excluded_types(running_containers):
-    """Three strikes on a failed import naming an excluded extension, nothing else.
+    """Three strikes on a failed import naming an excluded extension, and on an
+    errored download (#654).
 
-    The other strikes stay at Cleanuparr's defaults, which are off, and so does
-    the Malware Blocker: qBittorrent's excluded file names already keep those
-    files off disk.
+    The stalled and metadata strikes stay at Cleanuparr's defaults, which are
+    off, and so does the Malware Blocker: qBittorrent's excluded file names
+    already keep those files off disk.
     """
     _skip_unless_cleanuparr(running_containers)
     status, body = cleanuparr_api("configuration/queue_cleaner")

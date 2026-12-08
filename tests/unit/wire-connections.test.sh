@@ -1986,63 +1986,31 @@ chmod 644 "${__repo}/configs/.seeded-defaults"
 check "a set notifier it cannot record is said" 0 out \
   "[LazyLibrarian] WARNING: could not record lazylibrarian.notifier.audiobookshelf in configs/.seeded-defaults"
 
-# A download client whose service is switched off is removed from every arr
-# app and Prowlarr rather than created or kept (#656); the other one stays.
+# A download client whose service is switched off is neither created nor
+# rewritten (#656), in every arr app and Prowlarr, so one deleted or disabled
+# by hand stays that way; the other client is wired as before.
 deployment
 containers sonarr prowlarr
 printf 'SABNZBD_PROFILE=disabled\n' >>"${__repo}/.env" # pragma: allowlist secret
-rule 'curl -sSk -X DELETE .*/downloadclient/[0-9]+$' 0 $'\n200'
-run
-check "a switched off SABnzbd loses its client" 0 out \
-  "[sonarr] Removing the SABnzbd download client, its profile is off..." \
-  "[prowlarr] Removing the SABnzbd download client, its profile is off..."
-check "by its id" 0 log "-X DELETE -w \n%{http_code} -H X-Api-Key: key-sonarr" "/sonarr/api/v3/downloadclient/2"
-refute "and is not put back" out "[sonarr] SABnzbd download client already exists, skipping."
-check "qBittorrent's stays" 0 out "[sonarr] qBittorrent download client already exists, skipping."
-
-# Only the client this script makes, on the services address: one added by
-# hand for another SABnzbd stays, and a SABnzbd whose container runs is not
-# taken for off whatever .env says.
-deployment
-containers sonarr
-printf 'SABNZBD_PROFILE=disabled\n' >>"${__repo}/.env" # pragma: allowlist secret
 rule 'curl -sk --fail -H X-Api-Key: \S+ \S+/downloadclient$' 0 '[
-  {"id": 1, "implementation": "QBittorrent", "enable": true, "fields": [{"name": "host", "value": "10.0.0.2"}, {"name": "port", "value": 8443}, {"name": "useSsl", "value": true}]},
-  {"id": 5, "implementation": "Sabnzbd", "fields": [{"name": "host", "value": "192.0.2.9"}, {"name": "port", "value": 8080}, {"name": "useSsl", "value": false}]}]'
+  {"id": 1, "implementation": "QBittorrent", "enable": true, "fields": [{"name": "host", "value": "10.0.0.2"}, {"name": "port", "value": 8443}, {"name": "useSsl", "value": true}]}]'
 run
-refute "a client for another SABnzbd stays" out "[sonarr] Removing the SABnzbd download client"
-refute "by its id" log "/downloadclient/5"
-
-deployment
-containers sonarr sabnzbd
-printf 'SABNZBD_PROFILE=disabled\n' >>"${__repo}/.env" # pragma: allowlist secret
-run
-refute "a running SABnzbd keeps its client" out "[sonarr] Removing the SABnzbd download client"
+check "a switched off SABnzbd gets no client" 0 out \
+  "[sonarr] SABnzbd is switched off, so its download client is not wired." \
+  "[prowlarr] SABnzbd is switched off, so its download client is not wired."
+refute "none is created" out "[sonarr] Creating SABnzbd download client..."
+refute "and nothing is deleted" log "-X DELETE"
+check "qBittorrent's is wired as before" 0 out "[sonarr] qBittorrent download client already exists, skipping."
 
 deployment
 containers sonarr
 printf 'QBITTORRENT_PROFILE=disabled\n' >>"${__repo}/.env" # pragma: allowlist secret
-rule 'curl -sSk -X DELETE .*/downloadclient/[0-9]+$' 0 $'\n500'
+rule 'curl -sk --fail -H X-Api-Key: \S+ \S+/downloadclient$' 0 '[
+  {"id": 2, "implementation": "Sabnzbd", "fields": [{"name": "host", "value": "10.9.9.9"}, {"name": "port", "value": 8080}, {"name": "useSsl", "value": false}]}]'
 run
-check "a qBittorrent client that cannot be removed is reported" 0 out \
-  "[sonarr] Removing the qBittorrent download client, its profile is off..." \
-  "[sonarr] WARNING: could not remove the qBittorrent download client: "
-
-deployment
-containers sonarr
-printf 'SABNZBD_PROFILE=disabled\n' >>"${__repo}/.env" # pragma: allowlist secret
-rule 'sonarr curl -sk --fail -H X-Api-Key: \S+ \S+/downloadclient$' 22 ""
-run
-check "a client list it cannot read is reported" 0 out \
-  "[sonarr] WARNING: could not list its download clients, so a SABnzbd client was not removed."
-
-deployment
-containers sonarr
-printf 'SABNZBD_PROFILE=disabled\n' >>"${__repo}/.env" # pragma: allowlist secret
-rule 'sonarr curl -sk --fail -H X-Api-Key: \S+ \S+/downloadclient$' 0 '<html>login</html>'
-run
-check "and so is one that is not a JSON list" 0 out \
-  "[sonarr] WARNING: could not list its download clients, so a SABnzbd client was not removed."
+check "a switched off qBittorrent gets no client" 0 out \
+  "[sonarr] qBittorrent is switched off, so its download client is not wired."
+refute "and a stale one is not corrected" log "/downloadclient/1"
 
 # With qBittorrent switched off, Cleanuparr's qBittorrent client is not wired.
 deployment
