@@ -52,6 +52,24 @@ def test_calibre_database_is_kept_off_data(service):
     assert "${CONFIG_FOLDER}/calibre/library-db:/calibre-db:z" in definition["volumes"]
 
 
+def test_calibre_healthcheck_probes_the_content_server():
+    """Both ports are probed, because two different processes answer them.
+
+    The desktop page comes from KasmVNC and outlives the program, while the
+    content server runs inside the `calibre` program itself. Probing only the
+    desktop page reported the container healthy after the kernel killed that
+    program on the memory limit, while nginx answered 502 for /calibre_content/
+    with nothing left to restart it (#621).
+    """
+    compose = yaml.safe_load(
+        (REPO_ROOT / "docker-compose-media-library.yml").read_text()
+    )
+    test = compose["services"]["calibre"]["healthcheck"]["test"]
+
+    assert "${CALIBRE_DESKTOP_HTTP_PORT}" in test
+    assert "${CALIBRE_GUI_WEB_HTTP_PORT}" in test
+
+
 def test_jellyfin_finds_its_web_root():
     """Jellyfin is pointed at the web root the image ships.
 

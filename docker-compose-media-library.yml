@@ -230,7 +230,11 @@ services:
       # No --fail on purpose: the GUI answers 401 when web authentication is
       # enabled, which still proves liveness. Only a failed connection (curl
       # exit code) marks the container unhealthy; no credentials needed.
-      test: curl --silent --output /dev/null http://127.0.0.1:${CALIBRE_DESKTOP_HTTP_PORT}/ || exit 1
+      # Both ports are probed because two different processes answer them: the
+      # desktop page is KasmVNC, while the content server runs inside the
+      # `calibre` program itself. Probing only the desktop page reported a
+      # container healthy after the kernel killed that program (#621).
+      test: curl --silent --output /dev/null http://127.0.0.1:${CALIBRE_DESKTOP_HTTP_PORT}/ && curl --silent --output /dev/null http://127.0.0.1:${CALIBRE_GUI_WEB_HTTP_PORT}/ || exit 1
 
   calibre-web:
     <<: *limit-calibreweb
