@@ -1566,15 +1566,17 @@ run_parallel_group() {
   rm -rf "$PARALLEL_TMPDIR"
 }
 
-# The secret consumers that were already stopped before any rotation: one an
-# operator stopped (an exporter that leaks a key, say) stays stopped rather
-# than being started again by the restart below; it reads the new value from
-# its secret file when it is next started. One a rotation stops itself, such
-# as calibre, is not in this list and is started again.
+# The exporters that were already stopped before any rotation: one an
+# operator stopped (one that leaks the key it reads, #657) stays stopped
+# rather than being started again by the restart below; it reads the new
+# value from its secret file when it is next started. Calibre and
+# jDownloader2 are not in this list: they are the services being rotated,
+# whose validation needs them up. Only a definite "not running" counts, so
+# an inspect that fails still restarts the exporter onto the new value.
 CONSUMERS_STOPPED_BEFORE=()
-for consumer in qbittorrent_exporter sabnzbd_exporter calibre jdownloader2; do
+for consumer in qbittorrent_exporter sabnzbd_exporter; do
   if podman container exists "$(cname "$consumer")" 2>/dev/null &&
-    [[ "$(podman container inspect --format '{{.State.Running}}' "$(cname "$consumer")" 2>/dev/null)" != true ]]; then
+    [[ "$(podman container inspect --format '{{.State.Running}}' "$(cname "$consumer")" 2>/dev/null)" == false ]]; then
     CONSUMERS_STOPPED_BEFORE+=("$consumer")
   fi
 done
