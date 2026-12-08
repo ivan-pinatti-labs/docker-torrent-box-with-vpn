@@ -877,6 +877,16 @@ define wait_for_gluetun
 	}
 endef
 
+# Sets podman's restart on health failure on the containers the compose files
+# in $(1) just started (#608): scripts/arm-health-restart.sh says which and
+# why. Only a warning when podman refuses: the stack is up by then, and a
+# failed start here would stop `make update` before it wires the connections.
+define arm_health_restart
+RUNTIME=$(RUNTIME) CONTAINER_PREFIX=$(CONTAINER_PREFIX) VPN_PROVIDER=$(VPN_PROVIDER) \
+	./scripts/arm-health-restart.sh $$($(COMPOSE) $(1) --profile enabled config --services 2>/dev/null) || \
+	echo "WARNING: restart on health failure is not set on every container; an unhealthy one stays as it is until restarted by hand."
+endef
+
 # Blocks until vpn_mock's wg0 is up, bringing it up by hand when the image's
 # own attempt failed. On GitHub's ubuntu-26.04 runners (kernel 7.0) the
 # image's first `wg-quick up` dies on "/usr/bin/readlink: Permission denied"
@@ -1163,6 +1173,7 @@ start: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_
 	up_pid=$$!; \
 	trap 'kill $$up_pid 2>/dev/null || true' EXIT; \
 	COMPOSE_UP_PID=$$up_pid ./scripts/assert-stack-started.sh $(COMPOSE_FILES)
+	@$(call arm_health_restart,$(COMPOSE_FILES))
 	@echo "$(VPN_ON)" > $(VPN_STATE_FILE)
 
 # The password of cron_calibre_checker's read-only content server account
@@ -1185,6 +1196,7 @@ start_library: storage_guard calibre_library calibre_checker_secret permissions_
 	# cron_calibre_checker is scraped there (#578).
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_observability || $(RUNTIME) network create --internal --subnet ${OBSERVABILITY_SUBNET} $(COMPOSE_PROJECT_NAME)_observability
 	@$(COMPOSE) --file docker-compose.yml --file docker-compose-media-library.yml --profile enabled up --detach --no-recreate
+	@$(call arm_health_restart,--file docker-compose.yml --file docker-compose-media-library.yml)
 
 start_observability: storage_guard podman_userns_guard permissions_repair nginx_disabled_apps remove_legacy_log_rotator
 	@echo "Starting Observability containers..."
@@ -1193,6 +1205,7 @@ start_observability: storage_guard podman_userns_guard permissions_repair nginx_
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_services || $(RUNTIME) network create --internal --subnet ${SERVICES_SUBNET} --ip-range ${SERVICES_DYNAMIC_IP_RANGE} $(COMPOSE_PROJECT_NAME)_services
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_observability || $(RUNTIME) network create --internal --subnet ${OBSERVABILITY_SUBNET} $(COMPOSE_PROJECT_NAME)_observability
 	@$(COMPOSE) --file docker-compose-observability.yml --profile enabled up --detach
+	@$(call arm_health_restart,--file docker-compose-observability.yml)
 
 stop: stop_all
 

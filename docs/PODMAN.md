@@ -63,6 +63,33 @@ To check that a container's `userns_mode` took effect, look at `.HostConfig.IDMa
 `id` inside the container. `podman inspect --format '{{.HostConfig.UsernsMode}}'` reports `private`
 even when `keep-id` is applied, so it cannot tell.
 
+## Podman restarts a container that turns unhealthy
+
+A health check that fails only marks the container `unhealthy`; nothing else acts on it. Under
+Podman, `make start`, `make start_library` and `make start_observability` therefore set Podman's
+restart on health failure (`--health-on-failure=restart`) on every container they started that has
+a health check, through `scripts/arm-health-restart.sh`. A qBittorrent left disconnected after a
+VPN reconnect (#608) or a Calibre whose program died behind its desktop page (#621) then restarts
+on its own once its health check fails its retries.
+
+- Gluetun is left out. It restarts its own VPN when its check fails, and restarting the container
+  would leave the containers sharing its network namespace without a network (see `make
+  heal_vpn_dependents`).
+- Compose has no key for it, and podman-compose's `--podman-run-args` would pass the flag to every
+  container, where Podman refuses it on one with no health check. So it is set with `podman
+  update` on the running container; with a Podman whose `podman update` lacks
+  `--health-on-failure`, `make start` says so and goes on without it. A recreated container loses
+  it: `make start` sets it again, and so do the rotation scripts after they recreate homepage.
+- Podman runs health checks from systemd timers, so on a host without a systemd user session they
+  never run, and nothing turns unhealthy or restarts.
+- Docker has no equivalent, so there nothing restarts an unhealthy container.
+
+To see what a container does on a failed check:
+
+```shell
+podman inspect --format '{{.Config.HealthcheckOnFailureAction}}' qbittorrent
+```
+
 ## Using ports 80 and 443 with rootless Podman or rootless Docker
 
 Both runtimes in rootless mode run as your regular user, and the Linux kernel blocks unprivileged

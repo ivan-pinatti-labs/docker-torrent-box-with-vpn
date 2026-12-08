@@ -225,9 +225,21 @@ touch "${__state}/dash-first"
 run bazarr
 check "a password never starts with a dash" 0 out "bazarr          bazarr          Pw0002xxxxxxxxxxxxxx"
 
+# The whole stack, on a podman that refuses restart on health failure (#608).
+deployment
+rule '^podman update --help' 0 '      --health-on-failure string'
+rule '^podman update --health-on-failure=restart' 125 ''
+run all
+check "a refusal to set it on the recreated homepage is only a warning" 0 err \
+  "WARNING: restart on health failure is not set on homepage; run make start to set it."
+
 # The whole stack.
 deployment
+# A podman whose update can set restart on health failure (#608).
+rule '^podman update --help' 0 '      --health-on-failure string'
 run all
+check "the recreated homepage gets restart on health failure back" 0 log \
+  "podman update --health-on-failure=restart homepage"
 check "all rotates every service" 0 out \
   "Restarting secret consumers: qbittorrent_exporter sabnzbd_exporter calibre jdownloader2" \
   "Recreating homepage to load the new keys..." \

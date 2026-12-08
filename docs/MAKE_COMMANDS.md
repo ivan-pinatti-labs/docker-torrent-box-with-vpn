@@ -23,7 +23,7 @@ directly.
 
 | Target | What it does |
 | --- | --- |
-| `make start` | Starts the full stack: creates required networks, starts Gluetun and waits for it to be healthy, then starts everything else. |
+| `make start` | Starts the full stack: creates required networks, starts Gluetun and waits for it to be healthy, then starts everything else. Under Podman it then sets restart on health failure on every container with a health check but Gluetun ([PODMAN.md](PODMAN.md#podman-restarts-a-container-that-turns-unhealthy)). |
 | `make start_library` | Starts only the Media Library containers (`docker-compose-media-library.yml`). |
 | `make start_observability` | Starts only the observability stack (Prometheus, Loki, Grafana, Alloy, exporters). |
 | `make stop` / `make stop_all` | Stops all containers without removing them. Stopped containers keep their names, so this does not free them for a second checkout or a `CONTAINER_PREFIX` change; that takes `make down` (see the `CONTAINER_PREFIX` notes in `.env.example`). |

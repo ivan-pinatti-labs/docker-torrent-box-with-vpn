@@ -1,8 +1,18 @@
 """Container health: all enabled services must be running with no restart loops."""
 
+import shutil
+import subprocess
+
 import pytest
 
-from conftest import SERVICES, skip_if_disabled, skip_if_not_running, wait_for_healthy
+from conftest import (
+    SERVICES,
+    container_name,
+    env,
+    skip_if_disabled,
+    skip_if_not_running,
+    wait_for_healthy,
+)
 
 pytestmark = pytest.mark.containers
 
@@ -64,10 +74,55 @@ def test_no_restart_loop(service_name, running_containers):
     )
 
 
+def _podman_updates_health_on_failure() -> bool:
+    """Whether this podman can set restart on health failure on a running container."""
+    if shutil.which("podman") is None:
+        return False
+    result = subprocess.run(  # nosec B607 - podman is a trusted, fixed CLI in this stack
+        ["podman", "update", "--help"], capture_output=True, text=True, check=False
+    )
+    return "--health-on-failure" in result.stdout
+
+
+@pytest.mark.parametrize("service_name", list(SERVICES.keys()))
+def test_unhealthy_container_gets_restarted(service_name, running_containers):
+    """podman restarts a container that turns unhealthy (#608).
+
+    `make start` sets it on every container with a health check, through
+    scripts/arm-health-restart.sh, except the VPN container: gluetun restarts
+    its own VPN, and restarting the container would leave the ones sharing its
+    network namespace without a network.
+    """
+    if not _podman_updates_health_on_failure():
+        pytest.skip(
+            "this podman cannot set restart on health failure on a running container"
+        )
+    skip_if_disabled(service_name)
+    skip_if_not_running(service_name, running_containers)
+    result = subprocess.run(  # nosec B607 - podman is a trusted, fixed CLI in this stack
+        [
+            "podman",
+            "container",
+            "inspect",
+            "--format",
+            "{{if .Config.Healthcheck}}{{.Config.HealthcheckOnFailureAction}}{{end}}",
+            container_name(service_name),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    action = result.stdout.strip()
+    if not action:
+        pytest.skip(f"Container '{service_name}' has no healthcheck defined")
+    expected = "none" if service_name == env("VPN_PROVIDER", "gluetun") else "restart"
+    assert action == expected, (
+        f"Container '{service_name}' acts on a failed health check with '{action}', expected '{expected}'"
+    )
+
+
 def test_vpn_container_running(running_containers):
     """VPN container must be running when its profile is enabled."""
-    from conftest import env
-
     vpn_provider = env("VPN_PROVIDER", "gluetun")
     vpn_profile = f"{vpn_provider.upper()}_PROFILE"
     if env(vpn_profile, "disabled").lower() != "enabled":
