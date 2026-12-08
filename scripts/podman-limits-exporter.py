@@ -233,7 +233,13 @@ def build_metrics() -> tuple[bytes, bool]:
     # running containers would drop it from most scrapes, the very container
     # Container Restarting is for. The listing's Restarts is RestartCount
     # (measured on podman 5.7, for a running and an exited container).
-    for c in podman_get("/v4.0.0/libpod/containers/json?all=true"):
+    try:
+        everyone = podman_get("/v4.0.0/libpod/containers/json?all=true")
+    except Exception:
+        # The limits above are still worth serving; the body is incomplete,
+        # so it is not cached and the next scrape asks again.
+        everyone, complete = [], False
+    for c in everyone:
         cid = c.get("Id", "")
         names = c.get("Names") or [cid[:12]]
         name = names[0].lstrip("/")

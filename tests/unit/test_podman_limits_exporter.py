@@ -171,6 +171,25 @@ def test_build_metrics(exporter, podman_api):
     assert complete is False
 
 
+def test_build_metrics_keeps_the_limits_when_the_full_listing_fails(
+    exporter, podman_api
+):
+    podman_api["/v4.0.0/libpod/containers/json?all=false"] = [
+        {"Id": "aaaa", "Names": ["sonarr"]}
+    ]
+    podman_api["/v4.0.0/libpod/containers/aaaa/json"] = {
+        "HostConfig": {"NanoCpus": 1_000_000_000}
+    }
+    podman_api["/v4.0.0/libpod/containers/json?all=true"] = OSError("socket closed")
+    body, complete = exporter.build_metrics()
+    lines = body.decode().splitlines()
+    assert 'podman_container_cpu_limit_vcpus{name="sonarr"} 1.0000' in lines
+    assert not [
+        line for line in lines if line.startswith("podman_container_restarts_total{")
+    ]
+    assert complete is False
+
+
 def test_build_metrics_is_complete_when_every_lookup_succeeds(exporter, podman_api):
     podman_api["/v4.0.0/libpod/containers/json?all=false"] = [
         {"Id": "aaaa", "Names": ["sonarr"]}
