@@ -1,11 +1,15 @@
 """Container health: all enabled services must be running with no restart loops."""
 
+import os
 import shutil
 import subprocess
+import time
+import uuid
 
 import pytest
 
 from conftest import (
+    REPO_ROOT,
     SERVICES,
     container_name,
     env,
@@ -84,21 +88,8 @@ def _podman_updates_health_on_failure() -> bool:
     return "--health-on-failure" in result.stdout
 
 
-@pytest.mark.parametrize("service_name", list(SERVICES.keys()))
-def test_unhealthy_container_gets_restarted(service_name, running_containers):
-    """podman restarts a container that turns unhealthy (#608).
-
-    `make start` sets it on every container with a health check, through
-    scripts/arm-health-restart.sh, except the VPN container: gluetun restarts
-    its own VPN, and restarting the container would leave the ones sharing its
-    network namespace without a network.
-    """
-    if not _podman_updates_health_on_failure():
-        pytest.skip(
-            "this podman cannot set restart on health failure on a running container"
-        )
-    skip_if_disabled(service_name)
-    skip_if_not_running(service_name, running_containers)
+def _health_on_failure_action(name: str) -> str:
+    """A container's action on a failed health check, empty without a health check."""
     result = subprocess.run(  # nosec B607 - podman is a trusted, fixed CLI in this stack
         [
             "podman",
@@ -106,19 +97,138 @@ def test_unhealthy_container_gets_restarted(service_name, running_containers):
             "inspect",
             "--format",
             "{{if .Config.Healthcheck}}{{.Config.HealthcheckOnFailureAction}}{{end}}",
-            container_name(service_name),
+            name,
         ],
         capture_output=True,
         text=True,
         check=True,
     )
-    action = result.stdout.strip()
+    return result.stdout.strip()
+
+
+needs_health_on_failure = pytest.mark.skipif(
+    not _podman_updates_health_on_failure(),
+    reason="this podman cannot set restart on health failure on a running container",
+)
+
+
+@needs_health_on_failure
+@pytest.mark.parametrize("service_name", list(SERVICES.keys()))
+def test_unhealthy_container_gets_restarted(service_name, running_containers):
+    """podman restarts a container that turns unhealthy (#608).
+
+    `make start` sets it on every container with a health check, through
+    scripts/arm-health-restart.sh.
+    """
+    skip_if_disabled(service_name)
+    skip_if_not_running(service_name, running_containers)
+    action = _health_on_failure_action(container_name(service_name))
     if not action:
         pytest.skip(f"Container '{service_name}' has no healthcheck defined")
-    expected = "none" if service_name == env("VPN_PROVIDER", "gluetun") else "restart"
-    assert action == expected, (
-        f"Container '{service_name}' acts on a failed health check with '{action}', expected '{expected}'"
+    assert action == "restart", (
+        f"Container '{service_name}' acts on a failed health check with '{action}', expected 'restart'"
     )
+
+
+@needs_health_on_failure
+def test_vpn_container_is_not_restarted_on_health_failure(running_containers):
+    """Gluetun keeps no action on a failed health check.
+
+    It restarts its own VPN, and restarting the container would leave the
+    containers sharing its network namespace without a network.
+    """
+    vpn_provider = env("VPN_PROVIDER", "gluetun")
+    skip_if_not_running(vpn_provider, running_containers)
+    assert _health_on_failure_action(container_name(vpn_provider)) == "none"
+
+
+def _restart_count(name: str) -> str:
+    return subprocess.run(  # nosec B607 - podman is a trusted, fixed CLI in this stack
+        ["podman", "container", "inspect", "--format", "{{.RestartCount}}", name],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+
+
+@needs_health_on_failure
+def test_a_failed_health_check_restarts_the_container(running_containers):
+    """The action takes effect: a container the script armed gets restarted.
+
+    A throwaway container from the VPN image (alpine, so it has `sleep` and
+    `false`, and it is already pulled), with no network, labeled with a
+    compose project of its own and given a health check that always fails.
+    Whatever schedules health checks here (systemd's timers on a host, the
+    nested image's ticker in CI) runs it, and podman restarts the container.
+    """
+    vpn_provider = env("VPN_PROVIDER", "gluetun")
+    skip_if_not_running(vpn_provider, running_containers)
+    image = subprocess.run(  # nosec B607 - podman is a trusted, fixed CLI in this stack
+        [
+            "podman",
+            "container",
+            "inspect",
+            "--format",
+            "{{.ImageName}}",
+            container_name(vpn_provider),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    project = f"arm-probe-{uuid.uuid4().hex[:8]}"
+    name = f"{project}-sleeper"
+    subprocess.run(  # nosec B607 - podman is a trusted, fixed CLI in this stack
+        [
+            "podman",
+            "run",
+            "--detach",
+            "--name",
+            name,
+            "--network",
+            "none",
+            "--label",
+            f"com.docker.compose.project={project}",
+            "--health-cmd",
+            "false",
+            "--health-interval",
+            "5s",
+            "--health-retries",
+            "1",
+            "--entrypoint",
+            "sleep",
+            image,
+            "600",
+        ],
+        capture_output=True,
+        check=True,
+    )
+    try:
+        subprocess.run(  # nosec B603 - the repository's own script, fixed arguments
+            [str(REPO_ROOT / "scripts" / "arm-health-restart.sh"), name],
+            cwd=REPO_ROOT,
+            env={
+                **os.environ,
+                "RUNTIME": "podman",
+                "CONTAINER_PREFIX": "",
+                "COMPOSE_PROJECT_NAME": project,
+            },
+            capture_output=True,
+            check=True,
+        )
+        assert _health_on_failure_action(name) == "restart"
+        restarts = _restart_count(name)
+        deadline = time.time() + 120
+        while restarts in ("", "0") and time.time() < deadline:
+            time.sleep(5)
+            restarts = _restart_count(name)
+        assert restarts not in ("", "0"), (
+            f"'{name}' failed every health check for 120s and was never restarted"
+        )
+    finally:
+        subprocess.run(  # nosec B607 - podman is a trusted, fixed CLI in this stack
+            ["podman", "rm", "--force", name], capture_output=True, check=False
+        )
 
 
 def test_vpn_container_running(running_containers):

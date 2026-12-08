@@ -6,11 +6,10 @@
 #
 # Sets podman's restart on health failure on the running container of each
 # service that has a health check, so a container that turns unhealthy is
-# restarted rather than left broken until someone notices: a qBittorrent left
-# disconnected after a VPN reconnect (#608), a Calibre whose program died
-# behind a desktop page that still answers (#621). `make start` runs this
-# after every `compose up`, with the enabled services, and the rotation
-# scripts run it for homepage after they recreate it.
+# restarted rather than left broken until someone notices, such as a
+# qBittorrent left disconnected after a VPN reconnect (#608). `make start`
+# runs this after every `compose up`, with the enabled services, and the
+# rotation scripts run it for homepage after they recreate it.
 #
 # It is set with `podman update` on the running container because compose
 # has no key for it, and podman-compose's --podman-run-args would pass the
@@ -29,9 +28,12 @@
 #   once, not an error.
 # - A service whose container does not exist, has no health check, or
 #   already has it.
+# - A container of another compose project: a second checkout whose
+#   containers would take the same names never changes this one's.
 #
 # Containers are named ${CONTAINER_PREFIX}<service>, as heal_vpn_dependents
-# names them. Exits 1 when podman refused to set it on a container, after
+# names them, and the project is COMPOSE_PROJECT_NAME, else the one .env
+# sets, else the checkout's folder name, as compose takes it. Exits 1 when podman refused to set it on a container, after
 # trying every other one; the caller decides whether that stops it.
 set -o nounset
 set -o pipefail
@@ -55,11 +57,21 @@ if [[ "${runtime}" != podman ]]; then
   exit 0
 fi
 
-if ! podman update --help 2>/dev/null | grep --quiet -- '--health-on-failure'; then
+# Read whole before the search: grep --quiet in a pipe stops reading at the
+# match, and under pipefail the broken pipe podman then writes into reads as
+# no match.
+help="$(podman update --help 2>/dev/null)"
+if [[ "${help}" != *--health-on-failure* ]]; then
   echo "Restart on health failure: this podman cannot set it on a running container (podman update has no --health-on-failure), so nothing restarts an unhealthy container."
   exit 0
 fi
 
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+project="${COMPOSE_PROJECT_NAME:-}"
+if [[ -z "${project}" && -f "${repo_root}/.env" ]]; then
+  project="$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "${repo_root}/.env" | head -1 | tr -d '"')"
+fi
+[[ -n "${project}" ]] || project="$(basename "${repo_root}")"
 prefix="${CONTAINER_PREFIX:-}"
 vpn="${VPN_PROVIDER:-gluetun}"
 armed=()
@@ -67,12 +79,13 @@ refused=()
 for service in "$@"; do
   [[ "${service}" == "${vpn}" ]] && continue
   container="${prefix}${service}"
-  # Empty when the container has no health check, and the inspect fails when
-  # there is no such container.
-  if ! action="$(podman container inspect --format '{{if .Config.Healthcheck}}{{.Config.HealthcheckOnFailureAction}}{{end}}' "${container}" 2>/dev/null)"; then
+  # <project>|<action>, the action empty when the container has no health
+  # check; the inspect fails when there is no such container.
+  if ! found="$(podman container inspect --format '{{index .Config.Labels "com.docker.compose.project"}}|{{if .Config.Healthcheck}}{{.Config.HealthcheckOnFailureAction}}{{end}}' "${container}" 2>/dev/null)"; then
     continue
   fi
-  if [[ -z "${action}" || "${action}" == restart ]]; then
+  action="${found##*|}"
+  if [[ "${found%|*}" != "${project}" || -z "${action}" || "${action}" == restart ]]; then
     continue
   fi
   if podman update --health-on-failure=restart "${container}" >/dev/null; then

@@ -69,8 +69,8 @@ A health check that fails only marks the container `unhealthy`; nothing else act
 Podman, `make start`, `make start_library` and `make start_observability` therefore set Podman's
 restart on health failure (`--health-on-failure=restart`) on every container they started that has
 a health check, through `scripts/arm-health-restart.sh`. A qBittorrent left disconnected after a
-VPN reconnect (#608) or a Calibre whose program died behind its desktop page (#621) then restarts
-on its own once its health check fails its retries.
+VPN reconnect (#608) then restarts on its own once its health check fails its retries. A
+container is only restarted for what its own health check detects.
 
 - Gluetun is left out. It restarts its own VPN when its check fails, and restarting the container
   would leave the containers sharing its network namespace without a network (see `make
@@ -80,8 +80,12 @@ on its own once its health check fails its retries.
   update` on the running container; with a Podman whose `podman update` lacks
   `--health-on-failure`, `make start` says so and goes on without it. A recreated container loses
   it: `make start` sets it again, and so do the rotation scripts after they recreate homepage.
-- Podman runs health checks from systemd timers, so on a host without a systemd user session they
-  never run, and nothing turns unhealthy or restarts.
+  After `make rotate_certificate`'s recreate, run `make start` (it recreates nothing).
+- Only a container of this checkout's compose project is changed, so a second checkout whose
+  containers would take the same names never changes the first one's.
+- Podman schedules health checks with systemd timers. Without a systemd user session nothing runs
+  them, so nothing turns unhealthy or restarts, unless something else runs them, as the nested
+  test stack's health ticker does ([TESTING.md](TESTING.md)).
 - Docker has no equivalent, so there nothing restarts an unhealthy container.
 
 To see what a container does on a failed check:

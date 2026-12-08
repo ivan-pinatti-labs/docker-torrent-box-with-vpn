@@ -6,11 +6,13 @@
 # in one of them: `make coverage` runs this file under kcov and fails below
 # 100%.
 #
-# podman is a stub keeping one file per container under c/, holding its
-# restart on health failure action, `none` until set, or nothing for a
-# container with no health check. `update --help` lists --health-on-failure
-# unless the file old-podman exists, and `update` refuses a container listed
-# under refuse/. Every call is logged.
+# The script runs through a symlink in a scratch repository, so the .env it
+# reads and the folder name it falls back to are the test's own. podman is a
+# stub keeping one file per container under c/, holding
+# <compose project>|<action>: its restart on health failure action, `none`
+# until set, or nothing for a container with no health check. `update --help`
+# lists --health-on-failure unless the file old-podman exists, and `update`
+# refuses a container listed under refuse/. Every call is logged.
 
 set -o errexit
 set -o pipefail
@@ -24,15 +26,17 @@ __failures=0
 __bin="${__scratch}/bin"
 __bare="${__scratch}/bare"
 __state="${__scratch}/state"
+__repo="${__scratch}/checkout"
 # The Makefile and the rotation scripts pass these; a test sets its own.
-unset RUNTIME CONTAINER_PREFIX VPN_PROVIDER
+unset RUNTIME CONTAINER_PREFIX VPN_PROVIDER COMPOSE_PROJECT_NAME
 
-mkdir -p "${__bin}" "${__bare}"
-ln -s "$(command -v grep)" "${__bin}/grep"
-# The stub reads its state with cat; the script itself needs only grep.
-ln -s "$(command -v cat)" "${__bin}/cat"
+mkdir -p "${__bin}" "${__bare}" "${__repo}/scripts"
+ln -s "${__script}" "${__repo}/scripts/arm-health-restart.sh"
+for tool in basename cat dirname grep head sed tr; do
+  ln -s "$(command -v "${tool}")" "${__bin}/${tool}"
+done
 ln -s "$(command -v grep)" "${__bare}/grep"
-cat >"${__bin}/podman" <<EOF
+cat >"${__bin}/podman" <<STUB
 #!${__bash}
 state='${__state}'
 echo "podman \$*" >>"\${state}/log"
@@ -40,6 +44,8 @@ case "\${1} \${2}" in
 "update --help")
   [[ -e "\${state}/old-podman" ]] || echo "      --health-on-failure string   action to take once the container turns unhealthy"
   echo "      --memory string              Memory limit"
+  # Far more than a pipe holds, after the flag, as a long help could be.
+  [[ ! -e "\${state}/long-help" ]] || head -c 300000 /dev/zero | tr '\\0' x
   ;;
 "container inspect")
   [[ -f "\${state}/c/\${5}" ]] || { echo "Error: no such container \${5}" >&2; exit 125; }
@@ -50,28 +56,38 @@ update\ --health-on-failure=*)
     echo "Error: cannot update \${3}" >&2
     exit 125
   fi
-  echo "\${2#--health-on-failure=}" >"\${state}/c/\${3}"
+  found="\$(cat "\${state}/c/\${3}")"
+  echo "\${found%|*}|\${2#--health-on-failure=}" >"\${state}/c/\${3}"
   ;;
 *) exit 1 ;;
 esac
-EOF
+STUB
 chmod +x "${__bin}/podman"
 
-# Resets the stub's state. Arguments are <container>=<action>, an empty
-# action for a container with no health check.
+# Resets the stub's state, and the checkout's .env to name the project
+# `stack`. Arguments are <container>=<action>, an empty action for a
+# container with no health check, each in the compose project `stack` unless
+# it ends in @<project>.
 fresh() {
   rm -rf "${__state}"
+  echo 'COMPOSE_PROJECT_NAME="stack"' >"${__repo}/.env"
   mkdir -p "${__state}/c" "${__state}/refuse"
   : >"${__state}/log"
-  local pair
+  local pair action project
   for pair in "$@"; do
-    printf '%s' "${pair#*=}" >"${__state}/c/${pair%%=*}"
+    action="${pair#*=}"
+    project=stack
+    if [[ "${action}" == *@* ]]; then
+      project="${action#*@}"
+      action="${action%@*}"
+    fi
+    printf '%s|%s' "${project}" "${action}" >"${__state}/c/${pair%%=*}"
   done
 }
 
 run() {
   __status=0
-  PATH="${__bin}" "${__bash}" "${__script}" "$@" \
+  PATH="${__bin}" "${__bash}" "${__repo}/scripts/arm-health-restart.sh" "$@" \
     </dev/null >"${__scratch}/out" 2>"${__scratch}/err" || __status=$?
 }
 
@@ -176,6 +192,30 @@ touch "${__state}/refuse/qbittorrent"
 RUNTIME=podman run qbittorrent calibre
 check "a refusal is an error" 1 err "WARNING: podman refused restart on health failure for: qbittorrent"
 check "after the others are set" 1 calibre "restart"
+
+fresh qbittorrent=none
+touch "${__state}/long-help"
+RUNTIME=podman run qbittorrent
+check "a help text longer than a pipe still finds the flag" 0 qbittorrent "restart"
+
+fresh qbittorrent=none@other calibre=none
+RUNTIME=podman run qbittorrent calibre
+refute "a container of another compose project is left alone" log "update --health-on-failure=restart qbittorrent"
+check "while this project's is set" 0 calibre "restart"
+
+fresh qbittorrent=none@exported
+COMPOSE_PROJECT_NAME=exported RUNTIME=podman run qbittorrent
+check "COMPOSE_PROJECT_NAME wins over .env" 0 qbittorrent "exported|restart"
+
+fresh qbittorrent=none@checkout
+echo "CONTAINER_PREFIX=" >"${__repo}/.env"
+RUNTIME=podman run qbittorrent
+check "an .env without the project falls back to the folder name" 0 qbittorrent "checkout|restart"
+
+fresh qbittorrent=none@checkout
+rm "${__repo}/.env"
+RUNTIME=podman run qbittorrent
+check "and so does no .env" 0 qbittorrent "checkout|restart"
 
 if [[ "${__failures}" -gt 0 ]]; then
   echo "${__failures} failed" >&2

@@ -228,6 +228,7 @@ check "a password never starts with a dash" 0 out "bazarr          bazarr       
 # The whole stack, on a podman that refuses restart on health failure (#608).
 deployment
 rule '^podman update --help' 0 '      --health-on-failure string'
+rule 'com.docker.compose.project.* homepage$' 0 "${COMPOSE_PROJECT_NAME:-repo}|none"
 rule '^podman update --health-on-failure=restart' 125 ''
 run all
 check "a refusal to set it on the recreated homepage is only a warning" 0 err \
@@ -237,6 +238,7 @@ check "a refusal to set it on the recreated homepage is only a warning" 0 err \
 deployment
 # A podman whose update can set restart on health failure (#608).
 rule '^podman update --help' 0 '      --health-on-failure string'
+rule 'com.docker.compose.project.* homepage$' 0 "${COMPOSE_PROJECT_NAME:-repo}|none"
 run all
 check "the recreated homepage gets restart on health failure back" 0 log \
   "podman update --health-on-failure=restart homepage"

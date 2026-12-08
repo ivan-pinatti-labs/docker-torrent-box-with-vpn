@@ -169,6 +169,7 @@ check "rejects an unknown target" 1 err "Unknown target: everything"
 # The whole stack, on a podman that refuses restart on health failure (#608).
 deployment
 rule '^podman update --help' 0 '      --health-on-failure string'
+rule 'com.docker.compose.project.* homepage$' 0 "${COMPOSE_PROJECT_NAME:-repo}|none"
 rule '^podman update --health-on-failure=restart' 125 ''
 run all
 check "all rotates every service" 0 out \
