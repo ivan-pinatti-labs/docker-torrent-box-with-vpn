@@ -1681,10 +1681,10 @@ if [[ ${#RESTART_CONSUMERS[@]} -gt 0 ]]; then
       running=$(podman container inspect --format '{{.State.Running}}' "$(cname "$consumer")" 2>/dev/null) || running=""
       if [[ "$running" == false ]]; then
         echo ""
-        echo "Leaving ${consumer} stopped; it reads the new value when next started."
+        echo "Leaving $(cname "$consumer") stopped; it reads the new value when next started."
         continue
       elif [[ "$running" != true ]]; then
-        echo "WARNING: could not tell whether ${consumer} runs, so it was not restarted; restart it to load the new value." >&2
+        echo "WARNING: could not tell whether $(cname "$consumer") runs, so it was not restarted; restart it to load the new value." >&2
         continue
       fi
     fi

@@ -414,6 +414,23 @@ check "an exporter whose state cannot be read is named" 0 err \
   "WARNING: could not tell whether sabnzbd_exporter runs, so it was not restarted; restart it to load the new value."
 refute "and not restarted" log "podman restart sabnzbd_exporter"
 
+# Both messages give the name podman knows, prefix included, so the restart
+# the warning asks for works as printed.
+deployment
+sed -i 's/^CONTAINER_PREFIX=$/CONTAINER_PREFIX=live-/' "${__repo}/.env"
+containers "${__prefixed[@]}"
+stopped live-sabnzbd_exporter
+run sabnzbd
+check "a stopped exporter is named with its prefix" 0 out "Leaving live-sabnzbd_exporter stopped; it reads the new value when next started."
+
+deployment
+sed -i 's/^CONTAINER_PREFIX=$/CONTAINER_PREFIX=live-/' "${__repo}/.env"
+containers "${__prefixed[@]}"
+rule '^podman container inspect --format \{\{.State.Running\}\} live-sabnzbd_exporter$' 125 ""
+run sabnzbd
+check "an unreadable exporter is named with its prefix" 0 err \
+  "WARNING: could not tell whether live-sabnzbd_exporter runs, so it was not restarted; restart it to load the new value."
+
 # qBittorrent that cannot be rotated.
 deployment
 sql configs/sonarr/config/sonarr.db "DELETE FROM DownloadClients"

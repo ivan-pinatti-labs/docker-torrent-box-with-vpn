@@ -276,11 +276,13 @@ alphabetical by service.
   scrape (#657), into the container log and, under podman's journald log
   driver, the host journal. A deployment that ran it with
   `SABNZBD_EXPORTER_PROFILE=enabled` should rotate SABnzbd's key with
-  `make rotate_passwords SERVICE=sabnzbd`. Stop the exporter first and rotate
-  right away; the rotation leaves a stopped exporter stopped, so the new key
-  is not logged. One kept running until an image with the fix
-  (msroest/sabnzbd_exporter#38) is out should rotate after that upgrade,
-  since it would log the new key too.
+  `make rotate_passwords SERVICE=sabnzbd`. Stop the exporter, set
+  `SABNZBD_EXPORTER_PROFILE=disabled` in `.env` and rotate right away: the
+  rotation leaves a stopped exporter stopped, and the profile keeps
+  `make start` from starting it again with the new key. Turn it back on only
+  with an image that has the fix (msroest/sabnzbd_exporter#38). One kept
+  running until then should rotate after that upgrade, since it would log
+  the new key too.
 - **Servarr apps** (Lidarr, Prowlarr, Radarr, Sonarr, Whisparr):
   the new login password is set through each app's host config API, which
   hashes it internally.
@@ -308,8 +310,10 @@ restarted only if they run at that moment, checked after the rotation:
   reads the new value when next started.
 - If podman cannot tell whether one runs, it is not restarted and a warning
   goes to stderr ("could not tell whether sabnzbd_exporter runs"). Restart
-  it by hand (`podman restart <name>`) if it runs, or it keeps the old value
-  and its scrapes fail.
+  it by hand if it runs, or it keeps the old value and its scrapes fail.
+  Both messages give the container's own name, `CONTAINER_PREFIX` included
+  (`live-sabnzbd_exporter` with `CONTAINER_PREFIX=live-`), so
+  `podman restart` takes the name as printed.
 
 The summary table prints the new passwords **in full**: the apps store only
 hashes, so the table is the single opportunity to record them. Save them in
