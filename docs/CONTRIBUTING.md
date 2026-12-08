@@ -46,7 +46,9 @@ Pull requests from forks go through the same stages, with three differences:
   repository and open the pull request from there instead; your commits, and
   your name on them, carry over. A branch here runs its own workflows with
   the repository's secrets, which is why that read comes first, and why a
-  push to your fork after it is not picked up on its own.
+  push to your fork after it is not picked up on its own. For a fix needed
+  after the handoff, push it to your fork and post its SHA on the new pull
+  request; a maintainer reads it and moves the branch here to it.
 - You cannot start the suite yourself, so say in the pull request when your
   change has settled and a maintainer will comment for you.
 
@@ -181,10 +183,10 @@ changes upstream.
 
 - 2 spaces for indentation rather than tabs
 - Leave file modes alone: only scripts carry the executable bit. An editor or
-  a copy from another filesystem can set it on anything, and `git diff` then
-  shows `old mode 100644` and `new mode 100755` on that file; set it back
-  with `chmod -x <file>` and `git add --chmod=-x -- <file>`, which fix the
-  file and the index alike, even in a clone with `core.fileMode=false`
+  a copy from another filesystem can set it on anything. Before committing,
+  `git diff --cached --summary` lists a staged `mode change 100644 => 100755`;
+  undo one with `chmod -x <file>` and `git update-index --chmod=-x -- <file>`,
+  which fix the file and the index without staging anything else
 - Use `make sanity_fast` for the normal local validation path
 - Use `make sanity_full` before pushing. The pre-commit gitleaks hook only sees
   the staged diff, while the pre-push pass scans the full git history. See
