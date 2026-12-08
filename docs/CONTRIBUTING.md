@@ -60,9 +60,8 @@ declining it, then resolve the conversation. Branch protection blocks the
 merge on any unresolved conversation whatever the checks say, so a fix
 pushed without that leaves the pull request waiting until someone resolves
 it. When CodeRabbit answers your reply with a follow up, settle that too
-before resolving. On a pull request a maintainer
-opened for you, only they can resolve a conversation, so reply and leave the
-resolving to them.
+before resolving. On a pull request a maintainer opened for you, only they
+can resolve a conversation, so reply and leave the resolving to them.
 
 ### The detail
 
