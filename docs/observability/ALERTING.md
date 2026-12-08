@@ -124,9 +124,9 @@ catch what that leaves:
   exporter lists every container, running or not, because one in a restart loop is exited
   between restarts most of the time. It counts only containers the exporter still lists, by
   ID, so a container removed or replaced under the same name, such as after `make update`,
-  leaves its old restarts behind. Restarts before the
-  exporter first lists a container are not counted; one that stops restarting has recovered,
-  and one that goes on is counted from then.
+  leaves its old restarts behind. Restarts before the exporter first lists a container are
+  not counted; one that stops restarting has recovered, and one that goes on is counted from
+  then.
 
 Container Unhealthy reads `podman_exporter` and Container Restarting `podman_limits_exporter`,
 so each sees no data without its exporter, which is OK: on Docker nothing in the stack reports

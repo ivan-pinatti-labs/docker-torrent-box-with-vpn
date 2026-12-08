@@ -106,7 +106,7 @@ def test_podman_get_refuses_a_reply_without_a_status(exporter, monkeypatch):
 def test_build_metrics_leaves_out_a_container_removed_since_the_listing(
     exporter, podman_api
 ):
-    podman_api["/v4.0.0/libpod/containers/json?all=false"] = [
+    podman_api["/v4.0.0/libpod/containers/json?all=true"] = [
         {"Id": "gone", "Names": ["gone"]}
     ]
     podman_api["/v4.0.0/libpod/containers/gone/json"] = Status(
@@ -118,24 +118,22 @@ def test_build_metrics_leaves_out_a_container_removed_since_the_listing(
 
 
 def test_build_metrics(exporter, podman_api):
-    listing = "/v4.0.0/libpod/containers/json?all=false"
-    podman_api[listing] = [
-        {"Id": "aaaa", "Names": ["/sonarr"]},
-        {"Id": "bbbbbbbbbbbbbbbb", "Names": []},
-        {"Id": "cccc", "Names": ["broken"]},
-        {"Id": "dddd", "Names": ["unlimited"]},
+    # One listing of every container: the limits come from the running ones,
+    # the restart counter from all of them, one exited between restarts
+    # included (#608).
+    podman_api["/v4.0.0/libpod/containers/json?all=true"] = [
+        {"Id": "aaaa", "Names": ["/sonarr"], "State": "running", "Restarts": 3},
+        {"Id": "bbbbbbbbbbbbbbbb", "Names": [], "State": "running", "Restarts": 0},
+        {"Id": "cccc", "Names": ["broken"], "State": "running", "Restarts": 0},
+        {"Id": "dddd", "Names": ["unlimited"], "State": "running", "Restarts": 0},
+        {"Id": "eeee", "Names": ["looping"], "State": "exited", "Restarts": 4},
+        # A podman whose listing carries no Restarts reports no counter, not 0.
+        {"Id": "ffff", "Names": ["unknown"], "State": "running"},
     ]
     podman_api["/v4.0.0/libpod/containers/aaaa/json"] = {
         "HostConfig": {"NanoCpus": 1_500_000_000, "PidsLimit": 512},
     }
-    # The restart counter comes from the listing of every container, the
-    # running ones and one exited between restarts (#608).
-    podman_api["/v4.0.0/libpod/containers/json?all=true"] = [
-        {"Id": "aaaa", "Names": ["/sonarr"], "State": "running", "Restarts": 3},
-        {"Id": "bbbbbbbbbbbbbbbb", "Names": [], "State": "running"},
-        {"Id": "dddd", "Names": ["unlimited"], "State": "running", "Restarts": 0},
-        {"Id": "eeee", "Names": ["looping"], "State": "exited", "Restarts": 4},
-    ]
+    podman_api["/v4.0.0/libpod/containers/ffff/json"] = {}
     podman_api["/v4.0.0/libpod/containers/bbbbbbbbbbbbbbbb/json"] = {
         "HostConfig": {"NanoCpus": 250_000_000, "PidsLimit": 0}
     }
@@ -165,33 +163,20 @@ def test_build_metrics(exporter, podman_api):
         'podman_container_restarts_total{id="bbbbbbbbbbbb",name="bbbbbbbbbbbb"} 0'
         in lines
     )
-    # A failed lookup leaves the container out rather than reporting 0, which
-    # the gauges use for "unlimited", and marks the body incomplete.
-    assert not [line for line in lines if 'name="broken"' in line]
-    assert complete is False
-
-
-def test_build_metrics_keeps_the_limits_when_the_full_listing_fails(
-    exporter, podman_api
-):
-    podman_api["/v4.0.0/libpod/containers/json?all=false"] = [
-        {"Id": "aaaa", "Names": ["sonarr"]}
-    ]
-    podman_api["/v4.0.0/libpod/containers/aaaa/json"] = {
-        "HostConfig": {"NanoCpus": 1_000_000_000}
-    }
-    podman_api["/v4.0.0/libpod/containers/json?all=true"] = OSError("socket closed")
-    body, complete = exporter.build_metrics()
-    lines = body.decode().splitlines()
-    assert 'podman_container_cpu_limit_vcpus{name="sonarr"} 1.0000' in lines
+    assert 'podman_container_cpu_limit_vcpus{name="unknown"} 0.0000' in lines
+    assert not [line for line in lines if 'restarts_total{id="ffff"' in line]
+    # A failed lookup leaves the container's limits out rather than reporting
+    # 0, which the gauges use for "unlimited", and marks the body incomplete.
     assert not [
-        line for line in lines if line.startswith("podman_container_restarts_total{")
+        line
+        for line in lines
+        if 'name="broken"' in line and "restarts_total" not in line
     ]
     assert complete is False
 
 
 def test_build_metrics_is_complete_when_every_lookup_succeeds(exporter, podman_api):
-    podman_api["/v4.0.0/libpod/containers/json?all=false"] = [
+    podman_api["/v4.0.0/libpod/containers/json?all=true"] = [
         {"Id": "aaaa", "Names": ["sonarr"]}
     ]
     podman_api["/v4.0.0/libpod/containers/aaaa/json"] = {}
@@ -240,7 +225,7 @@ def test_build_metrics_reads_swap_from_the_cgroup(
     scope.mkdir(parents=True)
     (scope / "memory.swap.current").write_text("2048\n")
     (scope / "memory.swap.max").write_text("536870912\n")
-    podman_api["/v4.0.0/libpod/containers/json?all=false"] = [
+    podman_api["/v4.0.0/libpod/containers/json?all=true"] = [
         {"Id": "aaaa", "Names": ["sonarr"]},
         {"Id": "bbbb", "Names": ["gone"]},
     ]
@@ -440,7 +425,7 @@ def test_build_metrics_reports_the_memory_footprint(
     (_cgroup(tmp_path / "user" / "ffff", cached) / "memory.swap.current").write_text(
         f"{2 * MIB}\n"
     )
-    podman_api["/v4.0.0/libpod/containers/json?all=false"] = [
+    podman_api["/v4.0.0/libpod/containers/json?all=true"] = [
         {"Id": "aaaa", "Names": ["prometheus"]},
         {"Id": "bbbb", "Names": ["gone"]},
         {"Id": "cccc", "Names": ["pathless"]},

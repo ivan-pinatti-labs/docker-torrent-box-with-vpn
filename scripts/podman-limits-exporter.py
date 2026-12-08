@@ -152,13 +152,21 @@ def read_unreclaimable(directory: Path | None) -> int | None:
 
 
 def build_metrics() -> tuple[bytes, bool]:
-    """The metrics body, and whether every container's details were read.
+    """The metrics body, and whether every running container's details were read.
 
     A container whose detail lookup fails is left out of this body rather than
     reported with limits of 0, which the gauges use for "unlimited"; the caller
-    does not cache an incomplete body, so the next scrape asks again.
+    does not cache an incomplete body, so the next scrape asks again. The
+    restart counter covers every container, the limits the running ones.
     """
-    containers = podman_get("/v4.0.0/libpod/containers/json?all=false")
+    # One listing of every container, not only the running ones: a container
+    # in a restart loop spends most of its time exited between restarts, so
+    # a listing of running containers would drop it from most scrapes, the
+    # very container Container Restarting is for. The limits below come from
+    # the running ones alone. One request, so the scrape takes no longer than
+    # it did with the running listing.
+    everyone = podman_get("/v4.0.0/libpod/containers/json?all=true")
+    containers = [c for c in everyone if c.get("State", "running") == "running"]
     complete = True
     cpu_lines = [
         "# HELP podman_container_cpu_limit_vcpus Configured CPU limit in vCPUs (0 = unlimited).",
@@ -228,24 +236,19 @@ def build_metrics() -> tuple[bytes, bool]:
             footprint_lines.append(
                 f'podman_container_mem_footprint_bytes{{name="{name}"}} {footprint}'
             )
-    # Every container, not only the running ones: a container in a restart
-    # loop spends most of its time exited between restarts, so a listing of
-    # running containers would drop it from most scrapes, the very container
-    # Container Restarting is for. The listing's Restarts is RestartCount
-    # (measured on podman 5.7, for a running and an exited container).
-    try:
-        everyone = podman_get("/v4.0.0/libpod/containers/json?all=true")
-    except Exception:
-        # The limits above are still worth serving; the body is incomplete,
-        # so it is not cached and the next scrape asks again.
-        everyone, complete = [], False
+    # The listing's Restarts is RestartCount (measured on podman 5.7, for a
+    # running and an exited container).
     for c in everyone:
+        if c.get("Restarts") is None:
+            # A podman whose listing has no Restarts: leave the container out
+            # rather than report 0, which would hide a restart loop.
+            continue
         cid = c.get("Id", "")
         names = c.get("Names") or [cid[:12]]
         name = names[0].lstrip("/")
         restart_lines.append(
             f'podman_container_restarts_total{{id="{cid[:12]}",name="{name}"}}'
-            f" {int(c.get('Restarts') or 0)}"
+            f" {int(c['Restarts'])}"
         )
     lines = (
         cpu_lines

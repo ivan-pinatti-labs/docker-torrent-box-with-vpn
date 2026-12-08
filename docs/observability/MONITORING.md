@@ -67,8 +67,7 @@ read-only. The script queries the libpod API and exposes five gauges and a count
   is exited between restarts most of the time; the other series above cover running
   containers only. Labeled by `id` (the short ID, as `podman_exporter` has it) as well as
   `name`, so a container recreated under the same name is a series of its own. The Container
-  Restarting
-  alert reads it ([ALERTING.md](ALERTING.md#containers-that-stay-unhealthy)).
+  Restarting alert reads it ([ALERTING.md](ALERTING.md#containers-that-stay-unhealthy)).
 
 The whole cgroup tree is mounted, rather than only the user's own containers, because
 the path differs by cgroup manager: systemd puts containers under the user's
