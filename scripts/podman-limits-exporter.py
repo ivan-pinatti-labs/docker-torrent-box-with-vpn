@@ -200,13 +200,9 @@ def build_metrics() -> tuple[bytes, bool]:
             nano = host.get("NanoCpus") or 0
             pids = host.get("PidsLimit") or 0
             cgroup_path = detail.get("State", {}).get("CgroupPath") or ""
-            restarts = int(detail.get("RestartCount") or 0)
         except Exception:
             complete = False
             continue
-        restart_lines.append(
-            f'podman_container_restarts_total{{id="{cid[:12]}",name="{name}"}} {restarts}'
-        )
         vcpus = int(nano) / 1_000_000_000
         cpu_lines.append(
             f'podman_container_cpu_limit_vcpus{{name="{name}"}} {vcpus:.4f}'
@@ -232,6 +228,19 @@ def build_metrics() -> tuple[bytes, bool]:
             footprint_lines.append(
                 f'podman_container_mem_footprint_bytes{{name="{name}"}} {footprint}'
             )
+    # Every container, not only the running ones: a container in a restart
+    # loop spends most of its time exited between restarts, so a listing of
+    # running containers would drop it from most scrapes, the very container
+    # Container Restarting is for. The listing's Restarts is RestartCount
+    # (measured on podman 5.7, for a running and an exited container).
+    for c in podman_get("/v4.0.0/libpod/containers/json?all=true"):
+        cid = c.get("Id", "")
+        names = c.get("Names") or [cid[:12]]
+        name = names[0].lstrip("/")
+        restart_lines.append(
+            f'podman_container_restarts_total{{id="{cid[:12]}",name="{name}"}}'
+            f" {int(c.get('Restarts') or 0)}"
+        )
     lines = (
         cpu_lines
         + pids_lines

@@ -72,7 +72,8 @@ class FakeSocket:
 
 @pytest.fixture
 def podman_api(exporter, monkeypatch):
-    FakeSocket.responses = {}
+    # Every container, for the restart counter; empty unless a test sets it.
+    FakeSocket.responses = {"/v4.0.0/libpod/containers/json?all=true": []}
     FakeSocket.connected_to = []
     monkeypatch.setattr(exporter.socket, "socket", FakeSocket)
     return FakeSocket.responses
@@ -126,8 +127,15 @@ def test_build_metrics(exporter, podman_api):
     ]
     podman_api["/v4.0.0/libpod/containers/aaaa/json"] = {
         "HostConfig": {"NanoCpus": 1_500_000_000, "PidsLimit": 512},
-        "RestartCount": 3,
     }
+    # The restart counter comes from the listing of every container, the
+    # running ones and one exited between restarts (#608).
+    podman_api["/v4.0.0/libpod/containers/json?all=true"] = [
+        {"Id": "aaaa", "Names": ["/sonarr"], "State": "running", "Restarts": 3},
+        {"Id": "bbbbbbbbbbbbbbbb", "Names": [], "State": "running"},
+        {"Id": "dddd", "Names": ["unlimited"], "State": "running", "Restarts": 0},
+        {"Id": "eeee", "Names": ["looping"], "State": "exited", "Restarts": 4},
+    ]
     podman_api["/v4.0.0/libpod/containers/bbbbbbbbbbbbbbbb/json"] = {
         "HostConfig": {"NanoCpus": 250_000_000, "PidsLimit": 0}
     }
@@ -146,6 +154,12 @@ def test_build_metrics(exporter, podman_api):
     assert "# TYPE podman_container_restarts_total counter" in lines
     assert 'podman_container_restarts_total{id="aaaa",name="sonarr"} 3' in lines
     assert 'podman_container_restarts_total{id="dddd",name="unlimited"} 0' in lines
+    # A container exited between restarts still reports its count, and only
+    # the counter: it has no running limits to report.
+    assert 'podman_container_restarts_total{id="eeee",name="looping"} 4' in lines
+    assert [line for line in lines if 'name="looping"' in line] == [
+        'podman_container_restarts_total{id="eeee",name="looping"} 4'
+    ]
     # The short ID, as podman_exporter labels it.
     assert (
         'podman_container_restarts_total{id="bbbbbbbbbbbb",name="bbbbbbbbbbbb"} 0'

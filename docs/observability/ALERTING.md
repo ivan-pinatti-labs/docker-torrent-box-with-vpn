@@ -120,9 +120,11 @@ catch what that leaves:
   the count's rises over the hour, 10 seconds at a time, each against the last sample before:
   it is exact where `increase` would extrapolate past the samples, a scrape that missed the
   container between restarts loses none, and a fall adds nothing. The hour is that of the
-  samples, which trail the restarts by up to the exporter's 30 second cache and a scrape. It
-  counts only containers the exporter still lists, by ID, so a container replaced under the
-  same name, such as after `make update`, leaves its old restarts behind. Restarts before the
+  samples, which trail the restarts by up to the exporter's 30 second cache and a scrape. The
+  exporter lists every container, running or not, because one in a restart loop is exited
+  between restarts most of the time. It counts only containers the exporter still lists, by
+  ID, so a container removed or replaced under the same name, such as after `make update`,
+  leaves its old restarts behind. Restarts before the
   exporter first lists a container are not counted; one that stops restarting has recovered,
   and one that goes on is counted from then.
 
