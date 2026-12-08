@@ -102,11 +102,13 @@ if [[ "${help}" != *--health-on-failure* ]]; then
 fi
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/lib/dotenv.sh
+. "${repo_root}/scripts/lib/dotenv.sh"
+# The environment, else .env read as compose reads it (its last assignment
+# wins), else the folder name, as compose falls back to.
 project="${COMPOSE_PROJECT_NAME:-}"
-if [[ -z "${project}" && -f "${repo_root}/.env" ]]; then
-  project="$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "${repo_root}/.env" | head -1 | tr -d '"')"
-fi
-[[ -n "${project}" ]] || project="$(basename "${repo_root}")"
+[[ -n "${project}" ]] || project="$(dotenv_get -n COMPOSE_PROJECT_NAME "${repo_root}/.env")" ||
+  project="$(basename "${repo_root}")"
 vpn="${VPN_PROVIDER:-gluetun}"
 # Taking it off reaches stopped containers too: they keep it until started.
 all=()

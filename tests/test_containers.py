@@ -224,7 +224,7 @@ def test_a_failed_health_check_restarts_the_container(running_containers):
             text=True,
             check=False,
         )
-        if armed.returncode != 0 and "not healthy after" in armed.stderr:
+        if armed.returncode != 0 and "WARNING: still starting after" in armed.stderr:
             pytest.skip(
                 "nothing runs health checks here: the probe never turned healthy"
             )

@@ -36,7 +36,8 @@ unset RUNTIME VPN_PROVIDER COMPOSE_PROJECT_NAME ARM_HEALTH_TIMEOUT
 
 mkdir -p "${__bin}" "${__bare}" "${__repo}/scripts"
 ln -s "${__script}" "${__repo}/scripts/arm-health-restart.sh"
-for tool in basename cat dirname grep head sed tr; do
+ln -s "$(dirname "${__script}")/lib" "${__repo}/scripts/lib"
+for tool in awk basename cat dirname grep head sed tr; do
   ln -s "$(command -v "${tool}")" "${__bin}/${tool}"
 done
 ln -s "$(command -v grep)" "${__bare}/grep"
@@ -327,6 +328,17 @@ check "while this project's is set" 0 id-calibre-stack "|restart|"
 fresh qbittorrent=none@exported
 COMPOSE_PROJECT_NAME=exported RUNTIME=podman run qbittorrent
 check "COMPOSE_PROJECT_NAME wins over .env" 0 id-qbittorrent-exported "|restart|"
+
+fresh qbittorrent=none@stack calibre=none@old
+printf '%s\n' 'COMPOSE_PROJECT_NAME=old' "COMPOSE_PROJECT_NAME='stack' # the current one" >"${__repo}/.env"
+RUNTIME=podman run qbittorrent calibre
+check ".env's last assignment names the project, as compose reads it" 0 id-qbittorrent-stack "|restart|"
+refute "and the project of an earlier one is left alone" log "update --health-on-failure=restart id-calibre-old"
+
+fresh qbittorrent=none@checkout
+echo "COMPOSE_PROJECT_NAME=" >"${__repo}/.env"
+RUNTIME=podman run qbittorrent
+check "an empty project in .env falls back to the folder name" 0 id-qbittorrent-checkout "|restart|"
 
 fresh qbittorrent=none@checkout
 echo "CONTAINER_PREFIX=" >"${__repo}/.env"
