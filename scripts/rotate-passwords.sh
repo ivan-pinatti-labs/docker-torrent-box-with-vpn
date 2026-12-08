@@ -1677,22 +1677,17 @@ if [[ ${#RESTART_CONSUMERS[@]} -gt 0 ]]; then
     # one started meanwhile still moves to the new value. Calibre and
     # jDownloader2 are the services being rotated, stopped by their own
     # rotation, and are always started again.
-    case "$consumer" in
-    *_exporter)
-      case "$(podman container inspect --format '{{.State.Running}}' "$(cname "$consumer")" 2>/dev/null)" in
-      true) ;;
-      false)
+    if [[ "$consumer" == *_exporter ]]; then
+      running=$(podman container inspect --format '{{.State.Running}}' "$(cname "$consumer")" 2>/dev/null) || running=""
+      if [[ "$running" == false ]]; then
         echo ""
         echo "Leaving ${consumer} stopped; it reads the new value when next started."
         continue
-        ;;
-      *)
+      elif [[ "$running" != true ]]; then
         echo "WARNING: could not tell whether ${consumer} runs, so it was not restarted; restart it to load the new value." >&2
         continue
-        ;;
-      esac
-      ;;
-    esac
+      fi
+    fi
     existing_consumers+=("$(cname "$consumer")")
   done
   if [[ ${#existing_consumers[@]} -gt 0 ]]; then
