@@ -145,6 +145,7 @@ def podman(args: list[str]) -> int:
                     file=sys.stderr,
                 )
                 return 125
+        set_stopped([a for a in args[1:] if not a.startswith("-")], False)
         return 0
     if args[0] == "run":
         fresh_calibre_web_db(args)

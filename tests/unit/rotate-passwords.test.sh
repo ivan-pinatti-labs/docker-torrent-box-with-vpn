@@ -399,6 +399,14 @@ check "and the run reaches the summary and the validation" 0 out \
   "sabnzbd         sabnzbd         $(new_password sabnzbd)" \
   "$(ok sabnzbd)"
 
+# A consumer an operator stopped before the rotation stays stopped (an
+# exporter that leaks the key it reads, #657).
+deployment
+stopped sabnzbd_exporter
+run sabnzbd
+check "a stopped exporter is left stopped" 0 out "Leaving sabnzbd_exporter stopped, as it was before the rotation."
+refute "and not restarted" log "podman restart sabnzbd_exporter"
+
 # qBittorrent that cannot be rotated.
 deployment
 sql configs/sonarr/config/sonarr.db "DELETE FROM DownloadClients"

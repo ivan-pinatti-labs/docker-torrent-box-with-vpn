@@ -1566,6 +1566,19 @@ run_parallel_group() {
   rm -rf "$PARALLEL_TMPDIR"
 }
 
+# The secret consumers that were already stopped before any rotation: one an
+# operator stopped (an exporter that leaks a key, say) stays stopped rather
+# than being started again by the restart below; it reads the new value from
+# its secret file when it is next started. One a rotation stops itself, such
+# as calibre, is not in this list and is started again.
+CONSUMERS_STOPPED_BEFORE=()
+for consumer in qbittorrent_exporter sabnzbd_exporter calibre jdownloader2; do
+  if podman container exists "$(cname "$consumer")" 2>/dev/null &&
+    [[ "$(podman container inspect --format '{{.State.Running}}' "$(cname "$consumer")" 2>/dev/null)" != true ]]; then
+    CONSUMERS_STOPPED_BEFORE+=("$consumer")
+  fi
+done
+
 case "$TARGET" in
 audiobookshelf) rotate_if_enabled audiobookshelf rotate_audiobookshelf ;;
 bazarr) rotate_if_enabled bazarr rotate_bazarr ;;
@@ -1663,6 +1676,11 @@ if [[ ${#RESTART_CONSUMERS[@]} -gt 0 ]]; then
       if podman container exists "$(cname homepage)" 2>/dev/null; then
         recreate_homepage=true
       fi
+      continue
+    fi
+    if [[ " ${CONSUMERS_STOPPED_BEFORE[*]} " == *" ${consumer} "* ]]; then
+      echo ""
+      echo "Leaving ${consumer} stopped, as it was before the rotation."
       continue
     fi
     # The container's own name, CONTAINER_PREFIX included: a bare name is
