@@ -47,9 +47,14 @@ table, created through `POST /api/<version>/downloadclient`. The script:
   update, including one that only touches certificate validation, unless a
   WebUI login already exists.
 - Wires each client only while its service is on: with `QBITTORRENT_PROFILE`
-  or `SABNZBD_PROFILE` off, that client is removed from every app instead
-  (#656), so no app reports a client it cannot reach, and a rerun does not
-  put back one deleted by hand. A profile `.env` does not name counts as on.
+  or `SABNZBD_PROFILE` set to `disabled`, the client this script made (on
+  `GLUETUN_SERVICES_IP`) is removed from each of these apps instead (#656), so
+  no app reports a client it cannot reach, and a rerun does not put back one
+  deleted by hand. A client added by hand for another instance stays, as
+  does the client of a service whose container is running; a profile `.env`
+  does not name counts as on. With qBittorrent off, Cleanuparr's qBittorrent
+  client is not wired either; Mylar's and LazyLibrarian's seeded addresses
+  are left as they are.
 - Fetches the app's own `/downloadclient/schema` for the QBittorrent and
   Sabnzbd implementations, which already carries every field at a sensible
   default, and only overrides what's actually connection-specific: host,
@@ -370,8 +375,10 @@ in its own database, so `wire_cleanuparr` makes them through its API, at
   at its first failed write (`File error alert`) and never retries it, so
   without this one sits in `error` until someone resumes it by hand. Each
   strike resumes the torrent, and the last removes it from the arr's queue
-  so it is searched again; `deletePrivate` stays off. A higher count set in
-  Cleanuparr's UI (Queue Cleaner, Errored Downloads) survives a rerun.
+  so it is searched again. Turning the rule on also turns `deletePrivate` off,
+  so private torrents are not removed; a count of three or more set in
+  Cleanuparr's UI (Queue Cleaner, Errored Downloads) is left as it is, with
+  whatever `deletePrivate` it was given.
 
   Stalled and metadata strikes keep Cleanuparr's defaults, which are off,
   and so does its Malware Blocker: when every file of a torrent is already

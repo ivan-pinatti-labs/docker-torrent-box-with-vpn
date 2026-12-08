@@ -1194,6 +1194,12 @@ check "errored downloads get three strikes" 0 log '"errored":{"maxStrikes":3,"de
 deployment
 containers cleanuparr
 rule "${CLEANUPARR} GET .*${CLEANUPARR_API}/configuration/queue_cleaner$" 0 \
+  $'{"enabled": true, "failedImport": {"maxStrikes": 3, "patternMode": "Include", "patterns": [".exe", ".scr", ".bat", ".cmd", ".pif", ".msi", ".lnk", ".vbs", ".ps1"]}, "errored": {"maxStrikes": 0, "deletePrivate": true}}\n200'
+run
+check "turning the rule on leaves private torrents alone" 0 log '"errored":{"maxStrikes":3,"deletePrivate":false}'
+deployment
+containers cleanuparr
+rule "${CLEANUPARR} GET .*${CLEANUPARR_API}/configuration/queue_cleaner$" 0 \
   $'{"enabled": true, "failedImport": {"maxStrikes": 3, "patternMode": "Include", "patterns": [".exe", ".scr", ".bat", ".cmd", ".pif", ".msi", ".lnk", ".vbs", ".ps1"]}, "errored": {"maxStrikes": 5, "deletePrivate": false}}\n200'
 run
 refute "five errored strikes are already enough" out "[Cleanuparr] Striking failed imports of the excluded file types..."
@@ -1990,9 +1996,28 @@ run
 check "a switched off SABnzbd loses its client" 0 out \
   "[sonarr] Removing the SABnzbd download client, its profile is off..." \
   "[prowlarr] Removing the SABnzbd download client, its profile is off..."
-check "by its id" 0 log "-X DELETE -w \n%{http_code} -H X-Api-Key: key-sonarr"
+check "by its id" 0 log "-X DELETE -w \n%{http_code} -H X-Api-Key: key-sonarr" "/sonarr/api/v3/downloadclient/2"
 refute "and is not put back" out "[sonarr] SABnzbd download client already exists, skipping."
 check "qBittorrent's stays" 0 out "[sonarr] qBittorrent download client already exists, skipping."
+
+# Only the client this script makes, on the services address: one added by
+# hand for another SABnzbd stays, and a SABnzbd whose container runs is not
+# taken for off whatever .env says.
+deployment
+containers sonarr
+printf 'SABNZBD_PROFILE=disabled\n' >>"${__repo}/.env" # pragma: allowlist secret
+rule 'curl -sk --fail -H X-Api-Key: \S+ \S+/downloadclient$' 0 '[
+  {"id": 1, "implementation": "QBittorrent", "enable": true, "fields": [{"name": "host", "value": "10.0.0.2"}, {"name": "port", "value": 8443}, {"name": "useSsl", "value": true}]},
+  {"id": 5, "implementation": "Sabnzbd", "fields": [{"name": "host", "value": "192.0.2.9"}, {"name": "port", "value": 8080}, {"name": "useSsl", "value": false}]}]'
+run
+refute "a client for another SABnzbd stays" out "[sonarr] Removing the SABnzbd download client"
+refute "by its id" log "/downloadclient/5"
+
+deployment
+containers sonarr sabnzbd
+printf 'SABNZBD_PROFILE=disabled\n' >>"${__repo}/.env" # pragma: allowlist secret
+run
+refute "a running SABnzbd keeps its client" out "[sonarr] Removing the SABnzbd download client"
 
 deployment
 containers sonarr
@@ -2010,5 +2035,22 @@ rule 'sonarr curl -sk --fail -H X-Api-Key: \S+ \S+/downloadclient$' 22 ""
 run
 check "a client list it cannot read is reported" 0 out \
   "[sonarr] WARNING: could not list its download clients, so a SABnzbd client was not removed."
+
+deployment
+containers sonarr
+printf 'SABNZBD_PROFILE=disabled\n' >>"${__repo}/.env" # pragma: allowlist secret
+rule 'sonarr curl -sk --fail -H X-Api-Key: \S+ \S+/downloadclient$' 0 '<html>login</html>'
+run
+check "and so is one that is not a JSON list" 0 out \
+  "[sonarr] WARNING: could not list its download clients, so a SABnzbd client was not removed."
+
+# With qBittorrent switched off, Cleanuparr's qBittorrent client is not wired.
+deployment
+containers cleanuparr
+printf 'QBITTORRENT_PROFILE=disabled\n' >>"${__repo}/.env" # pragma: allowlist secret
+run
+check "Cleanuparr skips a switched off qBittorrent" 0 out \
+  "[Cleanuparr] qBittorrent is switched off, so its download client is not wired."
+refute "and does not connect it" out "[Cleanuparr] Connecting qBittorrent..."
 
 finish

@@ -242,9 +242,14 @@ def cleanuparr_queue_cleaner(doc: dict, a: dict) -> list:
         p for p in a["patterns"] if p not in failed["patterns"]
     ]
     wanted = set_keys(doc, enabled=True, failedImport=failed)
-    if doc.get("errored"):
+    # As jq's `if .errored`: any object, an empty one too, is true.
+    if (
+        doc.get("errored") not in (None, False)
+        and (doc["errored"].get("maxStrikes") or 0) < 3
+    ):
         errored = dict(doc["errored"])
-        errored["maxStrikes"] = max(errored.get("maxStrikes") or 0, 3)
+        errored["maxStrikes"] = 3
+        errored["deletePrivate"] = False
         wanted = set_keys(wanted, errored=errored)
     return [wanted]
 
@@ -588,11 +593,16 @@ FILTERS = {
     ".apiKey = $key": lambda d, a: [set_keys(d, apiKey=a["key"])],
     '.enabled = true | .failedImport.patternMode = "Include" | .failedImport.maxStrikes = '
     "([.failedImport.maxStrikes, 3] | max) | .failedImport.patterns += ($patterns - .failedImport.patterns) | "
-    "if .errored then .errored.maxStrikes = ([.errored.maxStrikes, 3] | max) else . end": (
-        cleanuparr_queue_cleaner
-    ),
-    "map(select(.implementation == $impl)) | .[].id": lambda d, a: [
-        c["id"] for c in d if c.get("implementation") == a["impl"]
+    "if .errored and ((.errored.maxStrikes // 0) < 3) then .errored.maxStrikes = 3 | "
+    ".errored.deletePrivate = false else . end": (cleanuparr_queue_cleaner),
+    'map(select(.implementation == $impl and any(.fields[]; .name == "host" and .value == $host))) | .[].id': lambda d, a: [
+        c["id"]
+        for c in d
+        if c.get("implementation") == a["impl"]
+        and any(
+            f.get("name") == "host" and f.get("value") == a["host"]
+            for f in c.get("fields", [])
+        )
     ],
     '.[] | select(.LibraryOptions | type == "object") | '
     "select(.LibraryOptions.MetadataSavers != [] or .LibraryOptions.SaveLocalMetadata != false) | .ItemId": (

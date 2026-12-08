@@ -2008,12 +2008,18 @@ ensure_sabnzbd_client() {
 # A download client whose service is switched off is removed rather than
 # left enabled and unreachable, which each app reports in its health checks
 # and which the next run would put back after a hand deletion (#656). As
-# Cleanuparr's instances do (#558). A profile missing from .env counts as on.
-# Args: profile_var
+# Cleanuparr's instances do (#558). Only `disabled` is off: a profile missing
+# from .env, or one set to another compose profile name, counts as on, since
+# removing is the destructive path. Only the client this script creates, on
+# GLUETUN_SERVICES_IP, is removed; one added by hand for another instance
+# stays. A service whose container runs is never taken for off, whatever
+# .env says (an override in the environment, say).
+# Args: profile_var service
 download_client_off() {
   local profile
   profile=$(env_value "$1" 2>/dev/null) || profile=enabled
-  [[ "$profile" != enabled ]]
+  [[ "$profile" == disabled ]] &&
+    [[ "$(podman container inspect --format '{{.State.Running}}' "$(cname "$2")" 2>/dev/null)" != true ]]
 }
 
 # Args: app_name container scheme port api_ver api_key implementation label
@@ -2021,12 +2027,16 @@ remove_download_client() {
   local app_name="$1" container="$2" scheme="$3" port="$4" api_ver="$5" api_key="$6"
   local implementation="$7" label="$8"
   local base_url="${scheme}://127.0.0.1:${port}/${app_name}/api/${api_ver}/downloadclient"
-  local list id response failed=0
-  if ! list=$(container_curl "$container" -sk --fail -H "X-Api-Key: ${api_key}" "$base_url"); then
+  local list ids id response failed=0
+  local filter='map(select(.implementation == $impl and any(.fields[]; .name == "host" and .value == $host))) | .[].id'
+  # A list that cannot be read, or that is not the JSON list it should be,
+  # removes nothing and is reported, rather than passing as nothing to do.
+  list=$(container_curl "$container" -sk --fail -H "X-Api-Key: ${api_key}" "$base_url") || list=""
+  if ! ids=$(jq -r --arg impl "$implementation" --arg host "$GLUETUN_SERVICES_IP" "$filter" <<<"${list:-null}"); then
     echo "[$app_name] WARNING: could not list its download clients, so a ${label} client was not removed."
     return 1
   fi
-  for id in $(jq -r --arg impl "$implementation" 'map(select(.implementation == $impl)) | .[].id' <<<"$list"); do
+  for id in $ids; do
     echo "[$app_name] Removing the ${label} download client, its profile is off..."
     if ! response=$(send_arr_connection "$container" DELETE "${base_url}/${id}" "$api_key" ""); then # pragma: allowlist secret
       echo "[$app_name] WARNING: could not remove the ${label} download client: ${response:0:300}"
@@ -2043,14 +2053,14 @@ wire_download_client() {
   local client="$8"
   case "$client" in
   qbittorrent)
-    if download_client_off QBITTORRENT_PROFILE; then
+    if download_client_off QBITTORRENT_PROFILE qbittorrent; then
       remove_download_client "${@:1:6}" QBittorrent qBittorrent
     else
       ensure_qbittorrent_client "${@:1:7}"
     fi
     ;;
   sabnzbd)
-    if download_client_off SABNZBD_PROFILE; then
+    if download_client_off SABNZBD_PROFILE sabnzbd; then
       remove_download_client "${@:1:6}" Sabnzbd SABnzbd
     else
       ensure_sabnzbd_client "${@:1:7}"
@@ -3090,7 +3100,7 @@ cleanuparr_queue_cleaner_jq() {
 .failedImport.patternMode = "Include" |
 .failedImport.maxStrikes = ([.failedImport.maxStrikes, 3] | max) |
 .failedImport.patterns += ($patterns - .failedImport.patterns) |
-if .errored then .errored.maxStrikes = ([.errored.maxStrikes, 3] | max) else . end
+if .errored and ((.errored.maxStrikes // 0) < 3) then .errored.maxStrikes = 3 | .errored.deletePrivate = false else . end
 JQ
 }
 
@@ -3101,11 +3111,13 @@ JQ
 # are put back. Errored downloads get three strikes too (#654): qBittorrent
 # stops a torrent at its first failed write and never retries it, and each
 # strike resumes it, the last one removes it from the arr's queue so it is
-# searched again. A Cleanuparr older than its errored rule (2.10.11) has no
-# such section and is left without one. The stalled and metadata strikes keep
-# Cleanuparr's defaults, which are off, deletePrivate is left off, and the
-# Malware Blocker stays off: qBittorrent's excluded file names already keep
-# those files off disk.
+# searched again. Turning the rule on sets deletePrivate off with it, so a
+# dormant setting does not start removing private torrents; three or more
+# strikes set in the UI are left as they are. A Cleanuparr older than its
+# errored rule (2.10.11) has no such section and is left without one. The
+# stalled and metadata strikes keep Cleanuparr's defaults, which are off, and
+# the Malware Blocker stays off: qBittorrent's excluded file names already
+# keep those files off disk.
 ensure_cleanuparr_queue_cleaner() {
   local current wanted
   current=$(cleanuparr_keyed GET configuration/queue_cleaner) || return 1
@@ -3138,7 +3150,13 @@ wire_cleanuparr() {
   fi
   local failed=0
   ensure_cleanuparr_certificate_validation || failed=1
-  ensure_cleanuparr_qbittorrent || failed=1
+  # Not with qBittorrent switched off (#656): its connection test would fail
+  # against a service that is not there on every run.
+  if download_client_off QBITTORRENT_PROFILE qbittorrent; then
+    echo "[Cleanuparr] qBittorrent is switched off, so its download client is not wired."
+  else
+    ensure_cleanuparr_qbittorrent || failed=1
+  fi
   ensure_cleanuparr_arr lidarr Lidarr "https://lidarr:${LIDARR_HTTPS_PORT}/lidarr" 3 || failed=1
   ensure_cleanuparr_arr radarr Radarr "https://radarr:${RADARR_HTTPS_PORT}/radarr" 6 || failed=1
   ensure_cleanuparr_arr sonarr Sonarr "https://sonarr:${SONARR_HTTPS_PORT}/sonarr" 4 || failed=1
