@@ -848,8 +848,12 @@ def test_container_unhealthy_sees_a_running_unhealthy_container(
     expr = _rule_expr("container-unhealthy")
     try:
         _fail_health_check(name)
-        assert _wait_for_series(prometheus_url, expr, name, present=True), (
-            f"{name} turned unhealthy but the rule's query never reported it"
+        # A healthy running container reads 0, an unhealthy one 1.
+        series = _wait_for_series(
+            prometheus_url, expr, name, present=True, check=lambda v: v == 1
+        )
+        assert series and float(series[0]["value"][1]) == 1, (
+            f"{name} turned unhealthy but the rule's query reports {series}"
         )
         subprocess.run(  # nosec B607 - podman is a trusted, fixed CLI in this stack
             ["podman", "stop", "--time", "1", name],
@@ -864,24 +868,46 @@ def test_container_unhealthy_sees_a_running_unhealthy_container(
         _remove(name)
 
 
+def _restart_count(name: str) -> int:
+    count = subprocess.run(  # nosec B607 - podman is a trusted, fixed CLI in this stack
+        ["podman", "container", "inspect", "--format", "{{.RestartCount}}", name],
+        capture_output=True,
+        text=True,
+        timeout=TIMEOUT,
+    ).stdout.strip()
+    return int(count) if count.isdigit() else 0
+
+
 def test_container_restarting_counts_restarts_on_health_failure(
     running_containers, prometheus_url
 ):
-    """Container Restarting's query counts each restart podman makes on a
-    failed health check: the ID stays and the start time moves."""
+    """Container Restarting's query counts the restarts podman makes on a
+    failed health check, as podman_limits_exporter reports them.
+
+    The probe's check always fails, and podman restarts it each time a check
+    runs: this test's `podman healthcheck run`, or the nested image's ticker,
+    which runs every check every 10 seconds in CI. Which one ran it does not
+    matter, so the test waits for podman's own count to reach three and then
+    for the query to agree.
+    """
+    if not is_enabled("podman_limits_exporter"):
+        pytest.skip("PODMAN_LIMITS_EXPORTER_PROFILE is disabled")
+    skip_if_not_running("podman_limits_exporter", running_containers)
     name = _run_probe(running_containers, "--health-on-failure", "restart")
     expr = _rule_expr("container-restarting")
     try:
-        for _ in range(3):
-            # A second apart at least (the start time's resolution), and a
-            # scrape between restarts, so each start time is sampled.
-            time.sleep(15)
+        deadline = time.monotonic() + 120
+        while _restart_count(name) < 3 and time.monotonic() < deadline:
             _fail_health_check(name)
-        series = _wait_for_series(
-            prometheus_url, expr, name, present=True, check=lambda v: v > 2
+            time.sleep(10)
+        assert _restart_count(name) >= 3, (
+            f"podman did not restart {name} on its failed health checks"
         )
-        assert series and float(series[0]["value"][1]) > 2, (
-            f"{name} was restarted three times but the rule's query reports {series}"
+        series = _wait_for_series(
+            prometheus_url, expr, name, present=True, check=lambda v: v > 2.5
+        )
+        assert series and float(series[0]["value"][1]) > 2.5, (
+            f"podman restarted {name} three times but the rule's query reports {series}"
         )
     finally:
         _remove(name)

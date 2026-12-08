@@ -132,10 +132,10 @@ groups:
   # `make start` sets restart on health failure on every container with a
   # check but gluetun, so these catch what that leaves: a container that stays
   # unhealthy (gluetun, one recreated by hand since, a podman that cannot set
-  # it) and one that keeps being restarted without recovering. Both read
-  # podman_exporter, so Docker, and a stack without that exporter, sees no
-  # data, which is OK. Like the resource rules above, they see every
-  # container of the podman user, not only this stack's.
+  # it) and one that keeps being restarted without recovering. They read
+  # podman_exporter and podman_limits_exporter, so Docker, and a stack without
+  # them, sees no data, which is OK. Like the resource rules above, they see
+  # every container of the podman user, not only this stack's.
   - orgId: 1
     name: Container Health Alerts
     folder: Torrent Box
@@ -143,7 +143,10 @@ groups:
     rules:
       # podman_exporter reports health as 1 for unhealthy (-1 none, 0 healthy,
       # 2 starting), and keeps a stopped container's last status, so only a
-      # running one (state 2) counts. Measured on v1.20.0.
+      # running one (state 2) counts. Measured on v1.20.0. `== bool` keeps a
+      # series at 0 for every other running container, so one that recovers
+      # reads Normal at once and restarts its pending period; a series that
+      # vanished instead would keep it pending for another evaluation.
       - uid: container-unhealthy
         title: Container Unhealthy
         condition: C
@@ -155,7 +158,7 @@ groups:
             datasourceUid: prometheus
             model:
               expr: >-
-                max by (name) (podman_container_health == 1
+                max by (name) ((podman_container_health == bool 1)
                 and on(id) podman_container_state == 2)
               refId: A
               instant: true
@@ -200,11 +203,12 @@ groups:
           severity: warning
         isPaused: false
 
-      # A restart keeps the container's ID and moves its start time, so the
-      # changes of podman_container_started_seconds per ID count restarts; a
-      # recreation (make update) is a new ID and does not count. Measured on
-      # podman_exporter v1.20.0. Three in an hour means restarting is not
-      # fixing it, whether a failed health check or an exit restarts it.
+      # podman_limits_exporter's count of the restarts Podman made on its own,
+      # by its restart policy or on a failed health check: a restart, stop or
+      # start by hand does not count, and every restart counts however fast
+      # they come. A recreated container starts again from 0, which increase
+      # reads as a counter reset. Three in an hour means restarting is not
+      # fixing it; increase extrapolates to the window's edges, hence 2.5.
       - uid: container-restarting
         title: Container Restarting
         condition: C
@@ -215,7 +219,7 @@ groups:
               to: 0
             datasourceUid: prometheus
             model:
-              expr: max by (name) (changes(podman_container_started_seconds[1h]))
+              expr: max by (name) (increase(podman_container_restarts_total[1h]))
               refId: A
               instant: true
               range: false
@@ -237,7 +241,7 @@ groups:
               conditions:
                 - evaluator:
                     type: gt
-                    params: [2]
+                    params: [2.5]
                   operator:
                     type: and
                   query:
@@ -251,9 +255,9 @@ groups:
         annotations:
           summary: "Container {{ $labels.name }} keeps restarting"
           description: >-
-            {{ $labels.name }} has restarted three or more times in the last hour, so restarting
-            does not fix it: podman restarts it each time its health check fails, or its restart
-            policy each time it exits. Its log says why.
+            Podman has restarted {{ $labels.name }} three or more times in the last hour, each
+            time its health check failed or it exited, so restarting does not fix it. Its log says
+            why.
         labels:
           severity: warning
         isPaused: false
