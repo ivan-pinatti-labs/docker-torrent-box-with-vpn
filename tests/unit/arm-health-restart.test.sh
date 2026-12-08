@@ -45,22 +45,30 @@ cat >"${__bin}/podman" <<STUB
 state='${__state}'
 echo "podman \$*" >>"\${state}/log"
 field() { IFS='|' read -r -a f <"\${state}/c/\${1}"; echo "\${f[\${2}]}"; }
+if [[ "\${1}" == ps ]]; then
+  [[ ! -e "\${state}/ps-fails" ]] || { echo "Error: cannot connect to Podman" >&2; exit 125; }
+  all=0 project= service=
+  for arg in "\$@"; do
+    case "\${arg}" in
+    --all) all=1 ;;
+    label=com.docker.compose.project=*) project="\${arg#label=com.docker.compose.project=}" ;;
+    label=com.docker.compose.service=*) service="\${arg#label=com.docker.compose.service=}" ;;
+    esac
+  done
+  for file in "\${state}"/c/*; do
+    [[ -e "\${file}" ]] || continue
+    id="\${file##*/}"
+    [[ "\${all}" -eq 1 || ! -e "\${state}/stopped/\${id}" ]] || continue
+    [[ "\$(field "\${id}" 0)" == "\${project}" && "\$(field "\${id}" 1)" == "\${service}" ]] && echo "\${id}"
+  done
+  exit 0
+fi
 case "\${1} \${2}" in
 "update --help")
   [[ -e "\${state}/old-podman" ]] || echo "      --health-on-failure string   action to take once the container turns unhealthy"
   echo "      --memory string              Memory limit"
   # Far more than a pipe holds, after the flag, as a long help could be.
   [[ ! -e "\${state}/long-help" ]] || head -c 300000 /dev/zero | tr '\\0' x
-  ;;
-"ps --filter")
-  project="\${3#label=com.docker.compose.project=}"
-  service="\${5#label=com.docker.compose.service=}"
-  for file in "\${state}"/c/*; do
-    [[ -e "\${file}" ]] || continue
-    id="\${file##*/}"
-    [[ "\$(field "\${id}" 0)" == "\${project}" && "\$(field "\${id}" 1)" == "\${service}" ]] && echo "\${id}"
-  done
-  exit 0
   ;;
 "container inspect")
   id="\${5}"
@@ -102,7 +110,7 @@ chmod +x "${__bin}/podman" "${__bin}/sleep"
 # id-<service>-<project>.
 fresh() {
   rm -rf "${__state}"
-  mkdir -p "${__state}/c" "${__state}/refuse" "${__state}/heals"
+  mkdir -p "${__state}/c" "${__state}/refuse" "${__state}/heals" "${__state}/stopped"
   echo 'COMPOSE_PROJECT_NAME="stack"' >"${__repo}/.env"
   : >"${__state}/log"
   local spec service rest action health project
@@ -240,15 +248,23 @@ RUNTIME=podman run homepage
 check "nothing to set is quiet" 0 out
 refute "and prints no list" out "set on:"
 
-fresh qbittorrent=gone
+fresh qbittorrent=gone calibre=none
+RUNTIME=podman run qbittorrent calibre
+check "a container podman cannot inspect is an error" 1 err \
+  "WARNING: podman failed to change restart on health failure for: qbittorrent"
+refute "without an update" log "update --health-on-failure=restart id-qbittorrent-stack"
+check "after the others are set" 1 id-calibre-stack "|restart|"
+
+fresh qbittorrent=none
+touch "${__state}/ps-fails"
 RUNTIME=podman run qbittorrent
-check "a container gone before its inspect is skipped" 0 out
-refute "without an update" log "update --health-on-failure=restart"
+check "a podman that cannot list the containers is an error" 1 err \
+  "WARNING: podman failed to change restart on health failure for: qbittorrent"
 
 fresh qbittorrent=none calibre=none
 touch "${__state}/refuse/id-qbittorrent-stack"
 RUNTIME=podman run qbittorrent calibre
-check "a refusal is an error" 1 err "WARNING: podman refused restart on health failure for: qbittorrent"
+check "a refusal is an error" 1 err "WARNING: podman failed to change restart on health failure for: qbittorrent"
 check "after the others are set" 1 id-calibre-stack "|restart|"
 
 fresh lidarr=none:starting qbittorrent=none
@@ -260,22 +276,48 @@ check "and set once healthy" 0 id-lidarr-stack "|restart|"
 check "the healthy one without waiting" 0 out "Restart on health failure set on: qbittorrent lidarr"
 check "five seconds a poll" 0 log "sleep 5"
 
-fresh lidarr=none:unhealthy qbittorrent=none
-ARM_HEALTH_TIMEOUT=10 RUNTIME=podman run lidarr qbittorrent
-check "one never healthy is a warning" 1 err \
-  "WARNING: not healthy after 10s, so restart on health failure is not set on: lidarr"
+fresh lidarr=none:starting qbittorrent=none:unhealthy calibre=none
+ARM_HEALTH_TIMEOUT=10 RUNTIME=podman run lidarr qbittorrent calibre
+check "one still starting at the end is a warning" 1 err \
+  "WARNING: still starting after 10s, so restart on health failure is not set on: lidarr"
 check "and keeps no action" 1 id-lidarr-stack "|none|"
-check "while the others are set" 1 id-qbittorrent-stack "|restart|"
+check "one still unhealthy at the end is set all the same" 1 id-qbittorrent-stack "|restart|"
+check "the healthy one at once" 1 out "Restart on health failure set on: calibre qbittorrent"
 if [[ "$(grep --count '^sleep 5$' "${__state}/log")" -ne 2 ]]; then
   fail "a timeout of 10s polls twice"
 else
   echo "ok a timeout of 10s polls twice"
 fi
 
-fresh lidarr=none:starting
-ARM_HEALTH_TIMEOUT=0 RUNTIME=podman run lidarr
-check "a timeout of 0 looks once" 1 err "not healthy after 0s"
+fresh lidarr=none:starting qbittorrent=none:unhealthy
+ARM_HEALTH_TIMEOUT=0 RUNTIME=podman run lidarr qbittorrent
+check "a timeout of 0 looks once" 1 err "still starting after 0s"
+check "setting an unhealthy one at once" 1 id-qbittorrent-stack "|restart|"
 refute "and never waits" log "sleep"
+
+fresh lidarr=none:unhealthy
+ARM_HEALTH_TIMEOUT=08 RUNTIME=podman run lidarr
+check "a timeout with a leading zero is decimal" 0 out "Waiting up to 8s"
+if [[ "$(grep --count '^sleep 5$' "${__state}/log")" -ne 2 ]]; then
+  fail "and 08 polls twice"
+else
+  echo "ok and 08 polls twice"
+fi
+
+fresh qbittorrent=restart:starting calibre=restart homepage=none cron_log_rotator= gluetun=restart
+touch "${__state}/stopped/id-calibre-stack"
+RUNTIME=podman run --off qbittorrent calibre homepage cron_log_rotator gluetun
+check "--off takes it off a container still starting, without waiting" 0 id-qbittorrent-stack "|none|"
+check "and off a stopped one" 0 id-calibre-stack "|none|"
+check "listing every container, stopped too" 0 log "podman ps --all --filter"
+check "and says which" 0 out "Restart on health failure taken off: qbittorrent calibre"
+refute "one without it is left alone" log "update --health-on-failure=none id-homepage-stack"
+refute "never waiting" log "sleep"
+check "gluetun stays as it is" 0 id-gluetun-stack "|restart|"
+
+fresh
+RUNTIME=podman run --off
+check "--off with no service is a usage error" 2 err "usage: arm-health-restart.sh [--off]"
 
 fresh qbittorrent=none@other calibre=none
 RUNTIME=podman run qbittorrent calibre

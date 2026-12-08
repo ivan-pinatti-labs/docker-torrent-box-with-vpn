@@ -170,7 +170,7 @@ STOP_COMPOSE_FILES := --file docker-compose.yml $(foreach route_file,$(STOP_ROUT
 .PHONY: all backup backup-configs backup-full backup-schedule bootstrap bootstrap_tests build_images calibre_library calibre_checker_secret clean clean_all check_requirements seed_all seed_flaresolverr_chromedriver
 .PHONY: configure_jellyfin_network configure_jdownloader2_api
 .PHONY: detect_secrets_create_baseline down enable_test_profiles generate_certificate
-.PHONY: heal_vpn_dependents
+.PHONY: arm_health_restart heal_vpn_dependents
 .PHONY: rotate_all rotate_api_keys rotate_certificate rotate_passwords wire_connections
 .PHONY: disk_status korsync_users permissions_check permissions_repair permissions_smoke permissions_host_smoke prune_cache rotate_nginx_logs
 .PHONY: storage_mount storage_unmount storage_status storage_install_boot storage_uninstall_boot storage_guard podman_userns_guard
@@ -877,16 +877,38 @@ define wait_for_gluetun
 	}
 endef
 
-# Sets podman's restart on health failure on the containers the compose files
-# in $(1) just started (#608): scripts/arm-health-restart.sh says which and
-# why; it waits for each to turn healthy first. Only a warning when podman
-# refuses or one never turns healthy: the stack is up by then, and a failed
-# start here would stop `make update` before it wires the connections.
-define arm_health_restart
+# Sets podman's restart on health failure on the containers of the compose
+# files in $(1) (#608): scripts/arm-health-restart.sh says which and why; it
+# waits for each to turn healthy first. Only a warning when podman fails or
+# one never leaves its start: the stack is up by then, and a failed start
+# here would stop `make update` before it wires the connections.
+# ARM_HEALTH_RESTART=off leaves it to a later `make arm_health_restart`, for
+# a caller with a time limit of its own on `make start` (tests/ci-suite.sh).
+ARM_HEALTH_RESTART ?= on
+define arm_health_restart_now
 RUNTIME=$(RUNTIME) VPN_PROVIDER=$(VPN_PROVIDER) \
 	./scripts/arm-health-restart.sh $$($(COMPOSE) $(1) --profile enabled config --services 2>/dev/null) || \
 	echo "WARNING: restart on health failure is not set on every container; an unhealthy one stays as it is until restarted by hand."
 endef
+define arm_health_restart
+if [ "$(ARM_HEALTH_RESTART)" = off ]; then \
+	echo "Restart on health failure: not set now (ARM_HEALTH_RESTART=off); make arm_health_restart sets it."; \
+else \
+	$(call arm_health_restart_now,$(1)); \
+fi
+endef
+
+# Takes it off again before the containers of $(1) start: a container keeps
+# it through a stop and a start, and a slow cold start could otherwise be
+# restarted before it is up. arm_health_restart sets it once they are.
+define disarm_health_restart
+RUNTIME=$(RUNTIME) VPN_PROVIDER=$(VPN_PROVIDER) \
+	./scripts/arm-health-restart.sh --off $$($(COMPOSE) $(1) --profile enabled config --services 2>/dev/null) || \
+	echo "WARNING: restart on health failure could not be taken off every container before the start."
+endef
+
+arm_health_restart: ## Set podman's restart on health failure on every healthy container (make start does)
+	@$(call arm_health_restart_now,$(COMPOSE_FILES))
 
 # Blocks until vpn_mock's wg0 is up, bringing it up by hand when the image's
 # own attempt failed. On GitHub's ubuntu-26.04 runners (kernel 7.0) the
@@ -971,12 +993,14 @@ endef
 # left attached to its old, torn down network namespace. Restart gluetun first,
 # wait for it to be healthy again, then restart everything else.
 restart:
+	@$(call disarm_health_restart,$(STOP_COMPOSE_FILES))
 	@echo "Restarting VPN gateway..."
 	@$(COMPOSE) $(STOP_COMPOSE_FILES) --profile enabled restart gluetun
 	$(call wait_for_gluetun)
 	@echo "Restarting remaining containers..."
 	@services=$$($(COMPOSE) $(STOP_COMPOSE_FILES) --profile enabled config --services 2>/dev/null | grep -vx gluetun); \
 	$(COMPOSE) $(STOP_COMPOSE_FILES) --profile enabled restart $$services
+	@$(call arm_health_restart,$(STOP_COMPOSE_FILES))
 
 # gluetun's own `restart: unless-stopped` policy can also fire it back up on
 # its own (lost WireGuard handshake, OOM kill, etc.) outside of `make
@@ -1146,6 +1170,7 @@ start: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_services || $(RUNTIME) network create --internal --subnet ${SERVICES_SUBNET} --ip-range ${SERVICES_DYNAMIC_IP_RANGE} $(COMPOSE_PROJECT_NAME)_services
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_media || $(RUNTIME) network create --subnet ${MEDIA_SUBNET} --ip-range ${MEDIA_DYNAMIC_IP_RANGE} $(COMPOSE_PROJECT_NAME)_media
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_observability || $(RUNTIME) network create --internal --subnet ${OBSERVABILITY_SUBNET} $(COMPOSE_PROJECT_NAME)_observability
+	@$(call disarm_health_restart,$(COMPOSE_FILES))
 	@echo "Starting VPN gateway..."
 	# vpn_mock has to be up before gluetun, not alongside everything else.
 	# When VPN_MOCK_PROFILE is enabled, vpn_mock IS the WireGuard endpoint
@@ -1196,6 +1221,7 @@ start_library: storage_guard calibre_library calibre_checker_secret permissions_
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_media || $(RUNTIME) network create --subnet ${MEDIA_SUBNET} --ip-range ${MEDIA_DYNAMIC_IP_RANGE} $(COMPOSE_PROJECT_NAME)_media
 	# cron_calibre_checker is scraped there (#578).
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_observability || $(RUNTIME) network create --internal --subnet ${OBSERVABILITY_SUBNET} $(COMPOSE_PROJECT_NAME)_observability
+	@$(call disarm_health_restart,--file docker-compose.yml --file docker-compose-media-library.yml)
 	@$(COMPOSE) --file docker-compose.yml --file docker-compose-media-library.yml --profile enabled up --detach --no-recreate
 	@$(call arm_health_restart,--file docker-compose.yml --file docker-compose-media-library.yml)
 
@@ -1205,6 +1231,7 @@ start_observability: storage_guard podman_userns_guard permissions_repair nginx_
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_apps || $(RUNTIME) network create --subnet ${APPS_SUBNET} --ip-range ${APPS_DYNAMIC_IP_RANGE} $(COMPOSE_PROJECT_NAME)_apps
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_services || $(RUNTIME) network create --internal --subnet ${SERVICES_SUBNET} --ip-range ${SERVICES_DYNAMIC_IP_RANGE} $(COMPOSE_PROJECT_NAME)_services
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_observability || $(RUNTIME) network create --internal --subnet ${OBSERVABILITY_SUBNET} $(COMPOSE_PROJECT_NAME)_observability
+	@$(call disarm_health_restart,--file docker-compose-observability.yml)
 	@$(COMPOSE) --file docker-compose-observability.yml --profile enabled up --detach
 	@$(call arm_health_restart,--file docker-compose-observability.yml)
 

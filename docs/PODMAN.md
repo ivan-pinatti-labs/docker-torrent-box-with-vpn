@@ -66,18 +66,24 @@ even when `keep-id` is applied, so it cannot tell.
 ## Podman restarts a container that turns unhealthy
 
 A health check that fails only marks the container `unhealthy`; nothing else acts on it. Under
-Podman, `make start`, `make start_library` and `make start_observability` therefore set Podman's
-restart on health failure (`--health-on-failure=restart`) on every container they started that has
-a health check, through `scripts/arm-health-restart.sh`. A qBittorrent left disconnected after a
-VPN reconnect (#608) then restarts on its own once its health check fails its retries. A
-container is only restarted for what its own health check detects.
+Podman, `make start`, `make start_library`, `make start_observability` and `make restart`
+therefore set Podman's restart on health failure (`--health-on-failure=restart`) on every container
+they started that has a health check, through `scripts/arm-health-restart.sh`; `make
+arm_health_restart` does it alone. A qBittorrent left disconnected after a VPN reconnect (#608)
+then restarts on its own once its health check fails its retries. A container is only restarted
+for what its own health check detects.
 
-- A container is set only once it is healthy: `make start` waits up to `ARM_HEALTH_TIMEOUT`
-  seconds (300) for the ones still coming up, so a slow first start is never restarted before it
-  is up. One still not healthy then is named in a warning and left as it is; the next `make start`
-  sets it.
-- Containers are found by this checkout's compose project and service labels, so a second
-  checkout whose containers would take the same names never changes the first one's.
+- A container keeps the setting through a stop and a start, so those targets take it off first
+  and set it again once each container is healthy, waiting up to `ARM_HEALTH_TIMEOUT` seconds
+  (300) for the ones still coming up. A slow start is never restarted before it is up. At the end
+  of the wait, a container that is unhealthy gets it all the same, since restarting it is what it
+  is for; one still starting is named in a warning and left without it, and `make
+  arm_health_restart` sets it later.
+- `ARM_HEALTH_RESTART=off` on `make start` leaves the setting to a later `make
+  arm_health_restart`, for a caller with a time limit of its own on the start (CI does).
+- Containers are found by their compose project and service labels, so a container of another
+  compose project is never changed. Two checkouts that share a project name are the same project
+  to compose too.
 - Gluetun is left out. It restarts its own VPN when its check fails, and restarting the container
   would leave the containers sharing its network namespace without a network (see `make
   heal_vpn_dependents`).
@@ -87,7 +93,7 @@ container is only restarted for what its own health check detects.
   `--health-on-failure`, `make start` says so and goes on without it. A recreated container loses
   it: `make start` sets it again, and so do the rotation scripts after they recreate homepage.
   After `make rotate_certificate`'s recreate, or any recreate by hand, run `make start` (it
-  recreates nothing).
+  recreates nothing) or `make arm_health_restart`.
 - Podman schedules health checks with systemd timers. Without a systemd user session nothing runs
   them, so nothing turns unhealthy or restarts, unless something else runs them, as the nested
   test stack's health ticker does ([TESTING.md](TESTING.md)).

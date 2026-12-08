@@ -25,9 +25,11 @@ REPO_ROOT = Path(__file__).parent.parent
 # 707s) while the surrounding cycles stayed under 4 minutes both times.
 # Not tied to a specific cycle number, so not purely first-restart-after-
 # bootstrap settling as first suspected: looks like real variance under
-# this many containers restarting at once on a shared host. 900s leaves
-# real margin above both observed outliers.
-MAKE_TIMEOUT = 900
+# this many containers restarting at once on a shared host. 900s left real
+# margin above both observed outliers; make start then waits up to 300s more
+# for every container to turn healthy before it sets restart on health
+# failure (#608), so 1200s.
+MAKE_TIMEOUT = 1200
 SETTLE_DELAY = 10  # seconds to let containers settle before health checks
 
 
