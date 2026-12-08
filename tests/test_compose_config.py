@@ -656,6 +656,26 @@ def test_lazylibrarian_seed_has_no_nzbhydra2():
     assert "[Torznab_0]" not in text
 
 
+def test_lazylibrarian_seed_points_at_the_content_server_port():
+    """The seed points LazyLibrarian at Calibre's content server.
+
+    `make bootstrap` copies config.ini.example to the live config, whose
+    `calibre_server` then reaches the content server on the port
+    `CALIBRE_GUI_WEB_HTTP_PORT` names in `.env.example` — the same port the
+    health check probes and the nginx upstream forwards to. A drift between
+    the two (the seed on another port) would break imports on a default
+    checkout while every other consumer still agrees.
+    """
+    parser = configparser.ConfigParser(strict=False)
+    parser.read_string(
+        (REPO_ROOT / "configs/lazylibrarian/config/config.ini.example").read_text()
+    )
+    assert (
+        parser.get("CALIBRE", "calibre_server")
+        == f"http://calibre-http:{_env_example('CALIBRE_GUI_WEB_HTTP_PORT')}/calibre_content"
+    )
+
+
 def test_lazylibrarian_seed_generic_provider_hosts_blanked():
     """KAT/TPB/TDL/SLSK are LazyLibrarian's own hardcoded provider defaults.
 
