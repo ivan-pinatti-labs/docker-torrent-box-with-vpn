@@ -6,15 +6,17 @@ start. Notifications are delivered by email (AWS SES) and Telegram.
 
 ## Alert Rules
 
-Rule groups and their evaluation interval: Container Resource Alerts (1m), Disk Growth
-Alerts (5m), SABnzbd Alerts (1m), qBittorrent Alerts (1m), qBittorrent Slow Checks (1h, for
-conditions that only change over hours/days), Gluetun Alerts (1m), Arr Import Alerts (5m), and
-Cleanuparr Alerts (5m).
+Rule groups and their evaluation interval: Container Resource Alerts (1m), Container Health
+Alerts (1m), Disk Growth Alerts (5m), SABnzbd Alerts (1m), qBittorrent Alerts (1m),
+qBittorrent Slow Checks (1h, for conditions that only change over hours/days), Gluetun Alerts
+(1m), Arr Import Alerts (5m), and Cleanuparr Alerts (5m).
 
 | **Rule** | **Condition** | **Pending for** | **Severity** |
 | -------- | ------------- | --------------- | ------------ |
 | Container CPU > 90% | Per-container CPU averaged over 5 m exceeds 90% of all host cores | 5 m | (default) |
 | Container Memory > 80% | Per-container memory the kernel cannot drop, in RAM or swapped out (total usage where it is not reported), vs. configured limit exceeds 80% | 5 m | (default) |
+| Container Unhealthy | A running container reports `unhealthy` (needs `podman_exporter`) | 10 m | warning |
+| Container Restarting | A container restarted three or more times in the last hour (needs `podman_exporter`) | 0 s | warning |
 | Host Disk > 80% | Any real filesystem (excl. rootfs) above 80% used | 10 m | warning |
 | Host Disk > 90% | Any real filesystem above 90% used | 5 m | critical |
 | node_exporter Down | Prometheus cannot scrape `node_exporter` | 5 m | critical |
@@ -91,6 +93,30 @@ The rule needs one series per `download_state`. exportarr's `main` sends that; i
 release sends one series per app instead, whose value is the whole queue and whose labels
 are the last queue item's, so there it would miss most blocked imports. Whisparr is not
 covered: exportarr has no collector for it.
+
+## Containers that stay unhealthy
+
+A failed health check changes nothing by itself (#608). Under podman, `make start` sets
+podman's restart on health failure on every container with a health check except gluetun
+([PODMAN.md](../PODMAN.md)), so an unhealthy container is restarted. Two rules catch what that
+leaves:
+
+- **Container Unhealthy** fires when a running container has reported `unhealthy` for 10
+  minutes. A container podman restarts on health failure leaves `unhealthy` at once, so this
+  is one nothing restarts: gluetun, which restarts its own VPN instead; a container recreated by
+  hand since `make start` (`make arm_health_restart` sets it again); or a podman whose
+  `podman update` cannot set it. `podman_exporter` reports health as `-1` (no health check),
+  `0` (healthy), `1` (unhealthy) or `2` (starting), and keeps a stopped container's last
+  status, so the rule only counts a container whose state is running.
+- **Container Restarting** fires when a container restarted three or more times in the last
+  hour, so restarting does not fix it. A restart keeps the container's ID and moves its start
+  time, so the rule counts the changes of `podman_container_started_seconds` per ID. A
+  recreation, such as `make update` after a new image, is a new ID and does not count. It sees
+  any restart, by a failed health check or by the restart policy after an exit.
+
+Both read `podman_exporter`, so they see no data without it, which is OK: on Docker nothing in
+the stack reports container health, as cAdvisor has no health metric. Like Container CPU and
+Container Memory, they see every container of the podman user, not only this stack's.
 
 ## Downloads that stop moving
 
