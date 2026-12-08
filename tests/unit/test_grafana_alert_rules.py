@@ -357,3 +357,56 @@ def test_stuck_download_rules_notify_daily(title):
     # Short updates, so a new outage is emailed at once; daily reminders.
     assert route["group_interval"] == "5m"
     assert route["repeat_interval"] == "24h"
+
+
+CONTAINER_HEALTH_RULES = ["Container Unhealthy", "Container Restarting"]
+
+
+def test_unhealthy_counts_only_running_containers():
+    """podman_exporter reports unhealthy as 1 and keeps a stopped container's
+    last status (measured on v1.20.0), so a stopped one must not count."""
+    rule = _rule("Container Unhealthy")
+    expr = " ".join(_exprs(rule)[0].split())
+    # The bool comparisons keep a 0 series for a healthy or stopped
+    # container, so one that recovers or stops resets its pending period at
+    # once. group_left keeps the name label, which on(id) alone would drop,
+    # and the ID gives a replacement under the same name its own pending
+    # period.
+    assert expr == (
+        "max by (name, id) ((podman_container_health == bool 1) "
+        "* on(id) group_left() (podman_container_state == bool 2))"
+    )
+    # Long enough for podman's restart on health failure to act first (#608).
+    assert rule["for"] == "10m"
+
+
+def test_restarting_counts_the_restarts_podman_made_itself():
+    """Podman's RestartCount, through podman_limits_exporter, counts every
+    restart it made on its own and none made by hand. Its rises are summed
+    rather than extrapolated, each against the last sample before, so a
+    scrape that missed the container loses none; a fall (a restart by hand
+    sets it to 0) adds nothing, and only containers still listed count, by
+    ID."""
+    rule = _rule("Container Restarting")
+    expr = " ".join(_exprs(rule)[0].split())
+    assert expr == (
+        "max by (name) (sum_over_time(clamp_min(podman_container_restarts_total "
+        "- last_over_time(podman_container_restarts_total[5m] offset 10s), 0)"
+        "[1h:10s]) and on(id) podman_container_restarts_total)"
+    )
+    threshold = next(q for q in rule["data"] if q["refId"] == "C")
+    evaluator = threshold["model"]["conditions"][0]["evaluator"]
+    assert evaluator == {"type": "gt", "params": [2]}
+
+
+@pytest.mark.parametrize("title", CONTAINER_HEALTH_RULES)
+def test_container_health_rules_are_quiet_without_podman_exporter(title):
+    """Docker, or a stack without podman_exporter, has no health metric."""
+    assert _rule(title)["noDataState"] == "OK"
+
+
+@pytest.mark.parametrize("title", CONTAINER_HEALTH_RULES)
+def test_container_health_annotations_name_the_container(title):
+    for text in _rule(title)["annotations"].values():
+        assert "{{ $labels.name }}" in text
+        assert "$values" not in text

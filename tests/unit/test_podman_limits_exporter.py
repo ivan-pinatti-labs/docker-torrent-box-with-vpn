@@ -125,7 +125,8 @@ def test_build_metrics(exporter, podman_api):
         {"Id": "dddd", "Names": ["unlimited"]},
     ]
     podman_api["/v4.0.0/libpod/containers/aaaa/json"] = {
-        "HostConfig": {"NanoCpus": 1_500_000_000, "PidsLimit": 512}
+        "HostConfig": {"NanoCpus": 1_500_000_000, "PidsLimit": 512},
+        "RestartCount": 3,
     }
     podman_api["/v4.0.0/libpod/containers/bbbbbbbbbbbbbbbb/json"] = {
         "HostConfig": {"NanoCpus": 250_000_000, "PidsLimit": 0}
@@ -141,6 +142,15 @@ def test_build_metrics(exporter, podman_api):
     assert 'podman_container_cpu_limit_vcpus{name="unlimited"} 0.0000' in lines
     assert 'podman_container_pids_limit{name="sonarr"} 512' in lines
     assert "# TYPE podman_container_pids_limit gauge" in lines
+    # Podman's own restarts (#608), 0 when it reports none.
+    assert "# TYPE podman_container_restarts_total counter" in lines
+    assert 'podman_container_restarts_total{id="aaaa",name="sonarr"} 3' in lines
+    assert 'podman_container_restarts_total{id="dddd",name="unlimited"} 0' in lines
+    # The short ID, as podman_exporter labels it.
+    assert (
+        'podman_container_restarts_total{id="bbbbbbbbbbbb",name="bbbbbbbbbbbb"} 0'
+        in lines
+    )
     # A failed lookup leaves the container out rather than reporting 0, which
     # the gauges use for "unlimited", and marks the body incomplete.
     assert not [line for line in lines if 'name="broken"' in line]

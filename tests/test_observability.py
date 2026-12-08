@@ -11,10 +11,12 @@ import json
 import re
 import subprocess  # nosec B404 - podman CLI, see _podman_cgroups_missing
 import time
+import uuid
 
 import pytest
 import requests
 import urllib3
+import yaml
 
 from conftest import (
     GRAFANA_INI,
@@ -679,14 +681,18 @@ def test_grafana_dashboards_provisioned(
     assert not missing, f"Grafana dashboards missing: {missing} (found: {titles})"
 
 
-def test_grafana_evaluates_the_port_mismatch_rule(
-    running_containers, grafana_url, grafana_session
+@pytest.mark.parametrize(
+    "title",
+    ["qBittorrent Port Mismatch", "Container Unhealthy", "Container Restarting"],
+)
+def test_grafana_evaluates_the_rule(
+    running_containers, grafana_url, grafana_session, title
 ):
-    """Grafana runs the qBittorrent Port Mismatch rule without an error.
+    """Grafana runs the rule without an error.
 
-    Its queries and math expression only reach Grafana here; the unit tier
-    reads the YAML alone. The group evaluates every minute, so this waits for
-    a first evaluation.
+    Its queries and expressions only reach Grafana here; the unit tier reads
+    the YAML alone. The groups evaluate every minute, so this waits for a
+    first evaluation.
     """
     if not is_enabled("grafana"):
         pytest.skip("grafana profile is disabled")
@@ -705,16 +711,209 @@ def test_grafana_evaluates_the_port_mismatch_rule(
                 r
                 for group in resp.json()["data"]["groups"]
                 for r in group["rules"]
-                if r["name"] == "qBittorrent Port Mismatch"
+                if r["name"] == title
             ),
             None,
         )
-        assert rule is not None, "qBittorrent Port Mismatch is not provisioned"
+        assert rule is not None, f"{title} is not provisioned"
         if not rule.get("lastEvaluation", "").startswith("0001-"):
             break
         time.sleep(10)
     assert not rule["lastEvaluation"].startswith("0001-"), "never evaluated"
     assert rule["health"] != "error", rule.get("lastError")
+
+
+# ---------------------------------------------------------------------------
+# Container Health Alerts (#608): the rules' own queries against Prometheus,
+# with a throwaway container in the state each one looks for.
+# ---------------------------------------------------------------------------
+
+
+def _rule_expr(uid: str) -> str:
+    rules = yaml.safe_load(
+        (
+            REPO_ROOT / "configs/grafana/config/provisioning/alerting/rules.yaml"
+        ).read_text()
+    )
+    rule = next(
+        r for group in rules["groups"] for r in group["rules"] if r["uid"] == uid
+    )
+    return rule["data"][0]["model"]["expr"]
+
+
+def _series_for(prometheus_url: str, expr: str, name: str) -> list[dict]:
+    data = _prom_get(prometheus_url, "/query", {"query": expr})
+    assert data["status"] == "success", data
+    return [r for r in data["data"]["result"] if r["metric"].get("name") == name]
+
+
+def _wait_for_series(prometheus_url, expr, name, check=None, timeout=90):
+    """Polls until the query has a series for `name`, whose value `check`
+    accepts when given, and returns what it last had.
+
+    Prometheus scrapes both exporters every 10 seconds.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        series = _series_for(prometheus_url, expr, name)
+        found = bool(series) and (check is None or check(float(series[0]["value"][1])))
+        if found or time.monotonic() > deadline:
+            return series
+        time.sleep(5)
+
+
+def _run_probe(running_containers, *options: str) -> str:
+    """A throwaway container from the VPN image (alpine, already pulled, with
+    `sleep` and `test`), with no network and a health check that fails.
+
+    Its interval is an hour, so only `podman healthcheck run` and a ticker
+    running every check (the nested image's, in CI) run it.
+    """
+    if not is_enabled("podman_exporter"):
+        pytest.skip("PODMAN_EXPORTER_PROFILE is disabled")
+    skip_if_not_running("podman_exporter", running_containers)
+    if not is_enabled("prometheus"):
+        pytest.skip("prometheus profile is disabled")
+    vpn_provider = env("VPN_PROVIDER", "gluetun")
+    skip_if_not_running(vpn_provider, running_containers)
+    image = subprocess.run(  # nosec B607 - podman is a trusted, fixed CLI in this stack
+        [
+            "podman",
+            "container",
+            "inspect",
+            "--format",
+            "{{.ImageName}}",
+            container_name(vpn_provider),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=TIMEOUT,
+    ).stdout.strip()
+    name = f"health-alert-probe-{uuid.uuid4().hex[:8]}"
+    started = subprocess.run(  # nosec B607 - podman is a trusted, fixed CLI in this stack
+        [
+            "podman",
+            "run",
+            "--detach",
+            "--name",
+            name,
+            "--network",
+            "none",
+            "--health-cmd",
+            "test -e /health-alert-probe-passes",
+            "--health-interval",
+            "1h",
+            "--health-retries",
+            "1",
+            *options,
+            "--entrypoint",
+            "sleep",
+            image,
+            "600",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if started.returncode != 0 and "health-on-failure" in started.stderr:
+        pytest.skip(f"this podman cannot restart on health failure: {started.stderr}")
+    assert started.returncode == 0, started.stderr
+    return name
+
+
+def _fail_health_check(name: str) -> None:
+    subprocess.run(  # nosec B607 - podman is a trusted, fixed CLI in this stack
+        ["podman", "healthcheck", "run", name],
+        capture_output=True,
+        timeout=60,
+    )
+
+
+def _remove(name: str) -> None:
+    subprocess.run(  # nosec B607 - podman is a trusted, fixed CLI in this stack
+        ["podman", "rm", "--force", "--time", "1", name],
+        capture_output=True,
+        timeout=60,
+    )
+
+
+def test_container_unhealthy_sees_a_running_unhealthy_container(
+    running_containers, prometheus_url
+):
+    """Container Unhealthy's query reports a running unhealthy container by
+    name as 1, and as 0 once stopped, although podman_exporter keeps its last
+    health status."""
+    name = _run_probe(running_containers)
+    expr = _rule_expr("container-unhealthy")
+    try:
+        _fail_health_check(name)
+        # A healthy running container reads 0, an unhealthy one 1.
+        series = _wait_for_series(prometheus_url, expr, name, check=lambda v: v == 1)
+        assert series and float(series[0]["value"][1]) == 1, (
+            f"{name} turned unhealthy but the rule's query reports {series}"
+        )
+        subprocess.run(  # nosec B607 - podman is a trusted, fixed CLI in this stack
+            ["podman", "stop", "--time", "1", name],
+            capture_output=True,
+            check=True,
+            timeout=60,
+        )
+        # A stopped container reads 0, so it starts its pending period again.
+        series = _wait_for_series(prometheus_url, expr, name, check=lambda v: v == 0)
+        assert series and float(series[0]["value"][1]) == 0, (
+            f"{name} is stopped but the rule's query reports {series}"
+        )
+    finally:
+        _remove(name)
+
+
+def _restart_count(name: str) -> int:
+    count = subprocess.run(  # nosec B607 - podman is a trusted, fixed CLI in this stack
+        ["podman", "container", "inspect", "--format", "{{.RestartCount}}", name],
+        capture_output=True,
+        text=True,
+        timeout=TIMEOUT,
+    ).stdout.strip()
+    return int(count) if count.isdigit() else 0
+
+
+def test_container_restarting_counts_restarts_on_health_failure(
+    running_containers, prometheus_url
+):
+    """Container Restarting's query counts the restarts podman makes on a
+    failed health check, as podman_limits_exporter reports them.
+
+    The probe's check always fails, and podman restarts it each time a check
+    runs: this test's `podman healthcheck run`, or the nested image's ticker,
+    which runs every check every 10 seconds in CI. Which one ran it does not
+    matter. The query counts rises from the first count Prometheus sampled,
+    so the test waits for the query to list the probe, then for podman's own
+    count to rise three more, then for the query to agree.
+    """
+    if not is_enabled("podman_limits_exporter"):
+        pytest.skip("PODMAN_LIMITS_EXPORTER_PROFILE is disabled")
+    skip_if_not_running("podman_limits_exporter", running_containers)
+    name = _run_probe(running_containers, "--health-on-failure", "restart")
+    expr = _rule_expr("container-restarting")
+    try:
+        assert _wait_for_series(prometheus_url, expr, name), (
+            f"the rule's query never listed {name}"
+        )
+        target = _restart_count(name) + 3
+        deadline = time.monotonic() + 120
+        while _restart_count(name) < target and time.monotonic() < deadline:
+            _fail_health_check(name)
+            time.sleep(10)
+        assert _restart_count(name) >= target, (
+            f"podman did not restart {name} on its failed health checks"
+        )
+        series = _wait_for_series(prometheus_url, expr, name, check=lambda v: v > 2)
+        assert series and float(series[0]["value"][1]) > 2, (
+            f"podman restarted {name} three times but the rule's query reports {series}"
+        )
+    finally:
+        _remove(name)
 
 
 def test_podman_dashboard_stack_filters_match_app_groups():

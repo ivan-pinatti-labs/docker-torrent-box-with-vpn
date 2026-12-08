@@ -4,10 +4,12 @@
 """
 Prometheus exporter for per-container resource limits (CPU, PIDs) from the Podman API,
 and per-container swap (#459) and memory the kernel cannot drop (#482) from each
-container's cgroup, which the Podman API does not report.
+container's cgroup, which the Podman API does not report, and the restarts Podman
+made on its own (#608).
 Exposes podman_container_cpu_limit_vcpus, podman_container_pids_limit,
-podman_container_swap_usage_bytes, podman_container_swap_limit_bytes and
-podman_container_mem_footprint_bytes on :9889/metrics.
+podman_container_swap_usage_bytes, podman_container_swap_limit_bytes,
+podman_container_mem_footprint_bytes and podman_container_restarts_total on
+:9889/metrics.
 Results are cached for 30s to avoid hammering the Podman socket on every scrape.
 """
 
@@ -178,6 +180,16 @@ def build_metrics() -> tuple[bytes, bool]:
         "# HELP podman_container_mem_footprint_bytes Memory the kernel cannot drop, in RAM or swapped out, from the container's cgroup.",
         "# TYPE podman_container_mem_footprint_bytes gauge",
     ]
+    # Podman's RestartCount counts the restarts it makes on its own, by the
+    # restart policy or on a failed health check, and not a restart, stop or
+    # start asked for by hand, which sets it back to 0 (measured on podman
+    # 5.7), so maintenance does not count (#608). podman_exporter has no such
+    # metric. Labeled by ID too, as podman_exporter's short ID, so a container
+    # recreated under the same name is a series of its own.
+    restart_lines = [
+        "# HELP podman_container_restarts_total Restarts Podman made on its own (restart policy, restart on health failure).",
+        "# TYPE podman_container_restarts_total counter",
+    ]
     for c in containers:
         cid = c.get("Id", "")
         names = c.get("Names") or [cid[:12]]
@@ -188,9 +200,13 @@ def build_metrics() -> tuple[bytes, bool]:
             nano = host.get("NanoCpus") or 0
             pids = host.get("PidsLimit") or 0
             cgroup_path = detail.get("State", {}).get("CgroupPath") or ""
+            restarts = int(detail.get("RestartCount") or 0)
         except Exception:
             complete = False
             continue
+        restart_lines.append(
+            f'podman_container_restarts_total{{id="{cid[:12]}",name="{name}"}} {restarts}'
+        )
         vcpus = int(nano) / 1_000_000_000
         cpu_lines.append(
             f'podman_container_cpu_limit_vcpus{{name="{name}"}} {vcpus:.4f}'
@@ -216,7 +232,14 @@ def build_metrics() -> tuple[bytes, bool]:
             footprint_lines.append(
                 f'podman_container_mem_footprint_bytes{{name="{name}"}} {footprint}'
             )
-    lines = cpu_lines + pids_lines + swap_lines + swap_limit_lines + footprint_lines
+    lines = (
+        cpu_lines
+        + pids_lines
+        + swap_lines
+        + swap_limit_lines
+        + footprint_lines
+        + restart_lines
+    )
     return ("\n".join(lines) + "\n").encode(), complete
 
 
