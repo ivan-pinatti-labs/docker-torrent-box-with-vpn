@@ -222,8 +222,12 @@ services:
       # The management port (health and metrics, no key) answers once the
       # server has fetched its guide resources. `-Y off`: podman may hand the
       # container the host's proxy variables, which would send this to the
-      # proxy instead of the container itself.
-      test: wget -Y off -q -O /dev/null http://127.0.0.1:7983/readyz || exit 1
+      # proxy instead of the container itself. An image with no management
+      # port (Recyclarr 8, held back in .env) has no server to check.
+      test: >
+        [ -z "$${ASPNETCORE_MANAGEMENTPORT:-}" ] ||
+        wget -Y off -q -O /dev/null "http://127.0.0.1:$${ASPNETCORE_MANAGEMENTPORT}/readyz" ||
+        exit 1
 
   sonarr:
     <<: [*servarr-common, *limit-servarr]
