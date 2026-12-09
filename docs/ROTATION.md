@@ -271,6 +271,18 @@ alphabetical by service.
   `configs/sabnzbd/secrets/api_key.txt` (read directly by sabnzbd_exporter
   and Homepage), the Servarr `DownloadClients` tables, LazyLibrarian, Mylar,
   and Notifiarr.
+
+  sabnzbd_exporter 0.1.80 logs SABnzbd's API key in plain text on every
+  scrape (#657), into the container log and, under podman's journald log
+  driver, the host journal. A deployment that ran it with
+  `SABNZBD_EXPORTER_PROFILE=enabled` should rotate SABnzbd's key with
+  `make rotate_passwords SERVICE=sabnzbd`. Stop the exporter, set
+  `SABNZBD_EXPORTER_PROFILE=disabled` in `.env` and rotate right away: the
+  rotation leaves a stopped exporter stopped, and the profile keeps
+  `make start` from starting it again with the new key. Turn it back on only
+  with an image that has the fix (msroest/sabnzbd_exporter#38). One kept
+  running until then should rotate after that upgrade, since it would log
+  the new key too.
 - **Servarr apps** (Lidarr, Prowlarr, Radarr, Sonarr, Whisparr):
   the new login password is set through each app's host config API, which
   hashes it internally.
@@ -286,6 +298,22 @@ service's own container, nothing shared), so every rotated service is
 checked concurrently regardless of target, not just the services rotation
 itself can safely parallelize; results print in whichever order each check
 finishes, not a fixed order.
+
+Consumers that read a rotated secret file are restarted afterwards so they
+load the new value, by their container name (`CONTAINER_PREFIX` included);
+Homepage is recreated instead.
+Calibre and jDownloader2 are always started again, since their own rotation
+stopped them. The exporters (qbittorrent_exporter, sabnzbd_exporter) are
+restarted only if they run at that moment, checked after the rotation:
+
+- A stopped exporter is left stopped ("Leaving sabnzbd_exporter stopped") and
+  reads the new value when next started.
+- If podman cannot tell whether one runs, it is not restarted and a warning
+  goes to stderr ("could not tell whether sabnzbd_exporter runs"). Restart
+  it by hand if it runs, or it keeps the old value and its scrapes fail.
+  Both messages give the container's own name, `CONTAINER_PREFIX` included
+  (`live-sabnzbd_exporter` with `CONTAINER_PREFIX=live-`), so
+  `podman restart` takes the name as printed.
 
 The summary table prints the new passwords **in full**: the apps store only
 hashes, so the table is the single opportunity to record them. Save them in

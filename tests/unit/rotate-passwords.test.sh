@@ -386,6 +386,51 @@ check "a refused Grafana password is not written" 1 configs/grafana/config/grafa
 refute "and is not reported as new" out "grafana         admin"
 check "the other rotations carry on" 1 out "$(ok bazarr)"
 
+# A deployment whose containers carry CONTAINER_PREFIX (#655): the consumers
+# are restarted by their own names, and the run goes on to the summary.
+deployment
+sed -i 's/^CONTAINER_PREFIX=$/CONTAINER_PREFIX=live-/' "${__repo}/.env"
+mapfile -t __prefixed < <(printf 'live-%s\n' "${SERVICES[@]}" homepage qbittorrent_exporter sabnzbd_exporter)
+containers "${__prefixed[@]}"
+run sabnzbd
+check "a prefixed consumer is restarted by its own name" 0 log "podman restart live-sabnzbd_exporter"
+check "and the run reaches the summary and the validation" 0 out \
+  "Restarting secret consumers: live-sabnzbd_exporter" \
+  "sabnzbd         sabnzbd         $(new_password sabnzbd)" \
+  "$(ok sabnzbd)"
+
+# A stopped exporter stays stopped (an exporter that leaks the key it reads,
+# #657); one whose state cannot be read is left alone and named.
+deployment
+stopped sabnzbd_exporter
+run sabnzbd
+check "a stopped exporter is left stopped" 0 out "Leaving sabnzbd_exporter stopped; it reads the new value when next started."
+refute "and not restarted" log "podman restart sabnzbd_exporter"
+
+deployment
+rule '^podman container inspect --format \{\{.State.Running\}\} sabnzbd_exporter$' 125 ""
+run sabnzbd
+check "an exporter whose state cannot be read is named" 0 err \
+  "WARNING: could not tell whether sabnzbd_exporter runs, so it was not restarted; restart it to load the new value."
+refute "and not restarted" log "podman restart sabnzbd_exporter"
+
+# Both messages give the name podman knows, prefix included, so the restart
+# the warning asks for works as printed.
+deployment
+sed -i 's/^CONTAINER_PREFIX=$/CONTAINER_PREFIX=live-/' "${__repo}/.env"
+containers "${__prefixed[@]}"
+stopped live-sabnzbd_exporter
+run sabnzbd
+check "a stopped exporter is named with its prefix" 0 out "Leaving live-sabnzbd_exporter stopped; it reads the new value when next started."
+
+deployment
+sed -i 's/^CONTAINER_PREFIX=$/CONTAINER_PREFIX=live-/' "${__repo}/.env"
+containers "${__prefixed[@]}"
+rule '^podman container inspect --format \{\{.State.Running\}\} live-sabnzbd_exporter$' 125 ""
+run sabnzbd
+check "an unreadable exporter is named with its prefix" 0 err \
+  "WARNING: could not tell whether live-sabnzbd_exporter runs, so it was not restarted; restart it to load the new value."
+
 # qBittorrent that cannot be rotated.
 deployment
 sql configs/sonarr/config/sonarr.db "DELETE FROM DownloadClients"

@@ -1665,9 +1665,30 @@ if [[ ${#RESTART_CONSUMERS[@]} -gt 0 ]]; then
       fi
       continue
     fi
-    if podman container exists "$(cname "$consumer")" 2>/dev/null; then
-      existing_consumers+=("$consumer")
+    # The container's own name, CONTAINER_PREFIX included: a bare name is
+    # not one podman knows when the prefix is set (#655).
+    if ! podman container exists "$(cname "$consumer")" 2>/dev/null; then
+      continue
     fi
+    # An exporter is restarted only if it runs now: podman restart would
+    # start a stopped one, such as an exporter an operator stopped because
+    # it logs the key it reads (#657). A stopped one reads the new value
+    # when next started. Its state is read here, not before the rotation, so
+    # one started meanwhile still moves to the new value. Calibre and
+    # jDownloader2 are the services being rotated, stopped by their own
+    # rotation, and are always started again.
+    if [[ "$consumer" == *_exporter ]]; then
+      running=$(podman container inspect --format '{{.State.Running}}' "$(cname "$consumer")" 2>/dev/null) || running=""
+      if [[ "$running" == false ]]; then
+        echo ""
+        echo "Leaving $(cname "$consumer") stopped; it reads the new value when next started."
+        continue
+      elif [[ "$running" != true ]]; then
+        echo "WARNING: could not tell whether $(cname "$consumer") runs, so it was not restarted; restart it to load the new value." >&2
+        continue
+      fi
+    fi
+    existing_consumers+=("$(cname "$consumer")")
   done
   if [[ ${#existing_consumers[@]} -gt 0 ]]; then
     echo ""
