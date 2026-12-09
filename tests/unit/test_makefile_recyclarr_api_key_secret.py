@@ -113,6 +113,23 @@ def test_warns_about_a_leftover_cron_schedule(tmp_path, line, warns):
     assert ("CRON_SCHEDULE, which Recyclarr 9 ignores" in result.stdout) is warns
 
 
+def test_the_calibre_checker_password_is_made_readable_too(tmp_path):
+    # The same repair in calibre_checker_secret, from a file a strict umask
+    # left at 600 (a fresh file already gets 644 from the recipe's umask).
+    path = (
+        tmp_path / "configs/calibre/secrets/checker_password.txt"
+    )  # pragma: allowlist secret
+    path.parent.mkdir(parents=True)
+    path.write_text("p" * 32)
+    path.chmod(0o600)
+    recipe = _recipe("calibre_checker_secret").replace(
+        "$(CALIBRE_CHECKER_PASSWORD_FILE)", str(path.relative_to(tmp_path))
+    )
+    subprocess.run(["sh", "-c", recipe], cwd=tmp_path, check=True)  # nosec B603 B607
+    assert path.read_text() == "p" * 32
+    assert stat.S_IMODE(path.stat().st_mode) == 0o644
+
+
 def test_start_and_start_library_write_it_first():
     lines = MAKEFILE.read_text().splitlines()
     for target in ("start", "start_library"):
