@@ -610,6 +610,7 @@
     "nopush",
     "nordvpn",
     "norecursedirs",
+    "noproxy",
     "noserverino",
     "nosniff",
     "notdir",

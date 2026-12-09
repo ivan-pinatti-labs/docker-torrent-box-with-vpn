@@ -132,7 +132,7 @@ def _render_calibre_healthcheck(
     return test
 
 
-def _run_calibre_healthcheck(tmp_path, test, answering=None):
+def _run_calibre_healthcheck(tmp_path, test, answering=None, extra_env=None):
     """Run the health check with real `curl`, or a stub answering given URLs.
 
     With `answering=None` the command runs with the real curl, so its HTTP
@@ -143,6 +143,7 @@ def _run_calibre_healthcheck(tmp_path, test, answering=None):
     pins the conditional execution without needing a server.
     """
     env = dict(os.environ)
+    env.update(extra_env or {})
     if answering is not None:
         stub_dir = tmp_path / "bin"
         stub_dir.mkdir(exist_ok=True)
@@ -174,13 +175,15 @@ def _http_server(status):
     return server
 
 
-def _dead_port():
-    """A loopback port with nothing listening on it."""
+def _dead_socket():
+    """A loopback socket bound but not listening.
+
+    A connection to its port is refused, and while the caller keeps it open
+    no other process (a parallel test worker) can bind that port and answer.
+    """
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
-    port = sock.getsockname()[1]
-    sock.close()
-    return port
+    return sock
 
 
 def _curl_status(port):
@@ -286,25 +289,61 @@ def test_calibre_healthcheck_takes_a_401_answer_as_alive(
     """
     desktop = None if desktop_status is None else _http_server(desktop_status)
     content = None if content_status is None else _http_server(content_status)
+    dead = _dead_socket()
     try:
         for server, status in ((desktop, desktop_status), (content, content_status)):
             if server is not None:
                 assert _curl_status(server.server_address[1]) == str(status)
+        dead_port = dead.getsockname()[1]
         test = _render_calibre_healthcheck(
             tmp_path,
             AUTOLAUNCH_TRUE,
-            desktop_port=(desktop.server_address[1] if desktop else _dead_port()),
-            content_port=(content.server_address[1] if content else _dead_port()),
+            desktop_port=(desktop.server_address[1] if desktop else dead_port),
+            content_port=(content.server_address[1] if content else dead_port),
         )
 
         exit_code = _run_calibre_healthcheck(tmp_path, test)
 
         assert exit_code == expected_exit
     finally:
+        dead.close()
         if desktop:
             desktop.shutdown()
         if content:
             content.shutdown()
+
+
+@pytest.mark.skipif(shutil.which("curl") is None, reason="needs real curl")
+def test_calibre_healthcheck_ignores_a_proxy_in_the_environment(tmp_path):
+    """A proxy's own answer for a dead loopback port does not count as alive.
+
+    Podman can hand the host's proxy variables to a container. Without
+    `--noproxy`, curl would ask the proxy for the dead content server and take
+    its 403 as an answer, so the check would pass with nothing listening.
+    """
+    desktop = _http_server(401)
+    proxy = _http_server(403)
+    dead = _dead_socket()
+    try:
+        test = _render_calibre_healthcheck(
+            tmp_path,
+            AUTOLAUNCH_TRUE,
+            desktop_port=desktop.server_address[1],
+            content_port=dead.getsockname()[1],
+        )
+        proxy_url = f"http://127.0.0.1:{proxy.server_address[1]}"
+        env = {
+            "http_proxy": proxy_url,
+            "HTTP_PROXY": proxy_url,
+            "no_proxy": "",
+            "NO_PROXY": "",
+        }
+
+        assert _run_calibre_healthcheck(tmp_path, test, extra_env=env) == 1
+    finally:
+        dead.close()
+        desktop.shutdown()
+        proxy.shutdown()
 
 
 def test_jellyfin_finds_its_web_root():

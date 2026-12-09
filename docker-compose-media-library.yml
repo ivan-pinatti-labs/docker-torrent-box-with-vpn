@@ -240,11 +240,15 @@ services:
       # server-config.txt is seeded on every install (`make bootstrap`), so it
       # says nothing about whether the server runs; an install with the server
       # off is judged on the desktop page alone.
+      #
+      # --noproxy: podman can hand the host's proxy variables to a container,
+      # and a proxy's own 403 or 502 for a dead loopback port would count as
+      # an answer.
       test: >
-        curl --silent --output /dev/null http://127.0.0.1:${CALIBRE_DESKTOP_HTTP_PORT}/ &&
+        curl --noproxy '*' --silent --output /dev/null http://127.0.0.1:${CALIBRE_DESKTOP_HTTP_PORT}/ &&
         { ! grep -Eq '"autolaunch_server"[[:space:]]*:[[:space:]]*true'
         /config/.config/calibre/gui.py.json ||
-        curl --silent --output /dev/null http://127.0.0.1:${CALIBRE_GUI_WEB_HTTP_PORT}/; } ||
+        curl --noproxy '*' --silent --output /dev/null http://127.0.0.1:${CALIBRE_GUI_WEB_HTTP_PORT}/; } ||
         exit 1
 
   calibre-web:
