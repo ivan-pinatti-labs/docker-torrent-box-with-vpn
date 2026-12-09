@@ -94,6 +94,25 @@ def test_leaves_a_fixed_or_custom_url_alone(tmp_path):
     assert result.stdout == ""
 
 
+def test_a_failed_write_fails_the_recipe(tmp_path):
+    # sed -i writes a new file beside the old one, so a folder it cannot
+    # write to makes it fail, and the recipe must fail with it.
+    folder = tmp_path / SECRETS
+    folder.parent.mkdir(parents=True)
+    folder.write_text(OLD)
+    folder.parent.chmod(0o555)
+    try:
+        result = _run(tmp_path, None)
+    finally:
+        folder.parent.chmod(0o755)
+    if result.returncode == 0 and "8989/sonarr" in folder.read_text():
+        pytest.skip("the folder stayed writable (running as root)")
+    assert result.returncode != 0
+    assert "could not add" in result.stdout
+    assert "Added" not in result.stdout
+    assert folder.read_text() == OLD
+
+
 def test_does_nothing_without_a_secrets_file(tmp_path):
     result = _run(tmp_path, None)
     assert result.returncode == 0, result.stderr

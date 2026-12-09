@@ -1241,7 +1241,8 @@ RECYCLARR_SECRETS_FILE := $(CONFIG_FOLDER)/recyclarr/config/secrets.yml
 recyclarr_url_bases:
 	@[ ! -f $(RECYCLARR_SECRETS_FILE) ] || \
 		! grep -qE '^(sonarr_url: http://sonarr:8989|radarr_url: https://radarr:7879)/?[[:space:]]*$$' $(RECYCLARR_SECRETS_FILE) || { \
-		sed -i -E 's#^(sonarr_url: http://sonarr:8989)/?[[:space:]]*$$#\1/sonarr#; s#^(radarr_url: https://radarr:7879)/?[[:space:]]*$$#\1/radarr#' $(RECYCLARR_SECRETS_FILE); \
+		sed -i -E 's#^(sonarr_url: http://sonarr:8989)/?[[:space:]]*$$#\1/sonarr#; s#^(radarr_url: https://radarr:7879)/?[[:space:]]*$$#\1/radarr#' $(RECYCLARR_SECRETS_FILE) || { \
+			echo "ERROR: could not add the Sonarr and Radarr URL bases to $(RECYCLARR_SECRETS_FILE)."; exit 1; }; \
 		echo "Added the Sonarr and Radarr URL bases to $(RECYCLARR_SECRETS_FILE), which Recyclarr 9 needs."; }
 
 start_library: storage_guard calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases permissions_repair nginx_disabled_apps
