@@ -5,6 +5,8 @@ sync to it over its API, authenticated with the key from the
 recyclarr_api_key compose secret.
 """
 
+import time
+
 import pytest
 
 from conftest import container_name, is_enabled, read_secret, skip_if_not_running
@@ -33,12 +35,18 @@ def test_recyclarr_key_is_long_enough():
 
 
 def test_recyclarr_server_ready(docker_client, running_containers):
-    """The management port reports ready once the guide resources are in."""
+    """The management port reports ready once the guide resources are in,
+    which can take a while on a first start, so it is polled."""
     container = _container(docker_client, running_containers)
-    exit_code, output = container.exec_run(
-        ["wget", "-Y", "off", "-q", "-O", "-", "http://127.0.0.1:7983/readyz"],
-        demux=False,
-    )
+    deadline = time.monotonic() + TIMEOUT
+    while True:
+        exit_code, output = container.exec_run(
+            ["wget", "-Y", "off", "-q", "-O", "-", "http://127.0.0.1:7983/readyz"],
+            demux=False,
+        )
+        if exit_code == 0 or time.monotonic() > deadline:
+            break
+        time.sleep(3)
     decoded = output.decode("utf-8", errors="replace") if output else ""
     assert exit_code == 0, f"recyclarr /readyz failed (exit {exit_code}):\n{decoded}"
 

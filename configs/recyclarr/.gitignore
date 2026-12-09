@@ -10,7 +10,6 @@
 # by the blanket `*` above (`make start` writes the server's key).
 !secrets/
 secrets/*
-!secrets/*.example
 
 # config file
 !config/
