@@ -46,6 +46,7 @@ from conftest import (
     qbittorrent_preferences,
     read_secret,
     skip_if_not_running,
+    switched_off,
 )
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -162,10 +163,29 @@ def run_wire_connections(request):
     return result
 
 
+@pytest.mark.wiring_readonly
+@pytest.mark.parametrize(
+    ("profile", "off"),
+    [(None, False), ("", False), ("enabled", False), ("disabled", True)],
+)
+def test_switched_off_follows_the_script(monkeypatch, profile, off):
+    """Only an explicit `disabled` switches a client off, as the script reads
+    it: an omitted profile is the enabled default, so its client is wired."""
+    import conftest
+
+    env = {"SONARR_PROFILE": "enabled"}
+    if profile is not None:
+        env["QBITTORRENT_PROFILE"] = profile
+    monkeypatch.setattr(conftest, "ENV", env)
+    assert switched_off("qbittorrent") is off
+
+
 @pytest.mark.parametrize("app", sorted(ARR_APPS))
 def test_qbittorrent_client_wired(app, running_containers):
     if not is_enabled(app):
         pytest.skip(f"service '{app}' profile is disabled")
+    if switched_off("qbittorrent"):
+        pytest.skip("qBittorrent is switched off, so no client is wired (#656)")
     clients = _download_clients(app, running_containers)
     matches = [c for c in clients if c["implementation"] == "QBittorrent"]
     assert len(matches) == 1, (
@@ -189,6 +209,8 @@ def test_qbittorrent_client_wired(app, running_containers):
 def test_sabnzbd_client_wired(app, running_containers):
     if not is_enabled(app):
         pytest.skip(f"service '{app}' profile is disabled")
+    if switched_off("sabnzbd"):
+        pytest.skip("SABnzbd is switched off, so no client is wired (#656)")
     _, _, _, expected_category = ARR_APPS[app]
     clients = _download_clients(app, running_containers)
     matches = [c for c in clients if c["implementation"] == "Sabnzbd"]
@@ -230,6 +252,8 @@ def test_prowlarr_qbittorrent_client_wired(running_containers):
     """
     if not is_enabled("prowlarr"):
         pytest.skip("service 'prowlarr' profile is disabled")
+    if switched_off("qbittorrent"):
+        pytest.skip("qBittorrent is switched off, so no client is wired (#656)")
     clients = _prowlarr_download_clients(running_containers)
     matches = [c for c in clients if c["implementation"] == "QBittorrent"]
     assert len(matches) == 1, (
@@ -245,6 +269,8 @@ def test_prowlarr_qbittorrent_client_wired(running_containers):
 def test_prowlarr_sabnzbd_client_wired(running_containers):
     if not is_enabled("prowlarr"):
         pytest.skip("service 'prowlarr' profile is disabled")
+    if switched_off("sabnzbd"):
+        pytest.skip("SABnzbd is switched off, so no client is wired (#656)")
     clients = _prowlarr_download_clients(running_containers)
     matches = [c for c in clients if c["implementation"] == "Sabnzbd"]
     assert len(matches) == 1, (
@@ -490,7 +516,15 @@ def test_wiring_is_idempotent(running_containers):
         if not is_enabled(app):
             continue
         clients = _download_clients(app, running_containers)
-        implementations = ("QBittorrent", "Sabnzbd")
+        # A client of a switched off service is not wired (#656).
+        implementations = [
+            impl
+            for impl, service in (
+                ("QBittorrent", "qbittorrent"),
+                ("Sabnzbd", "sabnzbd"),
+            )
+            if is_enabled(service)
+        ]
         for implementation in implementations:
             matches = [c for c in clients if c["implementation"] == implementation]
             assert len(matches) == 1, (
@@ -499,9 +533,10 @@ def test_wiring_is_idempotent(running_containers):
             )
     # cleanuparr_connection refuses a second entry of the same name.
     if is_enabled("cleanuparr") and "cleanuparr" in running_containers:
-        assert cleanuparr_connection(
-            "configuration/download_client", "clients", "qBittorrent"
-        )
+        if not switched_off("qbittorrent"):
+            assert cleanuparr_connection(
+                "configuration/download_client", "clients", "qBittorrent"
+            )
         for app, name in CLEANUPARR_ARR_NAMES.items():
             if is_enabled(app):
                 assert cleanuparr_connection(f"configuration/{app}", "instances", name)
@@ -905,6 +940,8 @@ def test_cleanuparr_accepts_the_stacks_certificate(running_containers):
 def test_cleanuparr_qbittorrent_passes_its_own_test(running_containers):
     """Logged in, on gluetun's services address, with the password it stores."""
     _skip_unless_cleanuparr(running_containers)
+    if switched_off("qbittorrent"):
+        pytest.skip("qBittorrent is switched off, so no client is wired (#656)")
     client = cleanuparr_connection(
         "configuration/download_client", "clients", "qBittorrent"
     )
@@ -934,11 +971,12 @@ def test_cleanuparr_arr_instance_passes_its_own_test(app, running_containers):
 
 @pytest.mark.wiring_readonly
 def test_cleanuparr_queue_cleaner_strikes_the_excluded_types(running_containers):
-    """Three strikes on a failed import naming an excluded extension, nothing else.
+    """Three strikes on a failed import naming an excluded extension, and on an
+    errored download (#654).
 
-    The other strikes stay at Cleanuparr's defaults, which are off, and so does
-    the Malware Blocker: qBittorrent's excluded file names already keep those
-    files off disk.
+    The stalled and metadata strikes stay at Cleanuparr's defaults, which are
+    off, and so does the Malware Blocker: qBittorrent's excluded file names
+    already keep those files off disk.
     """
     _skip_unless_cleanuparr(running_containers)
     status, body = cleanuparr_api("configuration/queue_cleaner")
@@ -953,7 +991,9 @@ def test_cleanuparr_queue_cleaner_strikes_the_excluded_types(running_containers)
     assert failed_import["patternMode"] == "Include"
     assert set(cleanuparr_failed_import_patterns()) <= set(failed_import["patterns"])
     assert queue_cleaner["downloadingMetadataMaxStrikes"] == 0
-    assert queue_cleaner["errored"]["maxStrikes"] == 0
+    # Errored downloads are struck, so a torrent stopped by a write error is
+    # resumed (#654).
+    assert queue_cleaner["errored"]["maxStrikes"] >= 3
 
     status, body = cleanuparr_api("configuration/malware_blocker")
     assert status == 200, (

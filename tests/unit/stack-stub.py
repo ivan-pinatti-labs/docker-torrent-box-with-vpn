@@ -233,14 +233,25 @@ def arr_password(doc: dict, a: dict) -> list:
 
 
 def cleanuparr_queue_cleaner(doc: dict, a: dict) -> list:
-    """The queue cleaner wire-connections.sh wants: on, Include, >= 3 strikes."""
+    """The queue cleaner wire-connections.sh wants: on, Include, >= 3 strikes,
+    and >= 3 errored strikes where the section exists."""
     failed = dict(doc["failedImport"])
     failed["patternMode"] = "Include"
     failed["maxStrikes"] = max(failed["maxStrikes"], 3)
     failed["patterns"] = failed["patterns"] + [
         p for p in a["patterns"] if p not in failed["patterns"]
     ]
-    return [set_keys(doc, enabled=True, failedImport=failed)]
+    wanted = set_keys(doc, enabled=True, failedImport=failed)
+    # As jq's `if .errored`: any object, an empty one too, is true.
+    if (
+        doc.get("errored") not in (None, False)
+        and (doc["errored"].get("maxStrikes") or 0) < 3
+    ):
+        errored = dict(doc["errored"])
+        errored["maxStrikes"] = 3
+        errored["deletePrivate"] = False
+        wanted = set_keys(wanted, errored=errored)
+    return [wanted]
 
 
 def jellyfin_metadata_savers(doc: list, _a: dict) -> list:
@@ -581,9 +592,9 @@ FILTERS = {
     ".password = $pw": lambda d, a: [set_keys(d, password=a["pw"])],
     ".apiKey = $key": lambda d, a: [set_keys(d, apiKey=a["key"])],
     '.enabled = true | .failedImport.patternMode = "Include" | .failedImport.maxStrikes = '
-    "([.failedImport.maxStrikes, 3] | max) | .failedImport.patterns += ($patterns - .failedImport.patterns)": (
-        cleanuparr_queue_cleaner
-    ),
+    "([.failedImport.maxStrikes, 3] | max) | .failedImport.patterns += ($patterns - .failedImport.patterns) | "
+    "if .errored and ((.errored.maxStrikes // 0) < 3) then .errored.maxStrikes = 3 | "
+    ".errored.deletePrivate = false else . end": (cleanuparr_queue_cleaner),
     '.[] | select(.LibraryOptions | type == "object") | '
     "select(.LibraryOptions.MetadataSavers != [] or .LibraryOptions.SaveLocalMetadata != false) | .ItemId": (
         jellyfin_metadata_savers

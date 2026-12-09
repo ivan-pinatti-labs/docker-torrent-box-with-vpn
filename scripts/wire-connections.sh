@@ -2005,6 +2005,43 @@ ensure_sabnzbd_client() {
   echo "[$app_name] Created."
 }
 
+# A download client whose service is switched off (its profile `disabled`)
+# is neither created nor rewritten (#656): the next run used to put back one
+# deleted or disabled by hand, so each app kept reporting a client it cannot
+# reach. An existing one is left as it is, for the operator to delete or
+# disable once; removing it here would also hit a client added by hand for
+# another instance. A profile missing from .env, or set to another compose
+# profile name, counts as on.
+# Args: profile_var
+download_client_off() {
+  local profile
+  profile=$(env_value "$1" 2>/dev/null) || profile=enabled
+  [[ "$profile" == disabled ]]
+}
+
+# ensure_qbittorrent_client or ensure_sabnzbd_client while the service's
+# profile is on, nothing once it is off.
+# Args: app_name container scheme port api_ver api_key category client
+wire_download_client() {
+  local client="$8"
+  case "$client" in
+  qbittorrent)
+    if download_client_off QBITTORRENT_PROFILE; then
+      echo "[$1] qBittorrent is switched off, so its download client is not wired."
+    else
+      ensure_qbittorrent_client "${@:1:7}"
+    fi
+    ;;
+  sabnzbd)
+    if download_client_off SABNZBD_PROFILE; then
+      echo "[$1] SABnzbd is switched off, so its download client is not wired."
+    else
+      ensure_sabnzbd_client "${@:1:7}"
+    fi
+    ;;
+  esac
+}
+
 # ---------------------------------------------------------------------------
 # Arr app dispatch: host prereqs plus both download clients for one app.
 # curl's -k is harmless against a plain http:// URL (Sonarr's own scheme),
@@ -2303,9 +2340,9 @@ wire_arr_app() {
   # status_bits, not returned immediately, so both can fail independently
   # and still be reported accurately; see ARR_JOB_DOWNLOAD_CLIENT_FAILED_BIT.
   local status_bits=0
-  ensure_qbittorrent_client "$app_name" "$container" "$scheme" "$port" "$api_ver" "$key" "$qbit_category" ||
+  wire_download_client "$app_name" "$container" "$scheme" "$port" "$api_ver" "$key" "$qbit_category" qbittorrent ||
     status_bits=$((status_bits | ARR_JOB_DOWNLOAD_CLIENT_FAILED_BIT))
-  ensure_sabnzbd_client "$app_name" "$container" "$scheme" "$port" "$api_ver" "$key" "$sab_category" ||
+  wire_download_client "$app_name" "$container" "$scheme" "$port" "$api_ver" "$key" "$sab_category" sabnzbd ||
     status_bits=$((status_bits | ARR_JOB_DOWNLOAD_CLIENT_FAILED_BIT))
 
   # The Jellyfin connection is not made here but by wire_arr_jellyfin, once
@@ -2410,8 +2447,8 @@ wire_prowlarr_apps() {
   # `set -e` for everything inside a command placed on the left of `||`,
   # including nested subshells, so a wrapper here cannot make a failure
   # inside the function stop where it actually happened.
-  ensure_qbittorrent_client prowlarr prowlarr https "$PROWLARR_HTTPS_PORT" v1 "$prowlarr_key" prowlarr || true
-  ensure_sabnzbd_client prowlarr prowlarr https "$PROWLARR_HTTPS_PORT" v1 "$prowlarr_key" prowlarr || true
+  wire_download_client prowlarr prowlarr https "$PROWLARR_HTTPS_PORT" v1 "$prowlarr_key" prowlarr qbittorrent || true
+  wire_download_client prowlarr prowlarr https "$PROWLARR_HTTPS_PORT" v1 "$prowlarr_key" prowlarr sabnzbd || true
 
   ensure_prowlarr_indexer_proxy "$prowlarr_key" || true
 
@@ -3035,7 +3072,8 @@ cleanuparr_queue_cleaner_jq() {
 .enabled = true |
 .failedImport.patternMode = "Include" |
 .failedImport.maxStrikes = ([.failedImport.maxStrikes, 3] | max) |
-.failedImport.patterns += ($patterns - .failedImport.patterns)
+.failedImport.patterns += ($patterns - .failedImport.patterns) |
+if .errored and ((.errored.maxStrikes // 0) < 3) then .errored.maxStrikes = 3 | .errored.deletePrivate = false else . end
 JQ
 }
 
@@ -3043,9 +3081,16 @@ JQ
 # one of CLEANUPARR_FAILED_IMPORT_PATTERNS, and removing it after three
 # strikes, three of its five minute runs: Cleanuparr's minimum. Raising the
 # strikes or adding patterns in its UI survives a rerun; the shipped patterns
-# are put back. Its other strikes (stalled, metadata, errored) keep
-# Cleanuparr's defaults, which are off, and the Malware Blocker stays off:
-# qBittorrent's excluded file names already keep those files off disk.
+# are put back. Errored downloads get three strikes too (#654): qBittorrent
+# stops a torrent at its first failed write and never retries it, and each
+# strike resumes it, the last one removes it from the arr's queue so it is
+# searched again. Turning the rule on sets deletePrivate off with it, so a
+# dormant setting does not start removing private torrents; three or more
+# strikes set in the UI are left as they are. A Cleanuparr older than its
+# errored rule (2.10.11) has no such section and is left without one. The
+# stalled and metadata strikes keep Cleanuparr's defaults, which are off, and
+# the Malware Blocker stays off: qBittorrent's excluded file names already
+# keep those files off disk.
 ensure_cleanuparr_queue_cleaner() {
   local current wanted
   current=$(cleanuparr_keyed GET configuration/queue_cleaner) || return 1
@@ -3078,7 +3123,13 @@ wire_cleanuparr() {
   fi
   local failed=0
   ensure_cleanuparr_certificate_validation || failed=1
-  ensure_cleanuparr_qbittorrent || failed=1
+  # Not with qBittorrent switched off (#656): its connection test would fail
+  # against a service that is not there on every run.
+  if download_client_off QBITTORRENT_PROFILE; then
+    echo "[Cleanuparr] qBittorrent is switched off, so its download client is not wired."
+  else
+    ensure_cleanuparr_qbittorrent || failed=1
+  fi
   ensure_cleanuparr_arr lidarr Lidarr "https://lidarr:${LIDARR_HTTPS_PORT}/lidarr" 3 || failed=1
   ensure_cleanuparr_arr radarr Radarr "https://radarr:${RADARR_HTTPS_PORT}/radarr" 6 || failed=1
   ensure_cleanuparr_arr sonarr Sonarr "https://sonarr:${SONARR_HTTPS_PORT}/sonarr" 4 || failed=1

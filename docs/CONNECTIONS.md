@@ -46,6 +46,18 @@ table, created through `POST /api/<version>/downloadclient`. The script:
   cert: `AuthenticationMethod=Forms` makes the app reject any `config/host`
   update, including one that only touches certificate validation, unless a
   WebUI login already exists.
+- Wires each client only while its service is on: with `QBITTORRENT_PROFILE`
+  or `SABNZBD_PROFILE` set to `disabled`, that client is neither created nor
+  rewritten in any of these apps (#656), so one deleted or disabled by hand
+  stays that way instead of coming back on the next run. A client wired
+  before the service was switched off is left in place: delete or disable it
+  once in each app (Settings, Download Clients), or the app keeps reporting
+  it as unavailable. The script does not delete it itself, since it cannot
+  tell it from one added by hand for another instance. A profile `.env` does
+  not name counts as on. With qBittorrent off, Cleanuparr's qBittorrent
+  client is not wired either. Mylar's and LazyLibrarian's seeded clients do
+  not depend on the profile: their addresses keep following
+  `GLUETUN_SERVICES_IP` either way.
 - Fetches the app's own `/downloadclient/schema` for the QBittorrent and
   Sabnzbd implementations, which already carries every field at a sensible
   default, and only overrides what's actually connection-specific: host,
@@ -360,10 +372,21 @@ in its own database, so `wire_cleanuparr` makes them through its API, at
   They are qBittorrent's excluded extensions less `.com` and `.js`, which
   also turn up in legitimate status messages (release titles and URLs, and
   `.json`). A pattern is a case insensitive substring of the message, so
-  `.exe` matches the path the message names. Stalled, metadata and errored
-  strikes keep Cleanuparr's defaults, which are off, and so does its Malware
-  Blocker: when every file of a torrent is already skipped it reports nothing
-  to block, so with the excluded file names on it would never act.
+  `.exe` matches the path the message names.
+
+  Errored downloads get three strikes too (#654). qBittorrent stops a torrent
+  at its first failed write (`File error alert`) and never retries it, so
+  without this one sits in `error` until someone resumes it by hand. Each
+  strike resumes the torrent, and the last removes it from the arr's queue
+  so it is searched again. Turning the rule on also turns `deletePrivate` off,
+  so private torrents are not removed; a count of three or more set in
+  Cleanuparr's UI (Queue Cleaner, Errored Downloads) is left as it is, with
+  whatever `deletePrivate` it was given.
+
+  Stalled and metadata strikes keep Cleanuparr's defaults, which are off,
+  and so does its Malware Blocker: when every file of a torrent is already
+  skipped it reports nothing to block, so with the excluded file names on it
+  would never act.
 
 Cleanuparr never returns a stored password or key, so a connection that
 exists at the right address is tested with what it stores and left alone

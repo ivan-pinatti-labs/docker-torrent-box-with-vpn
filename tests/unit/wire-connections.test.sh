@@ -1183,6 +1183,27 @@ check "in place" 0 log "/cleanuparr/api/configuration/download_client/qbt-id" "/
 check "with what the files hold now" 0 log '"host":"https://10.0.0.2:8443"' '"apiKey":"key-sonarr"' # pragma: allowlist secret
 check "raised strikes and added patterns survive" 0 log '"maxStrikes":5,"patternMode":"Include","patterns":[".exe","custom",".scr"'
 
+# Errored downloads get three strikes, so a torrent stopped by a write error
+# is resumed (#654); a higher count set in the UI survives.
+deployment
+containers cleanuparr
+rule "${CLEANUPARR} GET .*${CLEANUPARR_API}/configuration/queue_cleaner$" 0 \
+  $'{"enabled": true, "failedImport": {"maxStrikes": 3, "patternMode": "Include", "patterns": [".exe", ".scr", ".bat", ".cmd", ".pif", ".msi", ".lnk", ".vbs", ".ps1"]}, "errored": {"maxStrikes": 0, "deletePrivate": false}}\n200'
+run
+check "errored downloads get three strikes" 0 log '"errored":{"maxStrikes":3,"deletePrivate":false}'
+deployment
+containers cleanuparr
+rule "${CLEANUPARR} GET .*${CLEANUPARR_API}/configuration/queue_cleaner$" 0 \
+  $'{"enabled": true, "failedImport": {"maxStrikes": 3, "patternMode": "Include", "patterns": [".exe", ".scr", ".bat", ".cmd", ".pif", ".msi", ".lnk", ".vbs", ".ps1"]}, "errored": {"maxStrikes": 0, "deletePrivate": true}}\n200'
+run
+check "turning the rule on leaves private torrents alone" 0 log '"errored":{"maxStrikes":3,"deletePrivate":false}'
+deployment
+containers cleanuparr
+rule "${CLEANUPARR} GET .*${CLEANUPARR_API}/configuration/queue_cleaner$" 0 \
+  $'{"enabled": true, "failedImport": {"maxStrikes": 3, "patternMode": "Include", "patterns": [".exe", ".scr", ".bat", ".cmd", ".pif", ".msi", ".lnk", ".vbs", ".ps1"]}, "errored": {"maxStrikes": 5, "deletePrivate": false}}\n200'
+run
+refute "five errored strikes are already enough" out "[Cleanuparr] Striking failed imports of the excluded file types..."
+
 # Cleanuparr not answering.
 deployment
 containers cleanuparr
@@ -1964,5 +1985,41 @@ run
 chmod 644 "${__repo}/configs/.seeded-defaults"
 check "a set notifier it cannot record is said" 0 out \
   "[LazyLibrarian] WARNING: could not record lazylibrarian.notifier.audiobookshelf in configs/.seeded-defaults"
+
+# A download client whose service is switched off is neither created nor
+# rewritten (#656), in every arr app and Prowlarr, so one deleted or disabled
+# by hand stays that way; the other client is wired as before.
+deployment
+containers sonarr prowlarr
+printf 'SABNZBD_PROFILE=disabled\n' >>"${__repo}/.env" # pragma: allowlist secret
+rule 'curl -sk --fail -H X-Api-Key: \S+ \S+/downloadclient$' 0 '[
+  {"id": 1, "implementation": "QBittorrent", "enable": true, "fields": [{"name": "host", "value": "10.0.0.2"}, {"name": "port", "value": 8443}, {"name": "useSsl", "value": true}]}]'
+run
+check "a switched off SABnzbd gets no client" 0 out \
+  "[sonarr] SABnzbd is switched off, so its download client is not wired." \
+  "[prowlarr] SABnzbd is switched off, so its download client is not wired."
+refute "none is created" out "[sonarr] Creating SABnzbd download client..."
+refute "and nothing is deleted" log "-X DELETE"
+check "qBittorrent's is wired as before" 0 out "[sonarr] qBittorrent download client already exists, skipping."
+
+deployment
+containers sonarr
+printf 'QBITTORRENT_PROFILE=disabled\n' >>"${__repo}/.env" # pragma: allowlist secret
+rule 'curl -sk --fail -H X-Api-Key: \S+ \S+/downloadclient$' 0 '[
+  {"id": 2, "implementation": "Sabnzbd", "fields": [{"name": "host", "value": "10.9.9.9"}, {"name": "port", "value": 8080}, {"name": "useSsl", "value": false}]}]'
+run
+check "a switched off qBittorrent gets no client" 0 out \
+  "[sonarr] qBittorrent is switched off, so its download client is not wired."
+refute "and none is created" out "[sonarr] Creating qBittorrent download client..."
+refute "nor posted" log "-X POST -w"
+
+# With qBittorrent switched off, Cleanuparr's qBittorrent client is not wired.
+deployment
+containers cleanuparr
+printf 'QBITTORRENT_PROFILE=disabled\n' >>"${__repo}/.env" # pragma: allowlist secret
+run
+check "Cleanuparr skips a switched off qBittorrent" 0 out \
+  "[Cleanuparr] qBittorrent is switched off, so its download client is not wired."
+refute "and does not connect it" out "[Cleanuparr] Connecting qBittorrent..."
 
 finish
