@@ -198,6 +198,7 @@ Grafana              |          |        |           |         |         |      
 | Bazarr        | radarr API key            | `configs/bazarr/config/config/config.yaml` (`radarr.apikey`)          | plain text YAML value                                     |
 | recyclarr     | sonarr API key            | `configs/recyclarr/config/secrets.yml` (`sonarr_apikey`)              | plain text YAML value                                     |
 | recyclarr     | radarr API key            | `configs/recyclarr/config/secrets.yml` (`radarr_apikey`)              | plain text YAML value                                     |
+| recyclarr     | its server's API key      | `configs/recyclarr/secrets/api_key.txt`                               | plain text file, written by `make start`                  |
 | Cleanuparr    | login password            | `configs/cleanuparr/secrets/password.txt`                             | plain text file; Cleanuparr itself stores a hash          |
 | Cleanuparr    | API key                   | `configs/cleanuparr/secrets/api_key.txt`                              | plain text file                                           |
 | Cleanuparr    | qbt password, app keys    | `configs/cleanuparr/config` (its SQLite databases)                    | plain text, never returned by its API                     |

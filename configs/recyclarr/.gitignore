@@ -6,6 +6,12 @@
 !.env
 !.env.secrets.example
 
+# Secret files consumed via compose `secrets:`. Real values stay ignored
+# by the blanket `*` above (`make start` writes the server's key).
+!secrets/
+secrets/*
+!secrets/*.example
+
 # config file
 !config/
 config/*

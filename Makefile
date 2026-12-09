@@ -167,7 +167,7 @@ STOP_COMPOSE_FILES := --file docker-compose.yml $(foreach route_file,$(STOP_ROUT
 # releases it, and pre-commit-checklists moves its own checkmake pin to
 # that release. Until then this form is load bearing. make treats the two
 # forms identically.
-.PHONY: all backup backup-configs backup-full backup-schedule bootstrap bootstrap_tests build_images calibre_library calibre_checker_secret clean clean_all check_requirements seed_all seed_flaresolverr_chromedriver
+.PHONY: all backup backup-configs backup-full backup-schedule bootstrap bootstrap_tests build_images calibre_library calibre_checker_secret recyclarr_api_key_secret clean clean_all check_requirements seed_all seed_flaresolverr_chromedriver
 .PHONY: configure_jellyfin_network configure_jdownloader2_api
 .PHONY: detect_secrets_create_baseline down enable_test_profiles generate_certificate
 .PHONY: arm_health_restart heal_vpn_dependents
@@ -1148,7 +1148,7 @@ remove_legacy_log_rotator:
 		$(RUNTIME) rm -f $$legacy >/dev/null; \
 	fi
 
-start: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_library calibre_checker_secret permissions_repair nginx_disabled_apps remove_legacy_log_rotator
+start: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_library calibre_checker_secret recyclarr_api_key_secret permissions_repair nginx_disabled_apps remove_legacy_log_rotator
 	@# Says so when .env still carries pins that override versions.env, the
 	@# reason a deployment that pulled would otherwise keep its old images.
 	@./scripts/migrate-versions.py --check
@@ -1212,6 +1212,16 @@ calibre_checker_secret:
 	@[ -s $(CALIBRE_CHECKER_PASSWORD_FILE) ] || { \
 		umask 022; head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32 >$(CALIBRE_CHECKER_PASSWORD_FILE); \
 		echo "Wrote a random password for the Calibre checker's account to $(CALIBRE_CHECKER_PASSWORD_FILE)."; }
+
+# The key Recyclarr 9's server requires on its API (at least 32 characters),
+# random and written once when missing, as the Calibre checker's password
+# above. Only the server and its own CLI, in the same container, read it.
+RECYCLARR_API_KEY_FILE := configs/recyclarr/secrets/api_key.txt
+recyclarr_api_key_secret:
+	@[ -s $(RECYCLARR_API_KEY_FILE) ] || { \
+		mkdir -p $(dir $(RECYCLARR_API_KEY_FILE)); \
+		umask 022; head -c 96 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 48 >$(RECYCLARR_API_KEY_FILE); \
+		echo "Wrote a random key for Recyclarr's server to $(RECYCLARR_API_KEY_FILE)."; }
 
 start_library: storage_guard calibre_library calibre_checker_secret permissions_repair nginx_disabled_apps
 	@echo "Starting Media Library containers..."
