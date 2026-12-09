@@ -147,8 +147,9 @@ port to `8081`, tick **Require username and password** and **Run server automati
 calibre starts**, and start the server.
 
 The container's health check reads that the same way. It always probes the desktop page,
-served by KasmVNC from a process of its own, and probes the content server on port 8081 as
-well when the GUI starts it with itself: `autolaunch_server` in `gui.py.json`, the setting
+served by the image's nginx in front of Selkies, processes of their own, and probes the
+content server on port 8081 as well when the GUI starts it with itself:
+`autolaunch_server` in `gui.py.json`, the setting
 **Run server automatically when calibre starts** writes (`server-config.txt` is seeded on
 every install, so it says nothing about whether the server runs). An install with the
 server off is judged on the desktop page alone. Without the second probe, a container

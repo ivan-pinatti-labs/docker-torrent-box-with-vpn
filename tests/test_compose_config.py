@@ -3,6 +3,7 @@ import http.server
 import ipaddress
 import os
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -41,9 +42,10 @@ def test_calibre_memory_default_leaves_headroom_for_large_exports():
     compose = yaml.safe_load(
         (REPO_ROOT / "docker-compose-media-library.yml").read_text()
     )
-    assert compose["services"]["calibre"]["deploy"]["resources"]["limits"][
-        "memory"
-    ] == "${CALIBRE_MEMORY}"
+    assert (
+        compose["services"]["calibre"]["deploy"]["resources"]["limits"]["memory"]
+        == "${CALIBRE_MEMORY}"
+    )
 
 
 def test_audiobookshelf_mounts_full_metadata_tree():
@@ -77,7 +79,7 @@ def test_calibre_database_is_kept_off_data(service):
 def test_calibre_healthcheck_probes_the_content_server():
     """The desktop page outlives the calibre program, the content server does not.
 
-    KasmVNC serves the desktop page from a process of its own, so a container
+    nginx and Selkies serve the desktop page from processes of their own, so a container
     whose calibre program was killed still reported healthy while the content
     server was gone and every /calibre_content/ request behind it answered 502
     (#621). The second probe is gated on gui.py.json starting the server with
@@ -121,7 +123,10 @@ def _render_calibre_healthcheck(
     test = test.replace("${CALIBRE_DESKTOP_HTTP_PORT}", str(desktop_port))
     test = test.replace("${CALIBRE_GUI_WEB_HTTP_PORT}", str(content_port))
     gui_path = tmp_path / "gui.py.json"
-    test = test.replace("/config/.config/calibre/gui.py.json", str(gui_path))
+    # Quoted, so a temporary folder with a space in its path stays one word.
+    test = test.replace(
+        "/config/.config/calibre/gui.py.json", shlex.quote(str(gui_path))
+    )
     if gui_py_json is not None:
         gui_path.write_text(gui_py_json)
     return test
@@ -131,10 +136,10 @@ def _run_calibre_healthcheck(tmp_path, test, answering=None):
     """Run the health check with real `curl`, or a stub answering given URLs.
 
     With `answering=None` the command runs with the real curl, so its HTTP
-    semantics are exercised — any answer, a 401 included, exits 0 (the check
+    semantics are exercised: any answer, a 401 included, exits 0 (the check
     deliberately carries no `--fail`, see the comment above the compose
     test), a failed connection exits non-zero. With a set, every URL in it
-    makes the stub exit 0, any other URL — or a dead port — exits 1, which
+    makes the stub exit 0, and any other URL (or a dead port) exits 1, which
     pins the conditional execution without needing a server.
     """
     env = dict(os.environ)
@@ -270,7 +275,7 @@ def test_calibre_healthcheck_takes_a_401_answer_as_alive(
     """Real curl runs the probes the way the container runs them.
 
     Covers the review of #642: the probes deliberately carry no `--fail`, so
-    any HTTP answer — a 401 included — still proves the process is serving:
+    any HTTP answer (a 401 included) still proves the process is serving:
     that is what the desktop page answers with web authentication on, and
     what the content server answers on an install that started it with its
     password authentication, the default (`--fail` would turn every such
@@ -661,19 +666,31 @@ def test_lazylibrarian_seed_points_at_the_content_server_port():
 
     `make bootstrap` copies config.ini.example to the live config, whose
     `calibre_server` then reaches the content server on the port
-    `CALIBRE_GUI_WEB_HTTP_PORT` names in `.env.example` — the same port the
-    health check probes and the nginx upstream forwards to. A drift between
-    the two (the seed on another port) would break imports on a default
-    checkout while every other consumer still agrees.
+    `CALIBRE_GUI_WEB_HTTP_PORT` names in `.env.example`, the same port the
+    health check probes and the nginx upstream forwards to. Calibre's own
+    seeded server-config.txt sets the port the content server actually
+    listens on, so it has to agree too. A drift between any of them (the seed
+    on another port) would break imports on a default checkout while every
+    other consumer still agrees.
     """
+    port = _env_example("CALIBRE_GUI_WEB_HTTP_PORT")
     parser = configparser.ConfigParser(strict=False)
     parser.read_string(
         (REPO_ROOT / "configs/lazylibrarian/config/config.ini.example").read_text()
     )
     assert (
         parser.get("CALIBRE", "calibre_server")
-        == f"http://calibre-http:{_env_example('CALIBRE_GUI_WEB_HTTP_PORT')}/calibre_content"
+        == f"http://calibre-http:{port}/calibre_content"
     )
+    server_config = (
+        REPO_ROOT / "configs/calibre/config/.config/calibre/server-config.txt.example"
+    ).read_text()
+    listener = [
+        line.split()[1]
+        for line in server_config.splitlines()
+        if line.split()[:1] == ["port"]
+    ]
+    assert listener == [port]
 
 
 def test_lazylibrarian_seed_generic_provider_hosts_blanked():

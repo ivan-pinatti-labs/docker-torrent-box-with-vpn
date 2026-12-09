@@ -231,7 +231,8 @@ services:
       # enabled, which still proves liveness. Only a failed connection (curl
       # exit code) marks the container unhealthy; no credentials needed.
       #
-      # The desktop page comes from KasmVNC, a separate process, so it keeps
+      # The desktop page comes from the image's nginx in front of Selkies,
+      # processes of their own (port 8080; Selkies itself is on 8082), so it keeps
       # answering after the calibre program itself died and took the content
       # server with it (#621). That second port is probed only when gui.py.json
       # starts the server with the GUI (autolaunch_server true), the setting
