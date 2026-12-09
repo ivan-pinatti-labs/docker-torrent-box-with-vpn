@@ -200,10 +200,10 @@ alphabetical by service.
   desktop GUI login is what actually confirms the password rotated
   correctly; the content server's own AJAX API
   (`CALIBRE_GUI_WEB_HTTP_PORT`, default 8081) is checked separately and
-  only informationally, since it defaults to the same port as Selkies'
-  desktop-streaming data websocket inside the `lscr.io/linuxserver/calibre`
-  image itself: a pre-existing collision unrelated to credential rotation,
-  not something this script can work around.
+  only informationally. (An earlier note here said that port collides with
+  Selkies' desktop streaming server inside the image. Measured on the
+  pinned Calibre 9.17.0, Selkies listens on 8082 and nginx serves the
+  desktop on 8080 and 8181, so nothing else holds 8081.)
 - **Calibre-Web**: writes a new password hash for the `admin` user (the
   image's own hardcoded default, not this project's usual per-app
   placeholder) directly to `app.db` (no API exists) and updates the shared

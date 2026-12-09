@@ -230,7 +230,26 @@ services:
       # No --fail on purpose: the GUI answers 401 when web authentication is
       # enabled, which still proves liveness. Only a failed connection (curl
       # exit code) marks the container unhealthy; no credentials needed.
-      test: curl --silent --output /dev/null http://127.0.0.1:${CALIBRE_DESKTOP_HTTP_PORT}/ || exit 1
+      #
+      # The desktop page comes from the image's nginx in front of Selkies,
+      # processes of their own (port 8080; Selkies itself is on 8082), so it keeps
+      # answering after the calibre program itself died and took the content
+      # server with it (#621). That second port is probed only when gui.py.json
+      # starts the server with the GUI (autolaunch_server true), the setting
+      # Preferences > Sharing over the net > Run server automatically writes:
+      # server-config.txt is seeded on every install (`make bootstrap`), so it
+      # says nothing about whether the server runs; an install with the server
+      # off is judged on the desktop page alone.
+      #
+      # --noproxy: podman can hand the host's proxy variables to a container,
+      # and a proxy's own 403 or 502 for a dead loopback port would count as
+      # an answer.
+      test: >
+        curl --noproxy '*' --silent --output /dev/null http://127.0.0.1:${CALIBRE_DESKTOP_HTTP_PORT}/ &&
+        { ! grep -Eq '"autolaunch_server"[[:space:]]*:[[:space:]]*true'
+        /config/.config/calibre/gui.py.json ||
+        curl --noproxy '*' --silent --output /dev/null http://127.0.0.1:${CALIBRE_GUI_WEB_HTTP_PORT}/; } ||
+        exit 1
 
   calibre-web:
     <<: *limit-calibreweb

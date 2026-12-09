@@ -146,6 +146,16 @@ that has the server off: in Calibre, open **Preferences > Sharing over the net**
 port to `8081`, tick **Require username and password** and **Run server automatically when
 calibre starts**, and start the server.
 
+The container's health check reads that the same way. It always probes the desktop page,
+served by the image's nginx in front of Selkies, processes of their own, and probes the
+content server on port 8081 as well when the GUI starts it with itself:
+`autolaunch_server` in `gui.py.json`, the setting
+**Run server automatically when calibre starts** writes (`server-config.txt` is seeded on
+every install, so it says nothing about whether the server runs). An install with the
+server off is judged on the desktop page alone. Without the second probe, a container
+whose `calibre` program was killed, the content server with it, kept reporting `healthy`
+while every request behind `/calibre_content/` answered 502 (#621).
+
 Each check logs its result, with the library, id, title and missing formats of every broken
 entry:
 

@@ -1,6 +1,13 @@
 import configparser
+import http.server
 import ipaddress
+import os
 import re
+import shlex
+import shutil
+import socket
+import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -22,6 +29,23 @@ from conftest import (
 )
 
 REPO_ROOT = Path(__file__).parent.parent
+
+
+def test_calibre_memory_default_leaves_headroom_for_large_exports():
+    """CALIBRE_MEMORY defaults to 2gb, and a revert to 1gb must fail a test.
+
+    The export in #621 was killed at the old 1gb default and peaked near
+    1.33 GB before finishing cleanly under 2gb, so the seeded default is
+    what gives a default install the headroom the issue asked for.
+    """
+    assert _env_example("CALIBRE_MEMORY") == "2gb"
+    compose = yaml.safe_load(
+        (REPO_ROOT / "docker-compose-media-library.yml").read_text()
+    )
+    assert (
+        compose["services"]["calibre"]["deploy"]["resources"]["limits"]["memory"]
+        == "${CALIBRE_MEMORY}"
+    )
 
 
 def test_audiobookshelf_mounts_full_metadata_tree():
@@ -50,6 +74,282 @@ def test_calibre_database_is_kept_off_data(service):
         == "/calibre-db/metadata.db"
     )
     assert "${CONFIG_FOLDER}/calibre/library-db:/calibre-db:z" in definition["volumes"]
+
+
+def test_calibre_healthcheck_probes_the_content_server():
+    """The desktop page outlives the calibre program, the content server does not.
+
+    nginx and Selkies serve the desktop page from processes of their own, so a container
+    whose calibre program was killed still reported healthy while the content
+    server was gone and every /calibre_content/ request behind it answered 502
+    (#621). The second probe is gated on gui.py.json starting the server with
+    the GUI (autolaunch_server true): server-config.txt is seeded on every
+    install, so it says nothing about whether the server runs, and an install
+    with the server off is judged on the desktop page alone.
+    """
+    compose = yaml.safe_load(
+        (REPO_ROOT / "docker-compose-media-library.yml").read_text()
+    )
+    test = compose["services"]["calibre"]["healthcheck"]["test"]
+
+    assert "${CALIBRE_DESKTOP_HTTP_PORT}" in test
+    assert "${CALIBRE_GUI_WEB_HTTP_PORT}" in test
+    assert (
+        "! grep -Eq '\"autolaunch_server\"[[:space:]]*:[[:space:]]*true' "
+        "/config/.config/calibre/gui.py.json" in test
+    )
+
+
+DESKTOP_URL = "http://127.0.0.1:8080/"
+CONTENT_SERVER_URL = "http://127.0.0.1:8081/"
+AUTOLAUNCH_TRUE = '{\n  "autolaunch_server": true\n}\n'
+AUTOLAUNCH_TRUE_COMPACT = '{"autolaunch_server":true}'
+AUTOLAUNCH_FALSE = '{\n  "autolaunch_server": false\n}\n'
+
+
+def _render_calibre_healthcheck(
+    tmp_path, gui_py_json, desktop_port=8080, content_port=8081
+):
+    """Return the health check ready to run, its config path inside `tmp_path`.
+
+    The ports take the values from `.env.example` (or the ports the caller
+    serves), and `gui.py.json` is placed where the check reads it, so the
+    command can run as the container runs it.
+    """
+    compose = yaml.safe_load(
+        (REPO_ROOT / "docker-compose-media-library.yml").read_text()
+    )
+    test = compose["services"]["calibre"]["healthcheck"]["test"]
+    test = test.replace("${CALIBRE_DESKTOP_HTTP_PORT}", str(desktop_port))
+    test = test.replace("${CALIBRE_GUI_WEB_HTTP_PORT}", str(content_port))
+    gui_path = tmp_path / "gui.py.json"
+    # Quoted, so a temporary folder with a space in its path stays one word.
+    test = test.replace(
+        "/config/.config/calibre/gui.py.json", shlex.quote(str(gui_path))
+    )
+    if gui_py_json is not None:
+        gui_path.write_text(gui_py_json)
+    return test
+
+
+def _run_calibre_healthcheck(tmp_path, test, answering=None, extra_env=None):
+    """Run the health check with real `curl`, or a stub answering given URLs.
+
+    With `answering=None` the command runs with the real curl, so its HTTP
+    semantics are exercised: any answer, a 401 included, exits 0 (the check
+    deliberately carries no `--fail`, see the comment above the compose
+    test), a failed connection exits non-zero. With a set, every URL in it
+    makes the stub exit 0, and any other URL (or a dead port) exits 1, which
+    pins the conditional execution without needing a server.
+    """
+    env = dict(os.environ)
+    env.update(extra_env or {})
+    if answering is not None:
+        stub_dir = tmp_path / "bin"
+        stub_dir.mkdir(exist_ok=True)
+        cases = "".join(f"{url}) exit 0;; " for url in answering)
+        (stub_dir / "curl").write_text(
+            '#!/bin/sh\nurl=\nfor arg in "$@"; do\n'
+            '  case "$arg" in http*) url="$arg";; esac\ndone\n'
+            f'case "$url" in {cases}*) exit 1;; esac\n'
+        )
+        (stub_dir / "curl").chmod(0o755)
+        env["PATH"] = f"{stub_dir}:{env.get('PATH', '')}"
+    return subprocess.run(["bash", "-c", test], env=env, capture_output=True).returncode
+
+
+def _http_server(status):
+    """Serve `status` for every GET on an ephemeral loopback port."""
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(status)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *_args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def _dead_socket():
+    """A loopback socket bound but not listening.
+
+    A connection to its port is refused, and while the caller keeps it open
+    no other process (a parallel test worker) can bind that port and answer.
+    """
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    return sock
+
+
+def _curl_status(port):
+    """The HTTP status a real curl gets from a loopback port, 000 if none."""
+    result = subprocess.run(
+        [
+            "curl",
+            "--noproxy",
+            "*",
+            "--silent",
+            "--output",
+            os.devnull,
+            "--write-out",
+            "%{http_code}",
+            f"http://127.0.0.1:{port}/",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip()
+
+
+@pytest.mark.parametrize(
+    "gui_py_json, answering, expected_exit",
+    [
+        pytest.param(
+            None,
+            {DESKTOP_URL},
+            0,
+            id="no-gui-config-desktop-only",
+        ),
+        pytest.param(
+            AUTOLAUNCH_FALSE,
+            {DESKTOP_URL},
+            0,
+            id="server-off-desktop-only",
+        ),
+        pytest.param(
+            AUTOLAUNCH_TRUE,
+            {DESKTOP_URL, CONTENT_SERVER_URL},
+            0,
+            id="server-on-both-answering",
+        ),
+        pytest.param(
+            AUTOLAUNCH_TRUE,
+            {DESKTOP_URL},
+            1,
+            id="server-on-content-server-dead",
+        ),
+        pytest.param(
+            AUTOLAUNCH_TRUE,
+            {CONTENT_SERVER_URL},
+            1,
+            id="desktop-dead",
+        ),
+        pytest.param(
+            AUTOLAUNCH_TRUE_COMPACT,
+            {DESKTOP_URL, CONTENT_SERVER_URL},
+            0,
+            id="compact-gui-config-still-gates",
+        ),
+    ],
+)
+def test_calibre_healthcheck_evaluates_as_the_container_runs_it(
+    tmp_path, gui_py_json, answering, expected_exit
+):
+    """The rendered command, not just its text, decides health.
+
+    Covers the review of #642: a desktop that answers keeps an install with
+    the server off healthy even though its config file exists, a dead content
+    server on an install that starts it turns the container unhealthy, and a
+    dead desktop page does too whatever the server does.
+    """
+    test = _render_calibre_healthcheck(tmp_path, gui_py_json)
+
+    exit_code = _run_calibre_healthcheck(tmp_path, test, answering)
+
+    assert exit_code == expected_exit
+
+
+@pytest.mark.skipif(shutil.which("curl") is None, reason="needs real curl")
+@pytest.mark.parametrize(
+    "desktop_status, content_status, expected_exit",
+    [
+        pytest.param(401, 401, 0, id="both-behind-authentication"),
+        pytest.param(200, 401, 0, id="desktop-open-content-authenticated"),
+        pytest.param(401, None, 1, id="content-server-gone"),
+        pytest.param(None, 401, 1, id="desktop-gone"),
+    ],
+)
+def test_calibre_healthcheck_takes_a_401_answer_as_alive(
+    tmp_path, desktop_status, content_status, expected_exit
+):
+    """Real curl runs the probes the way the container runs them.
+
+    Covers the review of #642: the probes deliberately carry no `--fail`, so
+    any HTTP answer (a 401 included) still proves the process is serving:
+    that is what the desktop page answers with web authentication on, and
+    what the content server answers on an install that started it with its
+    password authentication, the default (`--fail` would turn every such
+    healthy install unhealthy, a health check having no credentials to
+    authenticate with). Only a failed connection fails the check. The test
+    uses the real curl against local servers, so adding `--fail` to either
+    probe fails it.
+    """
+    desktop = None if desktop_status is None else _http_server(desktop_status)
+    content = None if content_status is None else _http_server(content_status)
+    dead = _dead_socket()
+    try:
+        for server, status in ((desktop, desktop_status), (content, content_status)):
+            if server is not None:
+                assert _curl_status(server.server_address[1]) == str(status)
+        dead_port = dead.getsockname()[1]
+        test = _render_calibre_healthcheck(
+            tmp_path,
+            AUTOLAUNCH_TRUE,
+            desktop_port=(desktop.server_address[1] if desktop else dead_port),
+            content_port=(content.server_address[1] if content else dead_port),
+        )
+
+        exit_code = _run_calibre_healthcheck(tmp_path, test)
+
+        assert exit_code == expected_exit
+    finally:
+        dead.close()
+        if desktop:
+            desktop.shutdown()
+        if content:
+            content.shutdown()
+
+
+@pytest.mark.skipif(shutil.which("curl") is None, reason="needs real curl")
+@pytest.mark.parametrize("dead_probe", ["desktop", "content"])
+def test_calibre_healthcheck_ignores_a_proxy_in_the_environment(tmp_path, dead_probe):
+    """A proxy's own answer for a dead loopback port does not count as alive.
+
+    Podman can hand the host's proxy variables to a container. Without
+    `--noproxy`, curl would ask the proxy for the dead port and take its 403
+    as an answer, so the check would pass with nothing listening. Each probe
+    gets its own case, so dropping `--noproxy` from either one fails a test.
+    """
+    alive = _http_server(401)
+    proxy = _http_server(403)
+    dead = _dead_socket()
+    try:
+        ports = {"desktop": alive.server_address[1], "content": alive.server_address[1]}
+        ports[dead_probe] = dead.getsockname()[1]
+        test = _render_calibre_healthcheck(
+            tmp_path,
+            AUTOLAUNCH_TRUE,
+            desktop_port=ports["desktop"],
+            content_port=ports["content"],
+        )
+        proxy_url = f"http://127.0.0.1:{proxy.server_address[1]}"
+        env = {
+            "http_proxy": proxy_url,
+            "HTTP_PROXY": proxy_url,
+            "no_proxy": "",
+            "NO_PROXY": "",
+        }
+
+        assert _run_calibre_healthcheck(tmp_path, test, extra_env=env) == 1
+    finally:
+        dead.close()
+        alive.shutdown()
+        proxy.shutdown()
 
 
 def test_jellyfin_finds_its_web_root():
@@ -404,6 +704,38 @@ def test_lazylibrarian_seed_has_no_nzbhydra2():
     )
     assert "[Newznab_0]" not in text
     assert "[Torznab_0]" not in text
+
+
+def test_lazylibrarian_seed_points_at_the_content_server_port():
+    """The seed points LazyLibrarian at Calibre's content server.
+
+    `make bootstrap` copies config.ini.example to the live config, whose
+    `calibre_server` then reaches the content server on the port
+    `CALIBRE_GUI_WEB_HTTP_PORT` names in `.env.example`, the same port the
+    health check probes and the nginx upstream forwards to. Calibre's own
+    seeded server-config.txt sets the port the content server actually
+    listens on, so it has to agree too. A drift between any of them (the seed
+    on another port) would break imports on a default checkout while every
+    other consumer still agrees.
+    """
+    port = _env_example("CALIBRE_GUI_WEB_HTTP_PORT")
+    parser = configparser.ConfigParser(strict=False)
+    parser.read_string(
+        (REPO_ROOT / "configs/lazylibrarian/config/config.ini.example").read_text()
+    )
+    assert (
+        parser.get("CALIBRE", "calibre_server")
+        == f"http://calibre-http:{port}/calibre_content"
+    )
+    server_config = (
+        REPO_ROOT / "configs/calibre/config/.config/calibre/server-config.txt.example"
+    ).read_text()
+    listener = [
+        line.split()[1]
+        for line in server_config.splitlines()
+        if line.split()[:1] == ["port"]
+    ]
+    assert listener == [port]
 
 
 def test_lazylibrarian_seed_generic_provider_hosts_blanked():

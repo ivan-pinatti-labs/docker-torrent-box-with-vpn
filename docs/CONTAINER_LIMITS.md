@@ -19,6 +19,18 @@ so there is nothing to set here.
 This stack does not use CPU pinning. The Linux scheduler remains free to place
 containers on any CPU.
 
+The defaults below are what a fresh checkout seeds. An existing install keeps
+its own `.env`, so when a default rises, edit the value in your `.env` yourself
+and recreate the container to pick it up. `CALIBRE_MEMORY`, for example, went
+from `1gb` to `2gb` because large Calibre exports were killed at the old
+ceiling (#621). Recreate just that container with the compose command
+[docs/MAKE_COMMANDS.md](MAKE_COMMANDS.md) gives under "Compose commands run
+by hand", naming `calibre` in place of `jdownloader2`: it exports the image
+pins first, since a seeded `.env` has no `CALIBRE_VERSION` and a compose
+command typed outside `make` cannot resolve the pinned image on its own, and
+it passes `--profile enabled`, which podman-compose 1.6.0 does not activate
+for a named service on its own.
+
 | Group | Services | CPU env | Memory env | Default CPU | Default MEM |
 | --- | --- | --- | --- | --- | --- |
 | Nginx | `nginx` | `NGINX_CPUS` | `NGINX_MEMORY` | `0.5` | `512mb` |
@@ -29,7 +41,7 @@ containers on any CPU.
 | NZBHydra2 | `nzbhydra2` | `NZBHYDRA2_CPUS` | `NZBHYDRA2_MEMORY` | `1` | `1gb` |
 | Gluetun | `gluetun` | `GLUETUN_CPUS` | `GLUETUN_MEMORY` | `1` | `1gb` |
 | Jellyfin | `jellyfin` | `JELLYFIN_CPUS` | `JELLYFIN_MEMORY` | `1` | `1gb` |
-| Calibre | `calibre` | `CALIBRE_CPUS` | `CALIBRE_MEMORY` | `0.5` | `1gb` |
+| Calibre | `calibre` | `CALIBRE_CPUS` | `CALIBRE_MEMORY` | `0.5` | `2gb` |
 | Calibre-web | `calibre-web` | `CALIBREWEB_CPUS` | `CALIBREWEB_MEMORY` | `0.5` | `512mb` |
 | Audiobookshelf | `audiobookshelf` | `AUDIOBOOKSHELF_CPUS` | `AUDIOBOOKSHELF_MEMORY` | `0.5` | `512mb` |
 | KOReader sync | `korsync` | `KORSYNC_CPUS` | `KORSYNC_MEMORY` | `1` | `256mb` |
