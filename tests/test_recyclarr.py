@@ -26,7 +26,17 @@ def _ready_container(docker_client, running_containers):
     deadline = time.monotonic() + TIMEOUT
     while True:
         exit_code, output = container.exec_run(
-            ["wget", "-Y", "off", "-q", "-O", "-", "http://127.0.0.1:7983/readyz"],
+            [
+                "wget",
+                "-Y",
+                "off",
+                "-T",
+                "10",
+                "-q",
+                "-O",
+                "-",
+                "http://127.0.0.1:7983/readyz",
+            ],
             demux=False,
         )
         if exit_code == 0:

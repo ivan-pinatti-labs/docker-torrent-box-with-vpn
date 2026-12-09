@@ -1212,16 +1212,19 @@ calibre_checker_secret:
 	@[ -s $(CALIBRE_CHECKER_PASSWORD_FILE) ] || { \
 		umask 022; head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32 >$(CALIBRE_CHECKER_PASSWORD_FILE); \
 		echo "Wrote a random password for the Calibre checker's account to $(CALIBRE_CHECKER_PASSWORD_FILE)."; }
+	@chmod 644 $(CALIBRE_CHECKER_PASSWORD_FILE)
 
 # The key Recyclarr 9's server requires on its API (at least 32 characters),
 # random and written once when missing, as the Calibre checker's password
-# above. Only the server and its own CLI, in the same container, read it.
+# above, and mode 644 whatever wrote it, since the container's own user reads
+# it. Only the server and its own CLI, in the same container, read it.
 RECYCLARR_API_KEY_FILE := configs/recyclarr/secrets/api_key.txt
 recyclarr_api_key_secret:
 	@[ -s $(RECYCLARR_API_KEY_FILE) ] || { \
 		mkdir -p $(dir $(RECYCLARR_API_KEY_FILE)); \
 		umask 022; head -c 96 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 48 >$(RECYCLARR_API_KEY_FILE); \
 		echo "Wrote a random key for Recyclarr's server to $(RECYCLARR_API_KEY_FILE)."; }
+	@chmod 644 $(RECYCLARR_API_KEY_FILE)
 	@[ "$(RECYCLARR_PROFILE)" = disabled ] || \
 		[ "$$(tr -d '\n' <$(RECYCLARR_API_KEY_FILE) | wc -c)" -ge 32 ] || { \
 		echo "ERROR: $(RECYCLARR_API_KEY_FILE) holds fewer than 32 characters, which Recyclarr's server refuses."; \
