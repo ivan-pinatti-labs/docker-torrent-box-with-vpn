@@ -167,7 +167,7 @@ STOP_COMPOSE_FILES := --file docker-compose.yml $(foreach route_file,$(STOP_ROUT
 # releases it, and pre-commit-checklists moves its own checkmake pin to
 # that release. Until then this form is load bearing. make treats the two
 # forms identically.
-.PHONY: all backup backup-configs backup-full backup-schedule bootstrap bootstrap_tests build_images calibre_library calibre_checker_secret recyclarr_api_key_secret clean clean_all check_requirements seed_all seed_flaresolverr_chromedriver
+.PHONY: all backup backup-configs backup-full backup-schedule bootstrap bootstrap_tests build_images calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases clean clean_all check_requirements seed_all seed_flaresolverr_chromedriver
 .PHONY: configure_jellyfin_network configure_jdownloader2_api
 .PHONY: detect_secrets_create_baseline down enable_test_profiles generate_certificate
 .PHONY: arm_health_restart heal_vpn_dependents
@@ -1148,7 +1148,7 @@ remove_legacy_log_rotator:
 		$(RUNTIME) rm -f $$legacy >/dev/null; \
 	fi
 
-start: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_library calibre_checker_secret recyclarr_api_key_secret permissions_repair nginx_disabled_apps remove_legacy_log_rotator
+start: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases permissions_repair nginx_disabled_apps remove_legacy_log_rotator
 	@# Says so when .env still carries pins that override versions.env, the
 	@# reason a deployment that pulled would otherwise keep its old images.
 	@./scripts/migrate-versions.py --check
@@ -1233,7 +1233,18 @@ recyclarr_api_key_secret:
 	@! grep -qsE '^[[:space:]]*(export[[:space:]]+)?CRON_SCHEDULE[[:space:]]*=' $(CONFIG_FOLDER)/recyclarr/.env || \
 		echo "WARNING: $(CONFIG_FOLDER)/recyclarr/.env sets CRON_SCHEDULE, which Recyclarr 9 ignores (it syncs daily at midnight). Move the schedule to server.schedule.cron in $(CONFIG_FOLDER)/recyclarr/config/settings.yml."
 
-start_library: storage_guard calibre_library calibre_checker_secret recyclarr_api_key_secret permissions_repair nginx_disabled_apps
+# Sonarr and Radarr serve under a URL base (/sonarr, /radarr) and redirect a
+# request without it, which Recyclarr 8 followed and Recyclarr 9 fails on.
+# A secrets.yml seeded before Recyclarr 9 holds the old URLs; the default
+# ones get their URL base here, and any other is left as it is.
+RECYCLARR_SECRETS_FILE := $(CONFIG_FOLDER)/recyclarr/config/secrets.yml
+recyclarr_url_bases:
+	@[ ! -f $(RECYCLARR_SECRETS_FILE) ] || \
+		! grep -qE '^(sonarr_url: http://sonarr:8989|radarr_url: https://radarr:7879)/?[[:space:]]*$$' $(RECYCLARR_SECRETS_FILE) || { \
+		sed -i -E 's#^(sonarr_url: http://sonarr:8989)/?[[:space:]]*$$#\1/sonarr#; s#^(radarr_url: https://radarr:7879)/?[[:space:]]*$$#\1/radarr#' $(RECYCLARR_SECRETS_FILE); \
+		echo "Added the Sonarr and Radarr URL bases to $(RECYCLARR_SECRETS_FILE), which Recyclarr 9 needs."; }
+
+start_library: storage_guard calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases permissions_repair nginx_disabled_apps
 	@echo "Starting Media Library containers..."
 	@./scripts/check-network-subnets.sh
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_apps || $(RUNTIME) network create --subnet ${APPS_SUBNET} --ip-range ${APPS_DYNAMIC_IP_RANGE} $(COMPOSE_PROJECT_NAME)_apps
