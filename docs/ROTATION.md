@@ -151,6 +151,13 @@ one-at-a-time `rotate_all`/`rotate_api_keys` invocation never hits this. The
 summary table masks the keys (`first4****`); the actual values live in the
 respective config files.
 
+Recyclarr's own server key (`configs/recyclarr/secrets/api_key.txt`, the
+recyclarr_api_key compose secret) is not rotated by either script: only the
+server and its own CLI, in the same container, use it, and no port publishes
+its API. `make start` writes a random one when the file is missing. To
+replace it, write a new value of at least 32 characters into that file (in
+place, so the mounted secret sees it) and restart the container.
+
 ## Passwords (`rotate-passwords.sh`)
 
 Valid targets (alphabetical): `audiobookshelf`, `bazarr`, `calibre`,

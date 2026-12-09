@@ -40,7 +40,7 @@ def test_container_healthy(service_name, running_containers):
     health = container.attrs.get("State", {}).get("Health")
     # `is None` alone isn't enough: confirmed live in CI, podman there
     # reports Health as an empty-but-present object with a blank Status
-    # for a container with no healthcheck defined at all (recyclarr), not
+    # for a container with no healthcheck defined at all (recyclarr then), not
     # a missing/null Health key the way this repo's own podman does
     # locally. Either shape means the same thing: nothing to check here.
     if not health or not health.get("Status"):

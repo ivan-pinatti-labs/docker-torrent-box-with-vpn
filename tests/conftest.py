@@ -1111,15 +1111,19 @@ def restart_container(name: str, retries: int = 6, delay: int = 5):
     raise last_error
 
 
-def wait_for_healthy(container: str, timeout: int = 120) -> bool:
-    """Poll podman health status until healthy or timeout."""
+def wait_for_healthy(service: str, timeout: int = 120) -> bool:
+    """Poll podman health status until healthy or timeout.
+
+    Takes the service's name and inspects its container by its own name,
+    CONTAINER_PREFIX included, which a bare name is not under a prefix.
+    """
     deadline = time.time() + timeout
     while time.time() < deadline:
         result = subprocess.run(  # nosec B607 - podman is a trusted, fixed CLI in this stack
             [
                 "podman",
                 "inspect",
-                container,
+                container_name(service),
                 "--format",
                 "{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}",
             ],

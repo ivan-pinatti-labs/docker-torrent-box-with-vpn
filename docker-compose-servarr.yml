@@ -74,6 +74,12 @@ secrets:
   mylar_api_key:
     file: ./configs/mylar/secrets/api_key.txt
     x-podman.relabel: z
+  # The key Recyclarr 9's server requires on its API, which only its own CLI
+  # (`recyclarr sync` inside the container) calls. Random, written once by
+  # `make start` when missing; nothing outside the container needs it.
+  recyclarr_api_key:
+    file: ./configs/recyclarr/secrets/api_key.txt
+    x-podman.relabel: z
 
 services:
   bazarr:
@@ -204,10 +210,24 @@ services:
     env_file: ["${CONFIG_FOLDER}/recyclarr/.env"]
     environment:
       TZ: "${TIMEZONE}"
+      # The server and the CLI run in the same container, so both read it.
+      RECYCLARR_API_KEY_FILE: /run/secrets/recyclarr_api_key
+    secrets: [recyclarr_api_key]
     volumes:
       - /etc/localtime:/etc/localtime:ro
       - ${CERTIFICATES_FOLDER}:/certs:ro,z
       - ${CONFIG_FOLDER}/recyclarr/config:/config:z
+    healthcheck:
+      <<: *healthcheck-defaults
+      # The management port (health and metrics, no key) answers once the
+      # server has fetched its guide resources. `-Y off`: podman may hand the
+      # container the host's proxy variables, which would send this to the
+      # proxy instead of the container itself. An image with no management
+      # port (Recyclarr 8, held back in .env) has no server to check.
+      test: >
+        [ -z "$${ASPNETCORE_MANAGEMENTPORT:-}" ] ||
+        wget -Y off -q -O /dev/null "http://127.0.0.1:$${ASPNETCORE_MANAGEMENTPORT}/readyz" ||
+        exit 1
 
   sonarr:
     <<: [*servarr-common, *limit-servarr]
