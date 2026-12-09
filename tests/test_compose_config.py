@@ -191,6 +191,8 @@ def _curl_status(port):
     result = subprocess.run(
         [
             "curl",
+            "--noproxy",
+            "*",
             "--silent",
             "--output",
             os.devnull,
@@ -314,22 +316,26 @@ def test_calibre_healthcheck_takes_a_401_answer_as_alive(
 
 
 @pytest.mark.skipif(shutil.which("curl") is None, reason="needs real curl")
-def test_calibre_healthcheck_ignores_a_proxy_in_the_environment(tmp_path):
+@pytest.mark.parametrize("dead_probe", ["desktop", "content"])
+def test_calibre_healthcheck_ignores_a_proxy_in_the_environment(tmp_path, dead_probe):
     """A proxy's own answer for a dead loopback port does not count as alive.
 
     Podman can hand the host's proxy variables to a container. Without
-    `--noproxy`, curl would ask the proxy for the dead content server and take
-    its 403 as an answer, so the check would pass with nothing listening.
+    `--noproxy`, curl would ask the proxy for the dead port and take its 403
+    as an answer, so the check would pass with nothing listening. Each probe
+    gets its own case, so dropping `--noproxy` from either one fails a test.
     """
-    desktop = _http_server(401)
+    alive = _http_server(401)
     proxy = _http_server(403)
     dead = _dead_socket()
     try:
+        ports = {"desktop": alive.server_address[1], "content": alive.server_address[1]}
+        ports[dead_probe] = dead.getsockname()[1]
         test = _render_calibre_healthcheck(
             tmp_path,
             AUTOLAUNCH_TRUE,
-            desktop_port=desktop.server_address[1],
-            content_port=dead.getsockname()[1],
+            desktop_port=ports["desktop"],
+            content_port=ports["content"],
         )
         proxy_url = f"http://127.0.0.1:{proxy.server_address[1]}"
         env = {
@@ -342,7 +348,7 @@ def test_calibre_healthcheck_ignores_a_proxy_in_the_environment(tmp_path):
         assert _run_calibre_healthcheck(tmp_path, test, extra_env=env) == 1
     finally:
         dead.close()
-        desktop.shutdown()
+        alive.shutdown()
         proxy.shutdown()
 
 
