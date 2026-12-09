@@ -1227,7 +1227,7 @@ recyclarr_api_key_secret:
 		echo "ERROR: $(RECYCLARR_API_KEY_FILE) holds fewer than 32 characters, which Recyclarr's server refuses."; \
 		echo "Write a longer key into it, or delete it so 'make start' writes a random one."; \
 		exit 1; }
-	@! grep -qs '^CRON_SCHEDULE=' $(CONFIG_FOLDER)/recyclarr/.env || \
+	@! grep -qsE '^[[:space:]]*(export[[:space:]]+)?CRON_SCHEDULE[[:space:]]*=' $(CONFIG_FOLDER)/recyclarr/.env || \
 		echo "WARNING: $(CONFIG_FOLDER)/recyclarr/.env sets CRON_SCHEDULE, which Recyclarr 9 ignores (it syncs daily at midnight). Move the schedule to server.schedule.cron in $(CONFIG_FOLDER)/recyclarr/config/settings.yml."
 
 start_library: storage_guard calibre_library calibre_checker_secret recyclarr_api_key_secret permissions_repair nginx_disabled_apps
