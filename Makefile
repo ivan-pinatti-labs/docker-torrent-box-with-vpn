@@ -176,7 +176,7 @@ STOP_COMPOSE_FILES := --file docker-compose.yml $(foreach route_file,$(STOP_ROUT
 .PHONY: storage_mount storage_unmount storage_status storage_install_boot storage_uninstall_boot storage_guard podman_userns_guard
 .PHONY: install_requirements pull_docker_images pre_commit
 .PHONY: restore-configs restore-full
-.PHONY: gluetun_auth nginx_disabled_apps restart sanity_fast sanity_full start start_library start_observability
+.PHONY: gluetun_auth nginx_disabled_apps recreate restart sanity_fast sanity_full start start_library start_observability
 .PHONY: stop stop_all update update_containers update-schedule update_pre_commit migrate_versions migrate_configs test test_ci test_nested test_extended test_prerequisites
 .PHONY: test_bootstrap test_no_rotate_passwords nested_only suite_ci suite_full suite_no_rotate_passwords suite_prerequisites suite_rinse
 .PHONY: suite_marker test_marker
@@ -1003,6 +1003,38 @@ restart:
 	@services=$$($(COMPOSE) $(STOP_COMPOSE_FILES) --profile enabled config --services 2>/dev/null | grep -vx gluetun); \
 	$(COMPOSE) $(STOP_COMPOSE_FILES) --profile enabled restart $$services
 	@$(call arm_health_restart,$(STOP_COMPOSE_FILES))
+
+# Recreates the container of one service, SERVICE=<name>, so a changed .env
+# value (a memory limit, a port, a mount) reaches it: `make start` runs
+# `up --no-recreate` and keeps a running container as it was. compose runs
+# here the way `make start` runs it, which a compose command typed by hand
+# does not (docs/MAKE_COMMANDS.md): the same compose files, with the route
+# files of the VPN_ON the stack was started with, the image pins make
+# exports, COMPOSE_PROJECT_NAME and the enabled profile. --no-deps: that one
+# container only. The VPN container is refused, since every container in its
+# network namespace would be left without a network: `make down` then
+# `make start` recreates it with them. A recreated container loses restart
+# on health failure, so it is taken off first and set again once the
+# container is healthy, as `make start` does. SERVICE is read from the
+# environment (make exports a command line variable to its recipes), never
+# spliced into the shell.
+recreate:
+	@case "$$SERVICE" in \
+		'' | *[!a-z0-9_-]*) echo "Usage: make recreate SERVICE=<service> (a compose service name, such as calibre)" >&2; exit 1 ;; \
+		$(or $(VPN_PROVIDER),gluetun)) echo "ERROR: recreating $(or $(VPN_PROVIDER),gluetun) leaves every container in its network namespace without a network; run 'make down' then 'make start' instead." >&2; exit 1 ;; \
+	esac; \
+	if ! $(COMPOSE) $(STOP_COMPOSE_FILES) --profile enabled config --services 2>/dev/null | grep -qxF -- "$$SERVICE"; then \
+		echo "ERROR: $$SERVICE is not an enabled service of this stack: check the name, and its profile in .env." >&2; exit 1; \
+	fi
+	@RUNTIME=$(RUNTIME) VPN_PROVIDER=$(VPN_PROVIDER) ./scripts/arm-health-restart.sh --off "$$SERVICE" || \
+		echo "WARNING: restart on health failure could not be taken off $$SERVICE before it is recreated."
+	@$(COMPOSE) $(STOP_COMPOSE_FILES) --profile enabled up --detach --force-recreate --no-deps "$$SERVICE"
+	@if [ "$(ARM_HEALTH_RESTART)" = off ]; then \
+		echo "Restart on health failure: not set now (ARM_HEALTH_RESTART=off); make arm_health_restart sets it."; \
+	else \
+		RUNTIME=$(RUNTIME) VPN_PROVIDER=$(VPN_PROVIDER) ./scripts/arm-health-restart.sh "$$SERVICE" || \
+			echo "WARNING: restart on health failure is not set on $$SERVICE; an unhealthy one stays as it is until restarted by hand."; \
+	fi
 
 # gluetun's own `restart: unless-stopped` policy can also fire it back up on
 # its own (lost WireGuard handshake, OOM kill, etc.) outside of `make

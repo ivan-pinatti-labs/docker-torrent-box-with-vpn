@@ -23,13 +23,12 @@ The defaults below are what a fresh checkout seeds. An existing install keeps
 its own `.env`, so when a default rises, edit the value in your `.env` yourself
 and recreate the container to pick it up. `CALIBRE_MEMORY`, for example, went
 from `1gb` to `2gb` because large Calibre exports were killed at the old
-ceiling (#621). Recreate just that container with the compose command
-[docs/MAKE_COMMANDS.md](MAKE_COMMANDS.md) gives under "Compose commands run
-by hand", naming `calibre` in place of `jdownloader2`: it exports the image
-pins first, since a seeded `.env` has no `CALIBRE_VERSION` and a compose
-command typed outside `make` cannot resolve the pinned image on its own, and
-it passes `--profile enabled`, which podman-compose 1.6.0 does not activate
-for a named service on its own.
+ceiling (#621). Recreate just that container with
+`make recreate SERVICE=calibre` ([MAKE_COMMANDS.md](MAKE_COMMANDS.md)). It
+runs compose the way `make start` does, with the image pins a seeded `.env`
+lacks and `--profile enabled`, which podman-compose 1.6.0 does not activate
+for a named service on its own, so a compose command typed by hand is not
+needed.
 
 | Group | Services | CPU env | Memory env | Default CPU | Default MEM |
 | --- | --- | --- | --- | --- | --- |
@@ -79,11 +78,10 @@ failed with "unknown server error". At `1` and `256mb` it takes under a
 second. The server answers one request at a time, so a slow check also holds
 up `/health`. A `.env` seeded before the change keeps the old values: set
 `KORSYNC_CPUS=1` and `KORSYNC_MEMORY=256mb` there, then recreate the
-container, since `make start` keeps a running one. With a `CONTAINER_PREFIX`
-in `.env`, the container's name starts with it (`dev-korsync` for `dev-`):
+container, since `make start` keeps a running one:
 
 ```shell
-podman stop korsync && podman rm korsync && make start
+make recreate SERVICE=korsync
 ```
 
 Prometheus and Loki share the telemetry limits by default. Increase

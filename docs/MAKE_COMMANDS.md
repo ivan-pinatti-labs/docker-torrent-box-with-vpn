@@ -29,6 +29,7 @@ directly.
 | `make stop` / `make stop_all` | Stops all containers without removing them. Stopped containers keep their names, so this does not free them for a second checkout or a `CONTAINER_PREFIX` change; that takes `make down` (see the `CONTAINER_PREFIX` notes in `.env.example`). |
 | `make down` | Stops **and removes** all containers (state on disk is untouched). Under Podman it finds them by the compose project label, so it also removes containers created before a `CONTAINER_PREFIX` change, and it fails, keeping the remembered `VPN_ON`, when a container or network of the project is left behind. |
 | `make restart` | Restarts Gluetun first and waits for it to be healthy, then restarts everything else, avoiding a race where VPN-namespace-sharing containers (qBittorrent, SABnzbd, JDownloader2) restart concurrently with Gluetun and get left attached to its old, torn-down network namespace. Under Podman it takes restart on health failure off first and sets it again once each container is healthy. |
+| `make recreate SERVICE=<name>` | Recreates one service's container, so a changed `.env` value (a memory limit, a port, a mount) reaches it, since `make start` keeps a running container as it is. Runs compose as `make start` does (the same compose files and route files, image pins, project name and profile) on that container alone, and sets restart on health failure on it again once it is healthy. Refuses a service that is not enabled, and Gluetun, whose recreate would leave every container in its network namespace without a network: `make down` then `make start` for that. |
 | `make arm_health_restart` | Under Podman, sets restart on health failure on every container with a health check but Gluetun, once each is healthy, as `make start` does ([PODMAN.md](PODMAN.md#podman-restarts-a-container-that-turns-unhealthy)). |
 | `make heal_vpn_dependents` | Detects and restarts any container still attached to Gluetun's *previous* network namespace after Gluetun restarted on its own (its `restart: unless-stopped` policy, or a lost WireGuard handshake) outside of `make restart`. |
 | `make pull_docker_images` | Pulls every enabled image without stopping or restarting anything. |
@@ -79,7 +80,9 @@ make update
 `make update` clears the old pins on the way, so mark any you mean to keep
 before running it. `make start` prints a notice listing any still in `.env`.
 
-**Compose commands run by hand.** make exports every pin it resolved, and
+**Compose commands run by hand.** To recreate one container, use
+`make recreate SERVICE=<name>` (above), which does all of this for you. For
+anything else, note that make exports every pin it resolved, and
 compose takes the environment over `.env`, which is how both compose
 implementations see `versions.env`. A `podman-compose` or `docker compose`
 command typed outside make sees none of them, so its image references come out
