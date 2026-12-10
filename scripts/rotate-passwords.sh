@@ -1828,10 +1828,20 @@ calibre_login_ok() {
 }
 
 # The URL prefix the content server answers under, from its own
-# server-config.txt: /calibre_content on an install seeded since #621, none
-# on one seeded before that until the operator adds it (docs/CALIBRE.md).
+# server-config.txt (`make start` adds /calibre_content to one seeded before
+# #621, docs/CALIBRE.md): the last one set, with one leading slash and none
+# trailing, as Calibre itself takes it; none when it sets none.
 calibre_url_prefix() {
-  awk '$1 == "url_prefix" { print $2 }' "$CALIBRE_SERVER_CONFIG" 2>/dev/null || true
+  awk '$1 == "url_prefix" { p = $2 }
+    END { sub(/\r$/, "", p); sub(/\/+$/, "", p); if (p != "" && p !~ /^\//) p = "/" p; print p }' \
+    "$CALIBRE_SERVER_CONFIG" 2>/dev/null || true
+}
+
+# Restarts Calibre's desktop service, and the calibre program with it.
+# Args: why
+restart_calibre_desktop() {
+  echo "[Calibre] $1; restarting the desktop service..."
+  podman exec "$(cname calibre)" s6-svc -r /run/service/svc-de >/dev/null 2>&1 || true
 }
 
 # Whether the GUI starts the content server with itself, the same test the
@@ -1843,9 +1853,14 @@ calibre_serves_content() {
 # The content server (CALIBRE_GUI_WEB_HTTP_PORT) as its own user. It starts
 # only once the desktop GUI is up. --anyauth: over plain HTTP Calibre asks
 # for digest authentication, which a bare -u (basic) never passes.
+# --max-time: a listener that takes the connection and never answers would
+# otherwise hold retry's window open. --noproxy: podman can hand the host's
+# proxy variables to the container, and a proxy's answer for loopback is no
+# answer from Calibre (the health check does the same).
 calibre_content_server_ok() {
-  local code
-  code=$(container_curl calibre -s -o /dev/null -w '%{http_code}' --anyauth -u "${CALIBRE_USER}:$1" "http://127.0.0.1:${CALIBRE_GUI_WEB_HTTP_PORT}$(calibre_url_prefix)/ajax/library-info")
+  local code url
+  url="http://127.0.0.1:${CALIBRE_GUI_WEB_HTTP_PORT}$(calibre_url_prefix)/ajax/library-info"
+  code=$(container_curl calibre -s -o /dev/null -w '%{http_code}' --anyauth --max-time 10 --noproxy '*' -u "${CALIBRE_USER}:$1" "$url")
   [[ "$code" == "200" ]]
 }
 
@@ -1999,19 +2014,28 @@ validate() {
 # The content server is checked once the desktop answers, and fails Calibre
 # when the GUI starts it with itself (autolaunch_server): that is the server
 # LazyLibrarian and cron_calibre_checker reach (#621). Skipped when the
-# GUI does not start it, or when its user took no new password.
+# GUI does not start it, or when its user took no new password. The desktop
+# page comes from processes of its own and can answer while the calibre
+# program is the one wedged, so a content server that does not answer gets
+# the same one restart, unless the desktop already had it.
 validate_calibre() {
   local password="$1"
-  local status=0
+  local status=0 restarted=0
   if ! retry 90 "[Calibre]" calibre_login_ok "$password"; then
-    echo "[Calibre] Not responding after 90s; restarting the desktop service..."
-    podman exec "$(cname calibre)" s6-svc -r /run/service/svc-de >/dev/null 2>&1 || true
+    restart_calibre_desktop "Not responding after 90s"
+    restarted=1
     retry 420 "[Calibre]" calibre_login_ok "$password" || status=1
   fi
   if [[ "$status" -eq 0 ]] && calibre_serves_content && [[ "$CALIBRE_SERVER_ROTATED" -eq 1 ]] &&
     ! retry 60 "[Calibre]" calibre_content_server_ok "$password"; then
-    echo "[Calibre] Content server at http://127.0.0.1:${CALIBRE_GUI_WEB_HTTP_PORT}$(calibre_url_prefix)/ refused the new password or did not answer (docs/CALIBRE.md)."
     status=1
+    if [[ "$restarted" -eq 0 ]]; then
+      restart_calibre_desktop "Content server not answering after 60s"
+      retry 420 "[Calibre]" calibre_content_server_ok "$password" && status=0
+    fi
+    if [[ "$status" -eq 1 ]]; then
+      echo "[Calibre] Content server at http://127.0.0.1:${CALIBRE_GUI_WEB_HTTP_PORT}$(calibre_url_prefix)/ refused the new password or did not answer (docs/CALIBRE.md)."
+    fi
   fi
   if [[ "$status" -eq 0 ]]; then
     printf "%-14s  OK\n" "calibre"

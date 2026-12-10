@@ -13,8 +13,8 @@ import requests
 import urllib3
 
 from conftest import (
-    ENV,
     base_url,
+    calibre_content_url,
     container_http,
     container_name,
     is_enabled,
@@ -67,25 +67,22 @@ def checker(docker_client):
         if metrics.get("calibre_checker_last_run_success") == 1:
             return metrics
         time.sleep(15)
-    # The content server is off until started in Calibre, and shares port
-    # 8081 with the image's own desktop streaming (docs/ROTATION.md).
-    # test_rotate_calibre_password skips on the same probe; fail only when the
-    # server does answer the checker's own request.
-    port = int(ENV.get("CALIBRE_GUI_WEB_HTTP_PORT", "8081"))
+    # A content server an install turned off in Calibre never answers the
+    # checker either; fail only when the server does answer, at the URL the
+    # checker uses (under the prefix, #621).
+    url = calibre_content_url("/ajax/library-info")
     password = read_secret("calibre", "password.txt") or ""
     status, _ = container_http(
         container_name("calibre"),
-        f"http://127.0.0.1:{port}/ajax/library-info",
+        url,
         # --anyauth: over plain HTTP the server asks for Digest, not Basic.
         extra_args=["--anyauth", "-u", f"calibre:{password}"],
         timeout=TIMEOUT,
     )
     # 401 is a server that answers and refuses the stack's own password:
-    # a wiring fault, not the port collision.
+    # a wiring fault, not a server that is off.
     if status not in (200, 401):
-        pytest.skip(
-            f"Calibre content server unreachable on port {port} (HTTP {status})"
-        )
+        pytest.skip(f"Calibre content server unreachable at {url} (HTTP {status})")
     pytest.fail(f"the checker never finished a check (probe HTTP {status}): {metrics}")
 
 

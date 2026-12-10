@@ -706,6 +706,20 @@ def test_lazylibrarian_seed_has_no_nzbhydra2():
     assert "[Torznab_0]" not in text
 
 
+def _calibre_server_seed(name: str) -> list[str]:
+    """Every value the seeded server-config.txt gives `name`, in Calibre's
+    "name value" format, comments and blank lines aside."""
+    seed = (
+        REPO_ROOT / "configs/calibre/config/.config/calibre/server-config.txt.example"
+    )
+    values = []
+    for line in seed.read_text().splitlines():
+        fields = line.split(None, 1)
+        if fields and not fields[0].startswith("#") and fields[0] == name:
+            values.append(fields[1].strip() if len(fields) == 2 else "")
+    return values
+
+
 def test_lazylibrarian_seed_points_at_the_content_server_port():
     """The seed points LazyLibrarian at Calibre's content server.
 
@@ -727,15 +741,7 @@ def test_lazylibrarian_seed_points_at_the_content_server_port():
         parser.get("CALIBRE", "calibre_server")
         == f"http://calibre-http:{port}/calibre_content"
     )
-    server_config = (
-        REPO_ROOT / "configs/calibre/config/.config/calibre/server-config.txt.example"
-    ).read_text()
-    settings = [
-        line.split(None, 1)
-        for line in server_config.splitlines()
-        if line.strip() and not line.startswith("#")
-    ]
-    assert [value for name, value in settings if name == "port"] == [port]
+    assert _calibre_server_seed("port") == [port]
 
 
 def test_calibre_content_server_answers_under_the_prefix_its_clients_use():
@@ -747,17 +753,7 @@ def test_calibre_content_server_answers_under_the_prefix_its_clients_use():
     prefix answered 404 to all of them (#621).
     """
     port = _env_example("CALIBRE_GUI_WEB_HTTP_PORT")
-    server_config = (
-        REPO_ROOT / "configs/calibre/config/.config/calibre/server-config.txt.example"
-    ).read_text()
-    settings = [
-        line.split(None, 1)
-        for line in server_config.splitlines()
-        if line.strip() and not line.startswith("#")
-    ]
-    assert [value for name, value in settings if name == "url_prefix"] == [
-        "/calibre_content"
-    ]
+    assert _calibre_server_seed("url_prefix") == ["/calibre_content"]
     assert (
         _env_example("CALIBRE_CHECK_URL")
         == f"http://calibre-http:{port}/calibre_content"

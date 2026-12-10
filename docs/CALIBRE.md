@@ -159,9 +159,13 @@ whose `calibre` program was killed, the content server with it, kept reporting `
 while every request behind `/calibre_content/` answered 502 (#621).
 
 `make bootstrap` copies `server-config.txt` only when it is missing (and asks before replacing
-one in a terminal), so an install seeded before #621 keeps a content server without a prefix,
+one in a terminal), so an install seeded before #621 has a content server without a prefix,
 which answers 404 to every request behind `/calibre_content/`, LazyLibrarian's imports
-included. Add it once, either way:
+included. `make start` (and so `make update`) adds `url_prefix /calibre_content` to such a
+file and says so; a prefix already set is left alone. Calibre reads the file when its server
+starts, so restart Calibre after that `make start` if it was already running (`make update`
+recreates it anyway). Where the file cannot be written, `make start` says so and carries on;
+add it by hand then, either way:
 
 - In Calibre, **Preferences > Sharing over the net > Advanced**, set **Prefix to add to all
   URLs** to `/calibre_content`, then restart the server.

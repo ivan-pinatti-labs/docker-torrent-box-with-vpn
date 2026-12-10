@@ -527,7 +527,7 @@ check "credentials the services refuse fail validation" 1 err \
 check "Calibre gets one restart of its desktop" 1 out "[Calibre] Not responding after 90s; restarting the desktop service..." \
   "$(ok calibre)"
 check "then its content server is checked too" 1 log \
-  "podman exec calibre curl -s -o /dev/null -w %{http_code} --anyauth -u calibre:$(new_password calibre) http://127.0.0.1:8081/calibre_content/ajax/library-info"
+  "podman exec calibre curl -s -o /dev/null -w %{http_code} --anyauth --max-time 10 --noproxy * -u calibre:$(new_password calibre) http://127.0.0.1:8081/calibre_content/ajax/library-info"
 check "Calibre-Web gets one restart" 1 out "[Calibre-Web] Not responding after 90s; restarting..." "$(ok calibre-web)"
 check "the desktop service is what restarts" 1 log "podman exec calibre s6-svc -r /run/service/svc-de"
 
@@ -554,9 +554,35 @@ deployment
 rule 'calibre curl -s -o /dev/null -w %\{http_code\}' 0 401
 run calibre
 check "a Calibre content server that refuses the new password fails validation" 1 err "ERROR: validation failed for: calibre"
-check "and says where it asked" 1 out \
+check "after one restart of the desktop, the calibre program with it" 1 out \
+  "[Calibre] Content server not answering after 60s; restarting the desktop service..." \
   "[Calibre] Content server at http://127.0.0.1:8081/calibre_content/ refused the new password or did not answer" \
   "$(printf '%-14s  FAILED' calibre)"
+
+# The desktop page answers while the calibre program is wedged: the restart
+# brings the content server back.
+deployment
+rule 'calibre curl -s -o /dev/null -w %\{http_code\}' 0 000 12
+run calibre
+check "a content server that answers after the restart passes" 0 out \
+  "[Calibre] Content server not answering after 60s; restarting the desktop service..." "$(ok calibre)"
+
+# One restart only: a desktop that already had it is not restarted again.
+deployment
+rule 'calibre curl -sk -o /dev/null -w %\{http_code\}' 0 401 18
+rule 'calibre curl -s -o /dev/null -w %\{http_code\}' 0 000
+run calibre
+check "a content server still down after the desktop's restart fails" 1 out "$(printf '%-14s  FAILED' calibre)"
+if [[ "$(grep -c 's6-svc -r /run/service/svc-de' "${__state}/log")" -ne 1 ]]; then
+  fail "the desktop service restarts once"
+fi
+
+# The prefix as Calibre takes it: the last one set, one leading slash, none
+# trailing, and no carriage return from a file saved on Windows.
+deployment
+put configs/calibre/config/.config/calibre/server-config.txt $'port 8081\nurl_prefix /old\nurl_prefix calibre_content/\r\n'
+run calibre
+check "the prefix is read the way Calibre reads it" 0 log "http://127.0.0.1:8081/calibre_content/ajax/library-info"
 
 deployment
 put configs/calibre/config/.config/calibre/server-config.txt $'port 8081\nauth True\n'

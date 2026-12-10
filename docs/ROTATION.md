@@ -215,8 +215,11 @@ alphabetical by service.
   does not need to notice and run that command by hand. Once the desktop
   GUI login takes the new password, the content server's own AJAX API
   (`CALIBRE_GUI_WEB_HTTP_PORT`, default 8081, under the `url_prefix` its
-  `server-config.txt` sets) is asked for it too, as its own user, and a
-  refusal or no answer within 60 seconds fails Calibre: that server is what
+  `server-config.txt` sets) is asked for it too, as its own user. The
+  desktop page is served apart from the calibre program, so a content
+  server that does not answer within 60 seconds gets the same one restart
+  of the desktop service, if the desktop did not already need it; a
+  refusal or no answer after that fails Calibre: that server is what
   LazyLibrarian and `cron_calibre_checker` reach (#621). It is skipped
   when the GUI does not start the server with itself (`autolaunch_server`
   in `gui.py.json`, the same test as the container's health check), and

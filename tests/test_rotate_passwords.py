@@ -27,6 +27,7 @@ import pytest
 from conftest import (
     ENV,
     REPO_ROOT,
+    calibre_content_url,
     cleanuparr_api,
     cleanuparr_connection,
     cleanuparr_qbittorrent_test,
@@ -988,30 +989,26 @@ def test_rotate_calibre_password(docker_client):
             "LazyLibrarian config.ini does not hold the new calibre password"
         )
 
-    # CALIBRE_GUI_WEB_HTTP_PORT (default 8081) is documented in
-    # docs/ROTATION.md as a pre-existing collision with Selkies'
-    # desktop-streaming websocket inside the linuxserver/calibre image
-    # itself, unrelated to credential rotation and not something this
-    # script can work around. The sqlite check above is the authoritative
-    # verification that rotation worked; this is best-effort only, so an
-    # unreachable port is reported, not failed.
-    port = int(ENV.get("CALIBRE_GUI_WEB_HTTP_PORT", "8081"))
+    # The content server takes the new password too: the seeded gui.py.json
+    # starts it with the GUI, under the seeded prefix (#621), and the
+    # rotation's own validation already failed the run if it did not answer.
+    # --anyauth: over plain HTTP it asks for Digest, not Basic.
+    url = calibre_content_url("/ajax/library-info")
     status = 0
     for _ in range(10):
         status, _body = container_http(
             "calibre",
-            f"http://127.0.0.1:{port}/ajax/library-info",
-            extra_args=["-u", f"calibre:{new_password}"],
+            url,
+            extra_args=["--anyauth", "-u", f"calibre:{new_password}"],
             timeout=TIMEOUT,
         )
         if status == 200:
             break
         time.sleep(5)
-    if status != 200:
-        pytest.skip(
-            f"Calibre content server unreachable on port {port} (HTTP {status}), "
-            "matching the documented Selkies port collision in docs/ROTATION.md"
-        )
+    assert status == 200, (
+        f"Calibre content server does not accept the new password at {url} "
+        f"(HTTP {status})"
+    )
 
     # The desktop GUI/noVNC session shares the same password, via basic auth
     # over HTTPS with a self-signed certificate. It only starts once the
