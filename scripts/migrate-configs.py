@@ -7,7 +7,8 @@ A service's $CONFIG_FOLDER/<service>/.env is copied from its .env.example
 once, at bootstrap, and never again, so a setting added to the example later
 reaches new installs only. Each setting listed in ADDED is appended to the
 live file when that file exists and sets no value for it; a value already
-there, set by hand or by an earlier run, stays as it is. Where an earlier
+there, set by hand or by an earlier run, stays as it is, and so does one set
+in the root .env, which the service's env_file also reads. Where an earlier
 release took the setting from the root .env under another name, a value set
 that way is the one carried over. The live file is copied to
 <file>.backup.<timestamp> (private, like the file) before it changes, and a
@@ -167,10 +168,18 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--check", action="store_true", help="report only, change nothing")
     args = parser.parse_args(argv)
 
+    # gluetun's env_file reads the root .env first and its own file second,
+    # so a value appended to its own would override one set in the root.
+    root = REPO_ROOT / ".env"
+    root_lines = root.read_text().splitlines() if root.is_file() else []
     missing: dict[Path, list[Added]] = {}
     for added in ADDED:
         path = config_folder() / added.service / ".env"
-        if path.is_file() and not sets(path.read_text().splitlines(), added.name):
+        if (
+            path.is_file()
+            and not sets(path.read_text().splitlines(), added.name)
+            and not sets(root_lines, added.name)
+        ):
             missing.setdefault(path, []).append(added)
 
     if not missing:

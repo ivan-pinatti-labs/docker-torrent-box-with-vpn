@@ -251,6 +251,27 @@ def test_a_log_setting_already_there_is_kept(migrate, gluetun_env, line, capsys)
     assert capsys.readouterr().out == ""
 
 
+@pytest.mark.parametrize(
+    ("root", "kept"),
+    [
+        ("HTTP_CONTROL_SERVER_LOG=on\n", True),
+        ("export HTTP_CONTROL_SERVER_LOG=off\n", True),
+        ("HTTP_CONTROL_SERVER_LOG=\n", False),
+        ("# HTTP_CONTROL_SERVER_LOG=on\n", False),
+    ],
+)
+def test_a_value_in_the_root_env_is_not_overridden(
+    migrate, gluetun_env, tmp_path, root, kept
+):
+    """gluetun reads the root .env before its own, so an append would win."""
+    (tmp_path / ".env").write_text(root)
+    gluetun_env.write_text(BEFORE_BOTH + DEFAULT)
+    migrate.main([])
+    text = gluetun_env.read_text()
+    assert (text == BEFORE_BOTH + DEFAULT) is kept
+    assert text.endswith(DEFAULT if kept else LOG_ADDED)
+
+
 def test_check_names_every_missing_setting(migrate, gluetun_env, capsys):
     gluetun_env.write_text(BEFORE_BOTH)
     assert migrate.main(["--check"]) == 0
