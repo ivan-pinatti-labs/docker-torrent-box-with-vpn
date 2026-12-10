@@ -247,8 +247,9 @@ that finds the keys already written changes nothing.
 
 `config.toml` is rebuilt on every start, so roles of your own (another
 monitoring client, say) go in `configs/gluetun/auth/extra-roles.toml`, which
-it takes in as written. An auth file the script did not write is moved to
-`config.toml.bak` the first time, so nothing in it is lost.
+it takes in as written. An auth file the script did not write is kept as
+`config.toml.bak` the first time, and becomes `extra-roles.toml` when there
+is none yet, so its roles stay in force.
 
 gluetun reads `config.toml` through its `configs/gluetun` mount, and only
 when it starts. On an install created before the keys existed, nginx and the

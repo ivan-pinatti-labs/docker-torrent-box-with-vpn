@@ -255,8 +255,9 @@ class QbittorrentMetricsCollector:
         # container: FILE__GLUETUN_CONTROL_API_KEY names a file in a bind
         # mounted folder, which shows the new file as soon as it is written.
         key = _get_config_value("GLUETUN_CONTROL_API_KEY")
-        request = Request(url, headers={"X-API-Key": key} if key else {})
         try:
+            # Inside the try: a malformed URL costs this metric, not the scrape.
+            request = Request(url, headers={"X-API-Key": key} if key else {})
             with urlopen(request, timeout=2) as response:
                 ports = json.load(response).get("ports") or []
         except Exception as e:

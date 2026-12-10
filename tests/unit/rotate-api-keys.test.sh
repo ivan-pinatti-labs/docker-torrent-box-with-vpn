@@ -456,6 +456,8 @@ gluetun_clients() {
   rule 'NetworkMode\}\} qbittorrent$' 0 'container:gluetun-id'
   rule 'NetworkMode\}\} sonarr$' 0 'container:gluetun'
   rule 'NetworkMode\}\} radarr$' 0 'bridge'
+  # gluetun refuses a request without a key.
+  rule 'wget -q -O /dev/null http://127.0.0.1:8000/' 1 ''
 }
 deployment
 gluetun_clients
@@ -505,6 +507,22 @@ gluetun_clients
 rule 'X-API-Key' 1 ""
 run gluetun
 check "keys gluetun does not take fail validation" 1 err "ERROR: validation failed for: gluetun"
+
+deployment
+gluetun_clients
+rule 'wget -q -O /dev/null http://127.0.0.1:8000/' 0 ''
+run gluetun
+check "a gluetun that answers without a key fails validation" 1 err "ERROR: validation failed for: gluetun"
+
+# A container in gluetun's network that will not restart does not keep the
+# next one from it.
+deployment
+gluetun_clients
+rule '^podman restart qbittorrent$' 125 ''
+run gluetun
+check "a dependent that will not restart is reported" 1 err \
+  "ERROR: could not restart qbittorrent, still on gluetun's old network; restart it by hand."
+check "after the others are restarted" 1 log "podman restart sonarr"
 
 # A gluetun that will not restart keeps its old keys, so its clients do too.
 deployment

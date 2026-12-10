@@ -97,17 +97,26 @@ check "and so does nginx's header" 0 "${auth}/nginx/gluetun.conf" "\"$(key_of ng
 refute "the old exporter key is gone from the roles" "${auth}/config.toml" "${exporter}"
 
 # Roles of the operator's own: an auth file found there is kept aside, and
-# extra-roles.toml is taken in.
+# its roles carry on as the extra roles.
+install
+put "${auth}/config.toml" $'[[roles]]\nname = "mine"'
+run
+check "an auth file it did not write is kept aside" 0 "${auth}/config.toml.bak" 'name = "mine"'
+check "and the run says where it went" 0 out \
+  "Kept the auth file already at ./configs/gluetun/auth/config.toml as" "Its roles carry on from"
+check "its roles stay in force" 0 "${auth}/config.toml" 'name = "mine"' 'name = "nginx"'
+rm "${__repo}/${auth}/config.toml.bak"
+run
+refute "its own file is not kept aside" out "Kept the auth file"
+
+# Extra roles already there win over a found auth file's.
 install
 put "${auth}/config.toml" $'[[roles]]\nname = "mine"'
 put "${auth}/extra-roles.toml" $'[[roles]]\nname = "monitoring"\nroutes = ["GET /v1/vpn/status"]'
 run
-check "an auth file it did not write is kept aside" 0 "${auth}/config.toml.bak" 'name = "mine"'
-check "and the run says where it went" 0 out "Moved the auth file already at ./configs/gluetun/auth/config.toml"
 check "extra roles are taken in" 0 "${auth}/config.toml" 'name = "monitoring"' 'name = "nginx"'
-rm "${__repo}/${auth}/config.toml.bak"
-run
-refute "its own file is not kept aside" out "Moved the auth file"
+refute "and kept as they were" out "Its roles carry on"
+refute "the found file's are not" "${auth}/config.toml" 'name = "mine"'
 
 # Clients created before their key folder: the keys and the header are
 # written, gluetun's roles are not, and a rotation does nothing.

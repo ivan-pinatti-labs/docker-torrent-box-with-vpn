@@ -134,11 +134,15 @@ if [[ ${#stale[@]} -gt 0 ]]; then
   exit 0
 fi
 
-# An auth file this script did not write is kept, not lost.
+# An auth file this script did not write is kept, and its roles stay in force
+# as the extra roles, unless there are extra roles already.
 if [[ -f "$CONFIG_TOML" && "$(head -n 1 "$CONFIG_TOML")" != "$MARK"* ]]; then
   cp -p "$CONFIG_TOML" "$CONFIG_TOML.bak"
-  echo "[gluetun] Moved the auth file already at $CONFIG_TOML to $CONFIG_TOML.bak;"
-  echo "[gluetun] put any roles of your own in $EXTRA_ROLES (docs/VPN_PROVIDERS.md)."
+  echo "[gluetun] Kept the auth file already at $CONFIG_TOML as $CONFIG_TOML.bak."
+  if [[ ! -e "$EXTRA_ROLES" ]]; then
+    cp -p "$CONFIG_TOML" "$EXTRA_ROLES"
+    echo "[gluetun] Its roles carry on from $EXTRA_ROLES (docs/VPN_PROVIDERS.md)."
+  fi
 fi
 
 # One [[roles]] table of config.toml. Built a line at a time, here and above:

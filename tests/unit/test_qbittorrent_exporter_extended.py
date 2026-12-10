@@ -141,6 +141,14 @@ def test_forwarded_port_request_sends_the_key_from_its_file(exporter_deps, tmp_p
     assert request.get_header("X-api-key") == "rotated"
 
 
+def test_a_malformed_gluetun_url_costs_only_the_forwarded_port(exporter_deps):
+    _stub(exporter_deps, "pythonjsonlogger.json", JsonFormatter=NewFormatter)
+    module = _load()
+    collector = object.__new__(module.QbittorrentMetricsCollector)
+    collector.config = {"gluetun_control_url": "gluetun"}
+    assert collector._get_forwarded_port_metrics() == []
+
+
 def test_forwarded_port_request_without_a_key_sends_no_header(exporter_deps):
     _stub(exporter_deps, "pythonjsonlogger.json", JsonFormatter=NewFormatter)
     module = _load()

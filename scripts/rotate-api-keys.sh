@@ -981,8 +981,16 @@ gluetun_key_ok() {
   podman exec "$(cname gluetun)" wget -q -O /dev/null --header "X-API-Key: $1" "http://127.0.0.1:8000$2"
 }
 
+# Without a key gluetun has to refuse: if it answers, it is not reading the
+# roles written here (an auth file of its own elsewhere, say), and the keys
+# it takes prove nothing.
+gluetun_refuses_keyless() {
+  ! podman exec "$(cname gluetun)" wget -q -O /dev/null http://127.0.0.1:8000/v1/vpn/status
+}
+
 gluetun_keys_ok() {
   [[ "$GLUETUN_NGINX_RELOADED" -eq 1 ]] &&
+    gluetun_refuses_keyless &&
     gluetun_key_ok "$SUMMARY_GLUETUN_NEW" /v1/portforward &&
     gluetun_key_ok "$(cat "$GLUETUN_AUTH_DIR/nginx/api_key")" /v1/vpn/status
 }
@@ -1003,15 +1011,20 @@ reload_nginx_for_gluetun() {
 # download clients. They keep the namespace of the gluetun they started with,
 # so each is restarted after gluetun.
 restart_gluetun_dependents() {
-  local gluetun_id name mode
+  local gluetun_id name mode failed=()
   gluetun_id="$(podman container inspect -f '{{.Id}}' "$(cname gluetun)")"
   for name in $(podman ps --format '{{.Names}}'); do
     mode="$(podman container inspect -f '{{.HostConfig.NetworkMode}}' "$name" 2>/dev/null || true)"
     if [[ "$mode" == "container:$gluetun_id" || "$mode" == "container:$(cname gluetun)" ]]; then
       echo "[gluetun] Restarting $name, which shares its network..."
-      podman restart "$name" >/dev/null
+      # One that fails does not keep the rest on the old namespace.
+      podman restart "$name" >/dev/null || failed+=("$name")
     fi
   done
+  if [[ ${#failed[@]} -gt 0 ]]; then
+    echo "ERROR: could not restart ${failed[*]}, still on gluetun's old network; restart it by hand." >&2
+    exit 1
+  fi
 }
 
 rotate_gluetun() {

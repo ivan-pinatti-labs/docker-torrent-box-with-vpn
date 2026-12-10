@@ -407,8 +407,11 @@ def test_gluetun_control_server_takes_a_key(running_containers, docker_client):
     container = fresh_container(docker_client, service_name)
     status = "http://127.0.0.1:8000/v1/vpn/status"
 
+    # Only the exit status: a quiet wget may print nothing about the 401. The
+    # keyed request below, to the same route, tells a refusal from a server
+    # that cannot be reached.
     exit_code, output = container.exec_run(["wget", "-q", "-O", "-", status])
-    assert exit_code != 0 and b"401" in output, (
+    assert exit_code != 0, (
         "gluetun's control server answered without a key: "
         f"{output.decode(errors='replace')}"
     )
