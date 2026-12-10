@@ -94,6 +94,15 @@ run
 refute "a start that changes nothing" out "Wrote"
 check "still says so until gluetun restarts" 0 out "It is still running on its previous roles."
 
+# Within one second: which came first is told apart below the second.
+touch -d '2050-01-01T12:00:00.900Z' "${__repo}/${auth}/config.toml"
+rule 'StartedAt\}\} gluetun$' 0 'true "2050-01-01T12:00:00.100Z"'
+run
+check "roles written later in gluetun's starting second are newer" 0 out "It is still running on its previous roles."
+rule 'StartedAt\}\} gluetun$' 0 'true "2050-01-01T12:00:00.950Z"'
+run
+refute "and roles written earlier in it are not" out "still running on its previous roles"
+
 # --rotate: both new, and the files built from them follow.
 nginx="$(key_of nginx)"
 run --rotate

@@ -169,8 +169,11 @@ write_file "$CONFIG_TOML" "$config" "gluetun's control server roles"
 # itself, so only a start says this.
 state="$("$RUNTIME" container inspect -f '{{.State.Running}} {{json .State.StartedAt}}' "${CONTAINER_PREFIX}gluetun" 2>/dev/null || true)"
 if [[ "$rotate" -eq 0 && "$state" == "true "* ]]; then
-  started="$(date -d "$(tr -d '"' <<<"${state#true }")" +%s)"
-  if [[ "$(stat -c %Y "$CONFIG_TOML")" -gt "$started" ]]; then
+  # In nanoseconds: `make start` writes config.toml and starts gluetun within
+  # the same second, so whole seconds cannot tell which came first.
+  started="$(date -d "$(tr -d '"' <<<"${state#true }")" +%s%N)"
+  written="$(stat -c %.9Y "$CONFIG_TOML")"
+  if [[ "${written/./}" -gt "$started" ]]; then
     echo "[gluetun] It is still running on its previous roles. Run 'make rotate_api_keys SERVICE=gluetun'"
     echo "[gluetun] to restart it and everything in its network onto new keys (docs/ROTATION.md)."
   fi
