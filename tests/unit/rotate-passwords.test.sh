@@ -159,6 +159,8 @@ EOF
     "INSERT INTO users VALUES ('root', 'old')"
   sql configs/calibre/config/.config/calibre/server-users.sqlite "CREATE TABLE users (name TEXT, pw TEXT)" \
     "INSERT INTO users VALUES ('calibre', 'old')"
+  put configs/calibre/config/.config/calibre/server-config.txt $'port 8081\nauth True\nurl_prefix /calibre_content\n'
+  put configs/calibre/config/.config/calibre/gui.py.json $'{\n  "autolaunch_server": true\n}\n'
   sql configs/calibre-web/config/app.db "CREATE TABLE user (id INTEGER PRIMARY KEY, name TEXT, role INTEGER, password TEXT)" \
     "INSERT INTO user VALUES (1, 'Guest', 32, '')" "INSERT INTO user VALUES (2, 'calibre', 1, 'old')"
 
@@ -511,7 +513,6 @@ deployment
 rule 'curl -sk -D - -o /dev/null -d username=sonarr' 0 $'HTTP/1.1 302 Found\r\nLocation: /login?loginFailed=true\r\n'
 rule 'exec audiobookshelf node -e' 1 ""
 rule 'bazarr curl -s -o /dev/null -w %\{http_code\}' 0 403
-rule 'calibre curl -s -o /dev/null -w %\{http_code\}' 0 000
 rule 'calibre curl -sk -o /dev/null -w %\{http_code\}' 0 401 18
 rule 'calibre-web curl -s -o /dev/null -w %\{http_code\}' 0 401 18
 rule 'exec jdownloader2 sh -c' 1 ""
@@ -524,7 +525,9 @@ run all
 check "credentials the services refuse fail validation" 1 err \
   "ERROR: validation failed for: audiobookshelf bazarr jdownloader2 jellyfin mylar nzbhydra2 qbittorrent sabnzbd sonarr"
 check "Calibre gets one restart of its desktop" 1 out "[Calibre] Not responding after 90s; restarting the desktop service..." \
-  "[Calibre] Content server not reachable on port 8081" "$(ok calibre)"
+  "$(ok calibre)"
+check "then its content server is checked too" 1 log \
+  "podman exec calibre curl -s -o /dev/null -w %{http_code} --anyauth -u calibre:$(new_password calibre) http://127.0.0.1:8081/calibre_content/ajax/library-info"
 check "Calibre-Web gets one restart" 1 out "[Calibre-Web] Not responding after 90s; restarting..." "$(ok calibre-web)"
 check "the desktop service is what restarts" 1 log "podman exec calibre s6-svc -r /run/service/svc-de"
 
@@ -544,10 +547,35 @@ run all
 check "Calibre and Calibre-Web that never answer fail validation" 1 err "ERROR: validation failed for: calibre calibre-web qbittorrent"
 check "even after their restart" 1 out "$(printf '%-14s  FAILED' calibre)" "$(printf '%-14s  FAILED' calibre-web)"
 
+# The content server LazyLibrarian and cron_calibre_checker reach
+# (#621): a failure fails Calibre when the GUI starts it with itself.
+calibre_probe='curl -s -o /dev/null -w %{http_code} --anyauth'
 deployment
+rule 'calibre curl -s -o /dev/null -w %\{http_code\}' 0 401
+run calibre
+check "a Calibre content server that refuses the new password fails validation" 1 err "ERROR: validation failed for: calibre"
+check "and says where it asked" 1 out \
+  "[Calibre] Content server at http://127.0.0.1:8081/calibre_content/ refused the new password or did not answer" \
+  "$(printf '%-14s  FAILED' calibre)"
+
+deployment
+put configs/calibre/config/.config/calibre/server-config.txt $'port 8081\nauth True\n'
+run calibre
+check "an install seeded before the prefix is probed without one" 0 log "http://127.0.0.1:8081/ajax/library-info"
+
+deployment
+put configs/calibre/config/.config/calibre/gui.py.json $'{\n  "autolaunch_server": false\n}\n'
 rule 'calibre curl -s -o /dev/null -w %\{http_code\}' 0 000
 run calibre
-check "a Calibre content server that does not answer is only a note" 0 out "[Calibre] Content server not reachable on port 8081"
+check "a content server the GUI does not start is not checked" 0 out "$(ok calibre)"
+refute "nor asked" log "${calibre_probe}"
+
+deployment
+sql configs/calibre/config/.config/calibre/server-users.sqlite "DROP TABLE users"
+rule 'calibre curl -s -o /dev/null -w %\{http_code\}' 0 000
+run calibre
+check "nor one whose user took no new password" 0 out "$(ok calibre)"
+refute "so it is not asked for it" log "${calibre_probe}"
 
 # A `podman stop` that fails ends the rotation before the file is edited
 # under an app still running (#405); a bare `wait` used to report it as done.

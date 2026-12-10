@@ -730,12 +730,47 @@ def test_lazylibrarian_seed_points_at_the_content_server_port():
     server_config = (
         REPO_ROOT / "configs/calibre/config/.config/calibre/server-config.txt.example"
     ).read_text()
-    listener = [
-        line.split()[1]
+    settings = [
+        line.split(None, 1)
         for line in server_config.splitlines()
-        if line.split()[:1] == ["port"]
+        if line.strip() and not line.startswith("#")
     ]
-    assert listener == [port]
+    assert [value for name, value in settings if name == "port"] == [port]
+
+
+def test_calibre_content_server_answers_under_the_prefix_its_clients_use():
+    """Calibre's seed sets the URL prefix everything in front of it uses.
+
+    nginx forwards /calibre_content/ to the content server with the path
+    unchanged, and LazyLibrarian's seed and cron_calibre_checker's default
+    URL both carry /calibre_content, so a content server seeded without that
+    prefix answered 404 to all of them (#621).
+    """
+    port = _env_example("CALIBRE_GUI_WEB_HTTP_PORT")
+    server_config = (
+        REPO_ROOT / "configs/calibre/config/.config/calibre/server-config.txt.example"
+    ).read_text()
+    settings = [
+        line.split(None, 1)
+        for line in server_config.splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+    assert [value for name, value in settings if name == "url_prefix"] == [
+        "/calibre_content"
+    ]
+    assert (
+        _env_example("CALIBRE_CHECK_URL")
+        == f"http://calibre-http:{port}/calibre_content"
+    )
+    location = (
+        NGINX_TEMPLATE.read_text()
+        .split("location /calibre_content/ {", 1)[1]
+        .split("}", 1)[0]
+    )
+    directives = [line.split() for line in location.splitlines() if line.strip()]
+    # A proxy_pass to a variable with no path passes the request URI as is.
+    assert ["proxy_pass", "$calibre_content_upstream;"] in directives
+    assert not [d for d in directives if d[0] == "rewrite"]
 
 
 def test_lazylibrarian_seed_generic_provider_hosts_blanked():

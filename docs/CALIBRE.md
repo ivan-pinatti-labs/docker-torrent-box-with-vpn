@@ -137,14 +137,16 @@ server for each book's formats the way a reader would, as its own read-only acco
 `calibre_checker`, which `make wire_connections` creates with the random password `make start`
 writes to `configs/calibre/secrets/checker_password.txt`. It only reads, and never opens
 `metadata.db`, so it is safe while Calibre runs. A check that fails (Calibre still starting) is
-tried again five minutes later. With a URL prefix set in Calibre, set `CALIBRE_CHECK_URL` in
-`.env` to match.
+tried again five minutes later. `CALIBRE_CHECK_URL` defaults to
+`http://calibre-http:8081/calibre_content`; with another port or URL prefix set in Calibre,
+set it in `.env` to match.
 
 A new install starts the content server with Calibre, on port 8081 with password
-authentication (`server-config.txt`, seeded by `make bootstrap`). An install from before
-that has the server off: in Calibre, open **Preferences > Sharing over the net**, set the
-port to `8081`, tick **Require username and password** and **Run server automatically when
-calibre starts**, and start the server.
+authentication, under the URL prefix `/calibre_content` (`server-config.txt`, seeded by
+`make bootstrap`). nginx's `/calibre_content/`, LazyLibrarian and `cron_calibre_checker` all
+reach it under that prefix. An install from before that has the server off: in Calibre, open
+**Preferences > Sharing over the net**, set the port to `8081`, tick **Require username and
+password** and **Run server automatically when calibre starts**, and start the server.
 
 The container's health check reads that the same way. It always probes the desktop page,
 served by the image's nginx in front of Selkies, processes of their own, and probes the
@@ -155,6 +157,20 @@ every install, so it says nothing about whether the server runs). An install wit
 server off is judged on the desktop page alone. Without the second probe, a container
 whose `calibre` program was killed, the content server with it, kept reporting `healthy`
 while every request behind `/calibre_content/` answered 502 (#621).
+
+`make bootstrap` copies `server-config.txt` only when it is missing (and asks before replacing
+one in a terminal), so an install seeded before #621 keeps a content server without a prefix,
+which answers 404 to every request behind `/calibre_content/`, LazyLibrarian's imports
+included. Add it once, either way:
+
+- In Calibre, **Preferences > Sharing over the net > Advanced**, set **Prefix to add to all
+  URLs** to `/calibre_content`, then restart the server.
+- Or, with the `calibre` container stopped, add the line `url_prefix /calibre_content` to
+  `configs/calibre/config/.config/calibre/server-config.txt` and start it again.
+
+A `CALIBRE_CHECK_URL` set in `.env` without the prefix needs it added too; unset, it takes the
+new default. `make rotate_all SERVICE=calibre` reads the prefix from that file, so it probes
+the server the way it is set either way.
 
 Each check logs its result, with the library, id, title and missing formats of every broken
 entry:

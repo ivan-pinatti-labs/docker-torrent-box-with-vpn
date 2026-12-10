@@ -452,7 +452,7 @@ def test_main_defaults_and_its_own_stop(checker, monkeypatch, tmp_path):
 
     assert checker.main() == 0
 
-    assert seen == {"port": 9890, "url": "http://calibre-http:8081"}
+    assert seen == {"port": 9890, "url": "http://calibre-http:8081/calibre_content"}
     assert stop.waited == [604800]
 
 
