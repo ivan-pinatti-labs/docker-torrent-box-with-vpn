@@ -1030,26 +1030,36 @@ restart_gluetun_dependents() {
   fi
 }
 
+# Puts the saved keys back, rebuilds the files built from them and has nginx
+# read its header again: for when the running gluetun still holds the old
+# keys. Args: saved_dir what_failed
+restore_gluetun_auth() {
+  cp -pR "$1/." "$GLUETUN_AUTH_DIR/"
+  "$SCRIPT_DIR/write-gluetun-auth.sh" >/dev/null
+  reload_nginx_for_gluetun
+  echo "ERROR: $2, so gluetun's old keys are back in $GLUETUN_AUTH_DIR." >&2
+  exit 1
+}
+
 rotate_gluetun() {
   local old_key saved
   old_key="$(cat "$GLUETUN_AUTH_DIR/qbittorrent_exporter/api_key" 2>/dev/null || true)"
-  # The keys as they were, put back if gluetun cannot be restarted onto the
-  # new ones, since the old gluetun still holds the old keys then; the files
-  # built from them are rebuilt to match.
+  # The keys as they were, put back if the new ones cannot all be written or
+  # gluetun cannot be restarted onto them. A copy that fails stops the run
+  # before any key changes; a first rotation has nothing to copy.
   saved="$(mktemp -d)"
-  cp -pR "$GLUETUN_AUTH_DIR/." "$saved/" 2>/dev/null || true
-  "$SCRIPT_DIR/write-gluetun-auth.sh" --rotate
+  if [[ -d "$GLUETUN_AUTH_DIR" ]]; then
+    cp -pR "$GLUETUN_AUTH_DIR/." "$saved/"
+  fi
+  "$SCRIPT_DIR/write-gluetun-auth.sh" --rotate || restore_gluetun_auth "$saved" "the new keys could not all be written"
   reload_nginx_for_gluetun
   echo "[gluetun] Restarting it to read the new keys; the VPN is down until it is healthy again..."
-  if ! podman restart "$(cname gluetun)" >/dev/null; then
-    cp -pR "$saved/." "$GLUETUN_AUTH_DIR/"
-    "$SCRIPT_DIR/write-gluetun-auth.sh" >/dev/null
-    reload_nginx_for_gluetun
-    echo "ERROR: gluetun would not restart, so its old keys are back in $GLUETUN_AUTH_DIR." >&2
-    exit 1
-  fi
+  podman restart "$(cname gluetun)" >/dev/null || restore_gluetun_auth "$saved" "gluetun would not restart"
   rm -rf "$saved"
+  # Restarted either way: they hold the namespace of the gluetun that is gone,
+  # and an unhealthy gluetun that recovers later does not move them.
   if ! retry 180 gluetun_healthy; then
+    restart_gluetun_dependents
     echo "ERROR: gluetun did not come back healthy after its restart; see 'podman logs $(cname gluetun)'" >&2
     exit 1
   fi

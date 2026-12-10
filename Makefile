@@ -1129,9 +1129,8 @@ podman_userns_guard:
 # The keys to gluetun's control server and the files built from them (#667):
 # gluetun's auth file, the header nginx sends and the exporter's key. A key is
 # written once, when missing; the rest is rebuilt from the keys on every start.
-# Before nginx_disabled_apps, whose reload then reads a new header. The script
-# reads CONFIG_FOLDER from .env itself, as compose does, quotes and all. See
-# scripts/write-gluetun-auth.sh.
+# The script reads CONFIG_FOLDER from .env itself, as compose does, quotes and
+# all. See scripts/write-gluetun-auth.sh.
 gluetun_auth:
 	@RUNTIME="$(RUNTIME)" ./scripts/write-gluetun-auth.sh
 
@@ -1139,8 +1138,9 @@ gluetun_auth:
 # .env's profiles. Every start target depends on it, since each one starts
 # apps from those profiles. `up --no-recreate` leaves a running nginx as it
 # is, so it is reloaded here to read the new list; a stopped one reads it at
-# start.
-nginx_disabled_apps:
+# start. After gluetun_auth, even under `make -j`, so that reload reads a new
+# gluetun header too.
+nginx_disabled_apps: gluetun_auth
 	@./scripts/generate-nginx-disabled-apps.py
 	@if [ "$$($(RUNTIME) container inspect -f '{{.State.Running}}' $(CONTAINER_PREFIX)nginx 2>/dev/null)" = true ]; then \
 		$(RUNTIME) exec $(CONTAINER_PREFIX)nginx nginx -s reload >/dev/null 2>&1 \

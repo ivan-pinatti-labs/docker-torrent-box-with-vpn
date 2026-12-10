@@ -493,6 +493,29 @@ check "a gluetun that stays unhealthy fails the run" 1 err \
   "ERROR: gluetun did not come back healthy after its restart; see 'podman logs gluetun'"
 refute "no nginx, no reload" log "nginx -s reload"
 
+# Its dependents move to the new namespace all the same.
+deployment
+gluetun_clients
+rule 'wget -q -O /dev/null http://127.0.0.1:9999/$' 1 ""
+run gluetun
+check "an unhealthy gluetun's dependents are restarted before the run fails" 1 log \
+  "podman restart qbittorrent" "podman restart sonarr"
+
+# A key that cannot be written: the one already written is put back. mktemp
+# fails for nginx's key only, after the exporter's has been replaced.
+deployment
+gluetun_clients
+put configs/gluetun/auth/qbittorrent_exporter/api_key old-gluetun
+put configs/gluetun/auth/nginx/api_key old-nginx
+printf '#!/usr/bin/env bash\n[[ "$*" == *nginx/api_key.* ]] && exit 1\nexec /usr/bin/mktemp "$@"\n' >"${__bin}/mktemp"
+chmod +x "${__bin}/mktemp"
+run gluetun
+rm "${__bin}/mktemp"
+check "a key write that fails puts the old keys back" 1 err \
+  "ERROR: the new keys could not all be written, so gluetun's old keys are back in ./configs/gluetun/auth."
+check "the exporter's among them" 1 configs/gluetun/auth/qbittorrent_exporter/api_key old-gluetun
+refute "and gluetun is left running" log "podman restart gluetun"
+
 # An nginx that will not reload fails validation, though gluetun takes the keys.
 deployment
 gluetun_clients
@@ -539,7 +562,7 @@ put configs/gluetun/auth/nginx/api_key old-nginx
 rule '^podman restart gluetun$' 125 ""
 run gluetun
 check "a gluetun that will not restart gets its old keys back" 1 err \
-  "ERROR: gluetun would not restart, so its old keys are back in ./configs/gluetun/auth."
+  "ERROR: gluetun would not restart, so gluetun's old keys are back in ./configs/gluetun/auth."
 check "the exporter's" 1 configs/gluetun/auth/qbittorrent_exporter/api_key old-gluetun
 check "and nginx's, which it reloads again" 1 configs/gluetun/auth/nginx/gluetun.conf '"old-nginx"'
 if [[ "$(grep -c 'nginx -s reload' "${__state}/log")" -ne 2 ]]; then

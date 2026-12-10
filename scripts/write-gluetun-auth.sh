@@ -159,4 +159,13 @@ config+=$'\n\n'"$(role nginx '"GET /v1/vpn/status", "GET /v1/portforward", "GET 
 if [[ -f "$EXTRA_ROLES" ]]; then
   config+=$'\n\n'"$(cat "$EXTRA_ROLES")"
 fi
+before="$(cat "$CONFIG_TOML" 2>/dev/null || true)"
 write_file "$CONFIG_TOML" "$config" "gluetun's control server roles"
+
+# A running gluetun keeps the roles it started with, and `make start` does not
+# restart it. The rotation restarts it itself, so only a start says this.
+running="$("$RUNTIME" container inspect -f '{{.State.Running}}' "${CONTAINER_PREFIX}gluetun" 2>/dev/null || true)"
+if [[ "$rotate" -eq 0 && "$before" != "$config" && "$running" == true ]]; then
+  echo "[gluetun] It is still running on its previous roles. Run 'make rotate_api_keys SERVICE=gluetun'"
+  echo "[gluetun] to restart it and everything in its network onto new keys (docs/ROTATION.md)."
+fi

@@ -76,11 +76,14 @@ run
 check "a later start keeps both keys" 0 "${auth}/qbittorrent_exporter/api_key" "${exporter}"
 check "and nginx's" 0 "${auth}/nginx/api_key" "${nginx}"
 refute "writes nothing when nothing changed" out "Wrote"
+refute "and a running gluetun needs nothing" out "still running on its previous roles"
 
 # A key emptied by hand is written again, and only that one.
 : >"${__repo}/${auth}/nginx/api_key"
 run
 check "rewrites an empty key" 0 out "Wrote a new key for nginx" "Wrote nginx's control server header"
+check "and says the running gluetun needs a restart onto it" 0 out \
+  "It is still running on its previous roles. Run 'make rotate_api_keys SERVICE=gluetun'"
 refute "keeps the other one" out "Wrote a new key for qbittorrent_exporter"
 check "the exporter's key is kept" 0 "${auth}/config.toml" "apikey = \"${exporter}\""
 
@@ -88,6 +91,7 @@ check "the exporter's key is kept" 0 "${auth}/config.toml" "apikey = \"${exporte
 nginx="$(key_of nginx)"
 run --rotate
 check "rotates both keys" 0 out "Wrote a new key for qbittorrent_exporter" "Wrote a new key for nginx"
+refute "leaving gluetun's restart to the rotation" out "still running on its previous roles"
 if [[ "$(key_of qbittorrent_exporter)" == "${exporter}" || "$(key_of nginx)" == "${nginx}" ]]; then
   fail "--rotate changes both keys"
 fi

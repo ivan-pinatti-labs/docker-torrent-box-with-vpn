@@ -241,7 +241,10 @@ call that this default goes away. `make start` runs
 - `nginx/gluetun.conf`, the header nginx sends with nginx's key.
 
 The browser links keep working without a key: nginx adds its own. A start
-that finds the keys already written changes nothing.
+that finds the keys already written changes nothing. One that changes the
+roles while gluetun is running (a key file emptied by hand, a new
+`extra-roles.toml`) says so: gluetun keeps the roles it started with, and
+`make rotate_api_keys SERVICE=gluetun` restarts it onto new ones.
 `make rotate_api_keys SERVICE=gluetun` rotates them; see
 [docs/ROTATION.md](ROTATION.md#api-keys-rotate-api-keyssh).
 
