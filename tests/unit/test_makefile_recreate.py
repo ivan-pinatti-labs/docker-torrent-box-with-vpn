@@ -62,7 +62,8 @@ def _run(
     *,
     enabled: str = "gluetun\nsonarr\ncalibre",
     config_status: int = 0,
-    running: str = "true",
+    up_status: int = 0,
+    running: bool = True,
     runtime: str = "podman",
     arm: str = "on",
     arm_status: int = 0,
@@ -83,11 +84,12 @@ def _run(
         tmp_path / "compose",
         f'echo "compose $*" >>"{log}"\n'
         'case "$*" in *"config --services") '
-        f'printf "{enabled}\\n"; echo "compose: bad config" >&2; exit {config_status} ;; esac',
+        f'printf "{enabled}\\n"; echo "compose: bad config" >&2; exit {config_status} ;;\n'
+        f'*" up "*) exit {up_status} ;; esac',
     )
     _stub(
         tmp_path / "bin" / runtime,
-        f'echo "{runtime} $*" >>"{log}"\necho "{running}"',
+        f'echo "{runtime} $*" >>"{log}"\n' + ("echo 1a2b3c" if running else ""),
     )
     status, output = 0, ""
     for command in _recipe():
@@ -96,6 +98,7 @@ def _run(
             .replace("$(RECREATE_COMPOSE_FILES)", FILES)
             .replace("$(RUNTIME)", runtime)
             .replace("$(CONTAINER_PREFIX)", "dev-")
+            .replace("$(COMPOSE_PROJECT_NAME)", "proj")
             .replace("$(VPN_PROVIDER)", "gluetun")
             .replace("$(or gluetun,gluetun)", "gluetun")
             .replace("$(ARM_HEALTH_RESTART)", arm)
@@ -128,7 +131,10 @@ def _run(
 
 CONFIG = f"compose {FILES} --profile enabled config --services"
 UP = f"compose {FILES} --profile enabled up --detach --force-recreate --no-deps calibre"
-INSPECT = "podman container inspect -f {{.State.Running}} dev-calibre"
+INSPECT = (
+    "podman ps -q --filter label=com.docker.compose.project=proj"
+    " --filter label=com.docker.compose.service=calibre --filter status=running"
+)
 
 
 def test_the_target_is_phony() -> None:
@@ -144,6 +150,8 @@ def test_the_target_is_phony() -> None:
     [
         "storage_guard",
         "podman_userns_guard",
+        "seed_flaresolverr_chromedriver",
+        "calibre_library",
         "calibre_checker_secret",
         "recyclarr_api_key_secret",
         "recyclarr_url_bases",
@@ -157,10 +165,12 @@ def test_the_guards_and_files_make_start_needs_come_first(step: str) -> None:
     assert step in _rule().split(":", 1)[1].split()
 
 
-def test_the_routes_follow_a_route_files_given_on_the_command_line() -> None:
+def test_the_routes_follow_a_route_files_make_start_would_read() -> None:
+    """On the command line or in the environment, as `make start` reads it."""
     text = MAKEFILE.read_text()
     assert (
-        "RECREATE_COMPOSE_FILES = $(if $(filter command line,$(origin ROUTE_FILES)),"
+        "RECREATE_COMPOSE_FILES = $(if $(filter command line environment "
+        "environment override,$(origin ROUTE_FILES)),"
         "$(COMPOSE_FILES),$(STOP_COMPOSE_FILES))" in text
     )
 
@@ -175,10 +185,20 @@ def test_one_service_is_recreated_the_way_make_start_runs_compose(
 
 
 def test_a_container_compose_did_not_start_fails(tmp_path: Path) -> None:
-    status, calls, output = _run(tmp_path, "calibre", running="false")
+    """Found by this project's compose labels, not by a name another
+    checkout's container may hold."""
+    status, calls, output = _run(tmp_path, "calibre", running=False)
     assert status == 1
-    assert "ERROR: dev-calibre is not running after the recreate" in output
-    assert "arm calibre" not in calls
+    assert "ERROR: calibre is not running after the recreate" in output
+    assert calls[-1] == "arm calibre", "the health action is set again all the same"
+
+
+def test_a_failed_recreate_gives_the_old_container_its_health_action_back(
+    tmp_path: Path,
+) -> None:
+    status, calls, _ = _run(tmp_path, "calibre", up_status=3)
+    assert status == 3
+    assert calls == [CONFIG, "arm --off calibre", UP, "arm calibre"]
 
 
 def test_docker_has_no_health_restart_to_set(tmp_path: Path) -> None:

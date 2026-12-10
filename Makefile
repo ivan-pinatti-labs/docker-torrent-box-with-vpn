@@ -1012,21 +1012,24 @@ restart:
 # make exports, COMPOSE_PROJECT_NAME and the enabled profile, after the same
 # guards and the files `make start` writes first. The route files are those
 # of the VPN_ON the stack was started with, as for `make stop`, unless
-# VPN_ON or ROUTE_FILES is given on the command line; a VPN_ON changed in
-# .env since then takes `make down` then `make start`, which recreates the
-# routes with it, and is named in a warning. --no-deps: that one container.
+# VPN_ON is given on the command line, or ROUTE_FILES on it or in the
+# environment (as `make start` reads it); a VPN_ON changed in .env since
+# then takes `make down` then `make start`, which recreates the routes with
+# it, and is named in a warning. --no-deps: that one container.
 #
 # Refused: gluetun, since every container in its network namespace would be
 # left without a network, and vpn_mock, whose tunnel `make start` brings up
 # and routes by hand; `make down` then `make start` recreates them with the
 # rest. compose can report success for a container that did not start, so
-# the container itself is checked. Under Podman a recreated container loses
-# restart on health failure, so it is taken off first and set again
-# afterwards, as `make start` does. SERVICE is read from the environment
-# (make exports a command line variable to its recipes), never spliced into
-# the shell.
-RECREATE_COMPOSE_FILES = $(if $(filter command line,$(origin ROUTE_FILES)),$(COMPOSE_FILES),$(STOP_COMPOSE_FILES))
-recreate: storage_guard podman_userns_guard calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases permissions_repair gluetun_auth
+# this project's container of that service is checked, by its compose
+# labels, not by a name another checkout may hold. Under Podman a recreated
+# container loses restart on health failure, so it is taken off first and
+# set again afterwards, as `make start` does, whether or not the recreate
+# went through: a failed one leaves the old container, which gets it back.
+# SERVICE is read from the environment (make exports a command line
+# variable to its recipes), never spliced into the shell.
+RECREATE_COMPOSE_FILES = $(if $(filter command line environment environment override,$(origin ROUTE_FILES)),$(COMPOSE_FILES),$(STOP_COMPOSE_FILES))
+recreate: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases permissions_repair gluetun_auth
 	@case "$$SERVICE" in \
 		'' | *[!a-z0-9_-]*) echo "Usage: make recreate SERVICE=<service> (a compose service name, such as calibre)" >&2; exit 1 ;; \
 		gluetun | vpn_mock | $(or $(VPN_PROVIDER),gluetun)) echo "ERROR: $$SERVICE is not recreated on its own: the containers that reach the VPN through it would be left without a network. Run 'make down' then 'make start' instead." >&2; exit 1 ;; \
@@ -1043,19 +1046,22 @@ recreate: storage_guard podman_userns_guard calibre_checker_secret recyclarr_api
 	@if [ "$(RUNTIME)" = podman ]; then \
 		RUNTIME=$(RUNTIME) VPN_PROVIDER=$(VPN_PROVIDER) ./scripts/arm-health-restart.sh --off "$$SERVICE" || \
 			echo "WARNING: restart on health failure could not be taken off $$SERVICE before it is recreated."; \
-	fi
-	@$(COMPOSE) $(RECREATE_COMPOSE_FILES) --profile enabled up --detach --force-recreate --no-deps "$$SERVICE"
-	@if [ "$$($(RUNTIME) container inspect -f '{{.State.Running}}' "$(CONTAINER_PREFIX)$$SERVICE" 2>/dev/null)" != true ]; then \
-		echo "ERROR: $(CONTAINER_PREFIX)$$SERVICE is not running after the recreate; see '$(RUNTIME) logs $(CONTAINER_PREFIX)$$SERVICE'." >&2; exit 1; \
-	fi
-	@if [ "$(RUNTIME)" != podman ]; then \
+	fi; \
+	status=0; \
+	$(COMPOSE) $(RECREATE_COMPOSE_FILES) --profile enabled up --detach --force-recreate --no-deps "$$SERVICE" || status=$$?; \
+	if [ "$$status" -eq 0 ] && [ -z "$$($(RUNTIME) ps -q --filter label=com.docker.compose.project=$(COMPOSE_PROJECT_NAME) --filter "label=com.docker.compose.service=$$SERVICE" --filter status=running 2>/dev/null)" ]; then \
+		echo "ERROR: $$SERVICE is not running after the recreate; see '$(RUNTIME) logs $(CONTAINER_PREFIX)$$SERVICE'." >&2; \
+		status=1; \
+	fi; \
+	if [ "$(RUNTIME)" != podman ]; then \
 		:; \
 	elif [ "$(ARM_HEALTH_RESTART)" = off ]; then \
 		echo "Restart on health failure: not set now (ARM_HEALTH_RESTART=off); make arm_health_restart sets it."; \
 	else \
 		RUNTIME=$(RUNTIME) VPN_PROVIDER=$(VPN_PROVIDER) ./scripts/arm-health-restart.sh "$$SERVICE" || \
 			echo "WARNING: restart on health failure is not set on $$SERVICE; an unhealthy one stays as it is until restarted by hand."; \
-	fi
+	fi; \
+	exit "$$status"
 
 # gluetun's own `restart: unless-stopped` policy can also fire it back up on
 # its own (lost WireGuard handshake, OOM kill, etc.) outside of `make
