@@ -30,8 +30,8 @@
 # podman-compose's --podman-run-args would pass the flag to every container,
 # where podman refuses it on one with no health check ("cannot set
 # on-failure action to restart without a health check"). A recreated
-# container loses it: the scripts that recreate one run this again, and the
-# documented manual recreates end with `make start`.
+# container loses it: the scripts that recreate one, and `make recreate`, run
+# this again, and a recreate by hand ends with `make start`.
 #
 # Skipped:
 # - The VPN container (VPN_PROVIDER, gluetun): it restarts its own VPN, and

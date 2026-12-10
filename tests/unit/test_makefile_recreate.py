@@ -5,8 +5,8 @@ limit, a port) never reaches a running container. The target recreates just
 that one, with make's own compose files, pins, project name and profile,
 which a compose command typed by hand lacks. The unit tier runs in a
 container without make, so these tests read its recipe, expand the make
-variables it uses, and run it with sh, where compose and
-scripts/arm-health-restart.sh are stand ins that record their calls.
+variables it uses, and run it with sh, where compose, the container runtime
+and scripts/arm-health-restart.sh are stand ins that record their calls.
 """
 
 from __future__ import annotations
@@ -25,20 +25,24 @@ MAKEFILE = REPO_ROOT / "Makefile"
 FILES = "--file docker-compose.yml --file docker-compose.routes/sonarr-vpn.yml"
 
 
+def _rule() -> str:
+    """The rule line of recreate: its name and prerequisites."""
+    return next(
+        line
+        for line in MAKEFILE.read_text().splitlines()
+        if line.startswith("recreate:")
+    )
+
+
 def _recipe() -> list[str]:
     """The recipe of recreate, one command per sh make starts."""
     lines = MAKEFILE.read_text().splitlines()
-    start = lines.index("recreate:")
-    recipe = []
+    start = lines.index(_rule())
+    commands, current = [], ""
     for line in lines[start + 1 :]:
         if not line.startswith("\t"):
             break
-        recipe.append(line[1:])
-    # One sh per recipe line, as make runs them; a line ending in a backslash
-    # continues onto the next.
-    commands, current = [], ""
-    for line in recipe:
-        current += line.removeprefix("@") if not current else line
+        current += line[1:].removeprefix("@") if not current else line[1:]
         if current.endswith("\\"):
             current = current[:-1] + "\n"
             continue
@@ -57,14 +61,20 @@ def _run(
     service: str,
     *,
     enabled: str = "gluetun\nsonarr\ncalibre",
+    config_status: int = 0,
+    running: str = "true",
+    runtime: str = "podman",
     arm: str = "on",
     arm_status: int = 0,
+    vpn_on: str = "sonarr",
+    started_vpn_on: str = "sonarr",
 ) -> tuple[int, list[str], str]:
     """Runs the recipe for SERVICE=service: its status, the calls the stand
     ins saw, and what it printed to stdout and stderr."""
     log = tmp_path / "log"
     log.touch()
     (tmp_path / "scripts").mkdir(exist_ok=True)
+    (tmp_path / "bin").mkdir(exist_ok=True)
     _stub(
         tmp_path / "scripts/arm-health-restart.sh",
         f'echo "arm $*" >>"{log}"\nexit {arm_status}',
@@ -72,33 +82,53 @@ def _run(
     _stub(
         tmp_path / "compose",
         f'echo "compose $*" >>"{log}"\n'
-        f'case "$*" in *"config --services") printf "{enabled}\\n" ;; esac',
+        'case "$*" in *"config --services") '
+        f'printf "{enabled}\\n"; echo "compose: bad config" >&2; exit {config_status} ;; esac',
+    )
+    _stub(
+        tmp_path / "bin" / runtime,
+        f'echo "{runtime} $*" >>"{log}"\necho "{running}"',
     )
     status, output = 0, ""
     for command in _recipe():
         script = (
             command.replace("$(COMPOSE)", str(tmp_path / "compose"))
-            .replace("$(STOP_COMPOSE_FILES)", FILES)
-            .replace("$(RUNTIME)", "podman")
+            .replace("$(RECREATE_COMPOSE_FILES)", FILES)
+            .replace("$(RUNTIME)", runtime)
+            .replace("$(CONTAINER_PREFIX)", "dev-")
             .replace("$(VPN_PROVIDER)", "gluetun")
             .replace("$(or gluetun,gluetun)", "gluetun")
             .replace("$(ARM_HEALTH_RESTART)", arm)
-            .replace("$$", "$")
+            .replace("$(strip $(VPN_ON))", vpn_on)
+            .replace("$(strip $(STOP_VPN_ON))", started_vpn_on)
+            .replace("$(VPN_ON)", vpn_on)
+            .replace("$(STOP_VPN_ON)", started_vpn_on)
         )
-        assert "$(" not in script, f"a make variable left unexpanded: {script}"
+        # A make variable is $( not preceded by another $; $$( is the shell's.
+        assert "$(" not in script.replace("$$", ""), f"left unexpanded: {script}"
+        script = script.replace("$$", "$")
         result = subprocess.run(  # noqa: S603 - sh with the recipe, in tmp_path
             ["sh", "-c", script],  # noqa: S607
             cwd=tmp_path,
             capture_output=True,
             text=True,
             check=False,
-            env={**os.environ, "SERVICE": service},
+            env={
+                **os.environ,
+                "SERVICE": service,
+                "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
+            },
         )
         output += result.stdout + result.stderr
         if result.returncode != 0:
             status = result.returncode
             break
     return status, log.read_text().splitlines(), output
+
+
+CONFIG = f"compose {FILES} --profile enabled config --services"
+UP = f"compose {FILES} --profile enabled up --detach --force-recreate --no-deps calibre"
+INSPECT = "podman container inspect -f {{.State.Running}} dev-calibre"
 
 
 def test_the_target_is_phony() -> None:
@@ -109,17 +139,52 @@ def test_the_target_is_phony() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "step",
+    [
+        "storage_guard",
+        "podman_userns_guard",
+        "calibre_checker_secret",
+        "recyclarr_api_key_secret",
+        "recyclarr_url_bases",
+        "permissions_repair",
+        "gluetun_auth",
+    ],
+)
+def test_the_guards_and_files_make_start_needs_come_first(step: str) -> None:
+    """An unmounted share refuses it as it refuses `make start`, and a
+    recreated container finds the files it mounts."""
+    assert step in _rule().split(":", 1)[1].split()
+
+
+def test_the_routes_follow_a_route_files_given_on_the_command_line() -> None:
+    text = MAKEFILE.read_text()
+    assert (
+        "RECREATE_COMPOSE_FILES = $(if $(filter command line,$(origin ROUTE_FILES)),"
+        "$(COMPOSE_FILES),$(STOP_COMPOSE_FILES))" in text
+    )
+
+
 def test_one_service_is_recreated_the_way_make_start_runs_compose(
     tmp_path: Path,
 ) -> None:
     status, calls, output = _run(tmp_path, "calibre")
     assert status == 0, output
-    assert calls == [
-        f"compose {FILES} --profile enabled config --services",
-        "arm --off calibre",
-        f"compose {FILES} --profile enabled up --detach --force-recreate --no-deps calibre",
-        "arm calibre",
-    ]
+    assert calls == [CONFIG, "arm --off calibre", UP, INSPECT, "arm calibre"]
+    assert "WARNING" not in output
+
+
+def test_a_container_compose_did_not_start_fails(tmp_path: Path) -> None:
+    status, calls, output = _run(tmp_path, "calibre", running="false")
+    assert status == 1
+    assert "ERROR: dev-calibre is not running after the recreate" in output
+    assert "arm calibre" not in calls
+
+
+def test_docker_has_no_health_restart_to_set(tmp_path: Path) -> None:
+    status, calls, _ = _run(tmp_path, "calibre", runtime="docker")
+    assert status == 0
+    assert not [call for call in calls if call.startswith("arm")]
 
 
 def test_without_health_restart_it_says_how_to_set_it(tmp_path: Path) -> None:
@@ -136,6 +201,12 @@ def test_a_health_restart_that_fails_is_only_a_warning(tmp_path: Path) -> None:
     assert "WARNING: restart on health failure is not set on calibre" in output
 
 
+def test_a_vpn_on_changed_since_the_start_is_named(tmp_path: Path) -> None:
+    status, _, output = _run(tmp_path, "calibre", vpn_on="sonarr,radarr")
+    assert status == 0
+    assert "WARNING: VPN_ON in .env (sonarr,radarr) differs" in output
+
+
 @pytest.mark.parametrize("service", ["", "calibre; touch pwned", "Calibre", "a b"])
 def test_a_missing_or_malformed_name_is_refused(tmp_path: Path, service: str) -> None:
     status, calls, output = _run(tmp_path, service)
@@ -145,11 +216,12 @@ def test_a_missing_or_malformed_name_is_refused(tmp_path: Path, service: str) ->
     assert not (tmp_path / "pwned").exists()
 
 
-def test_the_vpn_container_is_refused(tmp_path: Path) -> None:
-    status, calls, output = _run(tmp_path, "gluetun")
+@pytest.mark.parametrize("service", ["gluetun", "vpn_mock"])
+def test_the_vpn_containers_are_refused(tmp_path: Path, service: str) -> None:
+    status, calls, output = _run(tmp_path, service)
     assert status == 1
     assert calls == []
-    assert "run 'make down' then 'make start' instead" in output
+    assert "Run 'make down' then 'make start' instead" in output
 
 
 @pytest.mark.parametrize("service", ["jellyfin", "calibre-web"])
@@ -157,5 +229,15 @@ def test_a_service_not_enabled_is_refused(tmp_path: Path, service: str) -> None:
     """A disabled profile or a typo, matched as a whole name."""
     status, calls, output = _run(tmp_path, service)
     assert status == 1
-    assert calls == [f"compose {FILES} --profile enabled config --services"]
+    assert calls == [CONFIG]
     assert f"ERROR: {service} is not an enabled service of this stack" in output
+
+
+def test_a_configuration_compose_cannot_read_is_reported_as_such(
+    tmp_path: Path,
+) -> None:
+    status, calls, output = _run(tmp_path, "calibre", config_status=1)
+    assert status == 1
+    assert calls == [CONFIG]
+    assert "compose: bad config" in output
+    assert "ERROR: compose could not read the stack's configuration" in output
