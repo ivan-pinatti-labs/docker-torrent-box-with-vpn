@@ -1006,7 +1006,14 @@ def test_rotate_calibre_password(docker_client):
             status, _body = container_http(
                 container_name("calibre"),
                 url,
-                extra_args=["--anyauth", "-u", f"calibre:{new_password}"],
+                # --noproxy: a proxy's answer for loopback is not Calibre's.
+                extra_args=[
+                    "--anyauth",
+                    "--noproxy",
+                    "*",
+                    "-u",
+                    f"calibre:{new_password}",
+                ],
                 timeout=TIMEOUT,
             )
             if status == 200:
@@ -1028,7 +1035,7 @@ def test_rotate_calibre_password(docker_client):
         gui_status, _body = container_http(
             container_name("calibre"),
             f"https://127.0.0.1:{gui_port}/",
-            extra_args=["-k", "-u", f"calibre:{new_password}"],
+            extra_args=["-k", "--noproxy", "*", "-u", f"calibre:{new_password}"],
             timeout=TIMEOUT,
         )
         if gui_status == 200:

@@ -2032,7 +2032,8 @@ validate_calibre() {
     status=1
     if [[ "$restarted" -eq 0 ]]; then
       restart_calibre_desktop "Content server not answering after 60s"
-      retry 420 "[Calibre]" calibre_content_server_ok "$password" && status=0
+      # The restart took the desktop down too: its login is checked again.
+      retry 420 "[Calibre]" calibre_content_server_ok "$password" && retry 420 "[Calibre]" calibre_login_ok "$password" && status=0
     fi
     if [[ "$status" -eq 1 ]]; then
       echo "[Calibre] Content server at http://127.0.0.1:${CALIBRE_GUI_WEB_HTTP_PORT}$(calibre_url_prefix)/ refused the new password or did not answer (docs/CALIBRE.md)."

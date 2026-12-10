@@ -567,6 +567,17 @@ run calibre
 check "a content server that answers after the restart passes" 0 out \
   "[Calibre] Content server not answering after 60s; restarting the desktop service..." "$(ok calibre)"
 
+# The restart takes the desktop down with the program: a desktop that does
+# not come back fails Calibre, whatever the content server says.
+deployment
+rule 'calibre curl -s -o /dev/null -w %\{http_code\}' 0 000 12
+rule 'calibre curl -sk -o /dev/null -w %\{http_code\}' 0 401
+rule 'calibre curl -sk -o /dev/null -w %\{http_code\}' 0 200 1
+run calibre
+check "a desktop that does not come back after the restart fails" 1 out \
+  "[Calibre] Content server not answering after 60s; restarting the desktop service..." \
+  "$(printf '%-14s  FAILED' calibre)"
+
 # One restart only: a desktop that already had it is not restarted again.
 deployment
 rule 'calibre curl -sk -o /dev/null -w %\{http_code\}' 0 401 18

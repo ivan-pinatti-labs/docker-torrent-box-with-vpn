@@ -76,13 +76,14 @@ def checker(docker_client):
         container_name("calibre"),
         url,
         # --anyauth: over plain HTTP the server asks for Digest, not Basic.
-        extra_args=["--anyauth", "-u", f"calibre:{password}"],
+        extra_args=["--anyauth", "--noproxy", "*", "-u", f"calibre:{password}"],
         timeout=TIMEOUT,
     )
-    # 401 is a server that answers and refuses the stack's own password:
-    # a wiring fault, not a server that is off.
-    if status not in (200, 401):
-        pytest.skip(f"Calibre content server unreachable at {url} (HTTP {status})")
+    # Only no answer at all is a server that is off. Any HTTP status is a
+    # server that answers: a 401 refuses the stack's own password, a 404 does
+    # not serve the prefix the checker asks under; both are faults to report.
+    if status == 0:
+        pytest.skip(f"Calibre content server unreachable at {url}")
     pytest.fail(f"the checker never finished a check (probe HTTP {status}): {metrics}")
 
 
