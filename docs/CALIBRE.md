@@ -161,12 +161,15 @@ while every request behind `/calibre_content/` answered 502 (#621).
 `make bootstrap` copies `server-config.txt` only when it is missing (and asks before replacing
 one in a terminal), so an install seeded before #621 has a content server without a prefix,
 which answers 404 to every request behind `/calibre_content/`, LazyLibrarian's imports
-included. Add it once, either way:
+included. nginx's `/calibre_content/` asks for no login of its own, so first make sure
+**Require username and password** is ticked (`auth True` in that file): with it off, the
+prefix opens the library to anyone who can reach nginx. Then add the prefix once, either way:
 
 - In Calibre, **Preferences > Sharing over the net > Advanced**, set **Prefix to add to all
   URLs** to `/calibre_content`, then restart the server.
 - Or, with the `calibre` container stopped, add the line `url_prefix /calibre_content` to
-  `configs/calibre/config/.config/calibre/server-config.txt` and start it again.
+  `${CONFIG_FOLDER}/calibre/config/.config/calibre/server-config.txt`
+  (`configs/calibre/config/.config/calibre/server-config.txt` by default) and start it again.
 
 `cron_calibre_checker` follows `CALIBRE_CHECK_URL`, not the file. A `.env` made before this
 change sets it to `http://calibre-http:8081`, which keeps working against a server with no

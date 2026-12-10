@@ -32,6 +32,7 @@ from conftest import (
     cleanuparr_connection,
     cleanuparr_qbittorrent_test,
     container_http,
+    container_name,
     homepage_widget_failures,
     is_enabled,
     live_db,
@@ -965,10 +966,12 @@ def test_rotate_calibre_password(docker_client):
     # #6 documents, not just the common case.
     skip_if_not_running_fresh(docker_client, "calibre", timeout=300)
 
-    # rotate-passwords.sh itself retries calibre_login_ok for up to 600s
-    # (the desktop GUI can take minutes to boot); give the subprocess margin
-    # above that so this test's own timeout never fires first.
-    result = _run_script("rotate-passwords.sh", "calibre", timeout=660)
+    # rotate-passwords.sh waits up to 90s plus 420s for the desktop, and 60s
+    # plus 420s for the content server, one of the two after a restart: 570s
+    # of retry windows, which a server that stalls each 5s probe can double.
+    # Give the subprocess margin above that so this test's own timeout never
+    # fires first.
+    result = _run_script("rotate-passwords.sh", "calibre", timeout=1200)
     assert result.returncode == 0, (
         f"rotate-passwords.sh calibre exited {result.returncode}:\n{result.stderr}"
     )
@@ -1001,7 +1004,7 @@ def test_rotate_calibre_password(docker_client):
         status = 0
         for _ in range(10):
             status, _body = container_http(
-                "calibre",
+                container_name("calibre"),
                 url,
                 extra_args=["--anyauth", "-u", f"calibre:{new_password}"],
                 timeout=TIMEOUT,
@@ -1023,7 +1026,7 @@ def test_rotate_calibre_password(docker_client):
     gui_status = 0
     for _ in range(10):
         gui_status, _body = container_http(
-            "calibre",
+            container_name("calibre"),
             f"https://127.0.0.1:{gui_port}/",
             extra_args=["-k", "-u", f"calibre:{new_password}"],
             timeout=TIMEOUT,

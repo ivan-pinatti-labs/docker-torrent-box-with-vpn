@@ -340,13 +340,11 @@ start_stopped() {
 retry() {
   local timeout="$1" label="$2"
   shift 2
-  # Counted in sleeps, and bounded by the clock too, so a check that is slow
-  # to fail (a curl run to its --max-time) does not stretch the window.
-  local elapsed=0 deadline=$((SECONDS + timeout))
+  local elapsed=0
   until "$@" >/dev/null 2>&1; do
     sleep 5
     elapsed=$((elapsed + 5))
-    if [[ $elapsed -ge $timeout || $SECONDS -ge $deadline ]]; then
+    if [[ $elapsed -ge $timeout ]]; then
       return 1
     fi
     if ((elapsed % 30 == 0)); then
@@ -1856,13 +1854,14 @@ calibre_serves_content() {
 # only once the desktop GUI is up. --anyauth: over plain HTTP Calibre asks
 # for digest authentication, which a bare -u (basic) never passes.
 # --max-time: a listener that takes the connection and never answers would
-# otherwise hold retry's window open. --noproxy: podman can hand the host's
+# otherwise hold retry's window open; retry counts its sleeps, not this, so a
+# stalled server at most doubles the window. --noproxy: podman can hand the host's
 # proxy variables to the container, and a proxy's answer for loopback is no
 # answer from Calibre (the health check does the same).
 calibre_content_server_ok() {
   local code url
   url="http://127.0.0.1:${CALIBRE_GUI_WEB_HTTP_PORT}$(calibre_url_prefix)/ajax/library-info"
-  code=$(container_curl calibre -s -o /dev/null -w '%{http_code}' --anyauth --max-time 10 --noproxy '*' -u "${CALIBRE_USER}:$1" "$url")
+  code=$(container_curl calibre -s -o /dev/null -w '%{http_code}' --anyauth --max-time 5 --noproxy '*' -u "${CALIBRE_USER}:$1" "$url")
   [[ "$code" == "200" ]]
 }
 

@@ -527,7 +527,7 @@ check "credentials the services refuse fail validation" 1 err \
 check "Calibre gets one restart of its desktop" 1 out "[Calibre] Not responding after 90s; restarting the desktop service..." \
   "$(ok calibre)"
 check "then its content server is checked too" 1 log \
-  "podman exec calibre curl -s -o /dev/null -w %{http_code} --anyauth --max-time 10 --noproxy * -u calibre:$(new_password calibre) http://127.0.0.1:8081/calibre_content/ajax/library-info"
+  "podman exec calibre curl -s -o /dev/null -w %{http_code} --anyauth --max-time 5 --noproxy * -u calibre:$(new_password calibre) http://127.0.0.1:8081/calibre_content/ajax/library-info"
 check "Calibre-Web gets one restart" 1 out "[Calibre-Web] Not responding after 90s; restarting..." "$(ok calibre-web)"
 check "the desktop service is what restarts" 1 log "podman exec calibre s6-svc -r /run/service/svc-de"
 
