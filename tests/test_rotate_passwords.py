@@ -144,7 +144,8 @@ def _qbt_password_hash_in(conf_text: str) -> str:
     rewrites a config in the old layout into the new one on its first stop.
     Both are read, so a config written by either version works, and the
     [WebUI] one wins when both are there, since that is the one 5.3 reads.
-    An empty byte array is no hash, the same as a missing key.
+    A key given twice takes its last value, as Qt does, and an empty byte
+    array is no hash, the same as a missing key.
     """
     wanted = {"Preferences": "WebUI\\Password_PBKDF2", "WebUI": "Password_PBKDF2"}
     found = {}
@@ -156,7 +157,7 @@ def _qbt_password_hash_in(conf_text: str) -> str:
             continue
         key, sep, value = line.partition("=")
         if sep and section in wanted and key.strip() == wanted[section]:
-            found.setdefault(section, value.strip())
+            found[section] = value.strip()  # the last one wins, as in Qt
     stored = found.get("WebUI", found.get("Preferences", ""))
     return "" if stored.strip('"').strip() in ("", "@ByteArray()") else stored
 
@@ -189,6 +190,8 @@ def test_qbt_password_hash_is_read_from_either_layout():
         "[WebUI]\nPassword_PBKDF2= @ByteArray()\n"  # pragma: allowlist secret
     )
     assert _qbt_password_hash_in(spaced_empty) == ""
+    # A key given twice takes its last value, as Qt does.
+    assert _qbt_password_hash_in(empty + new_key) == '"new"'
     seed = (
         REPO_ROOT / "configs/qbittorrent/config/qBittorrent/qBittorrent.conf.example"
     ).read_text()
@@ -308,7 +311,9 @@ def test_rotate_qbittorrent_password_propagates(running_containers):
     # qBittorrent stored a new password hash (visible in conf after a flush)
     _qbt_restart_and_wait()
     new_hash = _qbt_stored_password_hash()
-    assert new_hash != old_hash, "qBittorrent.conf password hash did not change"
+    # Not a bare assert: pytest would print both operands, the stored hashes.
+    if new_hash == old_hash:
+        pytest.fail("qBittorrent.conf password hash did not change")
 
     # All arr DBs were updated
     for svc in ARR_APPS_WITH_QBT:
