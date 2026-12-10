@@ -76,9 +76,13 @@ run
 check "a later start keeps both keys" 0 "${auth}/qbittorrent_exporter/api_key" "${exporter}"
 check "and nginx's" 0 "${auth}/nginx/api_key" "${nginx}"
 refute "writes nothing when nothing changed" out "Wrote"
-refute "and a running gluetun needs nothing" out "still running on its previous roles"
+rule 'StartedAt\}\} gluetun$' 0 'true "2100-01-01T00:00:00Z"'
+run
+refute "a gluetun started after its roles needs nothing" out "still running on its previous roles"
 
-# A key emptied by hand is written again, and only that one.
+# A key emptied by hand is written again, and only that one, under a gluetun
+# started before it.
+rule 'StartedAt\}\} gluetun$' 0 'true "2000-01-01T00:00:00Z"'
 : >"${__repo}/${auth}/nginx/api_key"
 run
 check "rewrites an empty key" 0 out "Wrote a new key for nginx" "Wrote nginx's control server header"
@@ -86,6 +90,9 @@ check "and says the running gluetun needs a restart onto it" 0 out \
   "It is still running on its previous roles. Run 'make rotate_api_keys SERVICE=gluetun'"
 refute "keeps the other one" out "Wrote a new key for qbittorrent_exporter"
 check "the exporter's key is kept" 0 "${auth}/config.toml" "apikey = \"${exporter}\""
+run
+refute "a start that changes nothing" out "Wrote"
+check "still says so until gluetun restarts" 0 out "It is still running on its previous roles."
 
 # --rotate: both new, and the files built from them follow.
 nginx="$(key_of nginx)"
