@@ -69,6 +69,9 @@ def _run(
     arm_status: int = 0,
     vpn_on: str = "sonarr",
     started_vpn_on: str = "sonarr",
+    vpn_on_changed: str = "",
+    steps_status: int = 0,
+    owner: str = "proj",
 ) -> tuple[int, list[str], str]:
     """Runs the recipe for SERVICE=service: its status, the calls the stand
     ins saw, and what it printed to stdout and stderr."""
@@ -87,14 +90,19 @@ def _run(
         f'printf "{enabled}\\n"; echo "compose: bad config" >&2; exit {config_status} ;;\n'
         f'*" up "*) exit {up_status} ;; esac',
     )
+    _stub(tmp_path / "make", f'echo "make $*" >>"{log}"\nexit {steps_status}')
     _stub(
         tmp_path / "bin" / runtime,
-        f'echo "{runtime} $*" >>"{log}"\n' + ("echo 1a2b3c" if running else ""),
+        f'echo "{runtime} $*" >>"{log}"\necho "{str(running).lower()} {owner}"',
     )
     status, output = 0, ""
     for command in _recipe():
         script = (
             command.replace("$(COMPOSE)", str(tmp_path / "compose"))
+            .replace("$(MAKE)", str(tmp_path / "make"))
+            .replace("$(RECREATE_STEPS)", "steps")
+            .replace("$(RECREATE_VPN_ON_CHANGED)", vpn_on_changed)
+            .replace("$(LAST_VPN_ON)", started_vpn_on)
             .replace("$(RECREATE_COMPOSE_FILES)", FILES)
             .replace("$(RUNTIME)", runtime)
             .replace("$(CONTAINER_PREFIX)", "dev-")
@@ -131,9 +139,10 @@ def _run(
 
 CONFIG = f"compose {FILES} --profile enabled config --services"
 UP = f"compose {FILES} --profile enabled up --detach --force-recreate --no-deps calibre"
+STEPS = "make --no-print-directory steps"
 INSPECT = (
-    "podman ps -q --filter label=com.docker.compose.project=proj"
-    " --filter label=com.docker.compose.service=calibre --filter status=running"
+    "podman container inspect -f {{.State.Running}}"
+    ' {{index .Config.Labels "com.docker.compose.project"}} dev-calibre'
 )
 
 
@@ -157,21 +166,36 @@ def test_the_target_is_phony() -> None:
         "recyclarr_url_bases",
         "permissions_repair",
         "gluetun_auth",
+        "nginx_disabled_apps",
     ],
 )
-def test_the_guards_and_files_make_start_needs_come_first(step: str) -> None:
+def test_the_guards_and_files_make_start_needs_run_first(step: str) -> None:
     """An unmounted share refuses it as it refuses `make start`, and a
     recreated container finds the files it mounts."""
-    assert step in _rule().split(":", 1)[1].split()
+    line = next(
+        line
+        for line in MAKEFILE.read_text().splitlines()
+        if line.startswith("RECREATE_STEPS := ")
+    )
+    assert step in line.split(":=", 1)[1].split()
+
+
+def test_they_are_no_prerequisites_so_a_bad_name_runs_none_of_them() -> None:
+    """Prerequisites would run before the recipe checks SERVICE."""
+    assert _rule() == "recreate:"
 
 
 def test_the_routes_follow_a_route_files_make_start_would_read() -> None:
-    """On the command line or in the environment, as `make start` reads it."""
+    """Set on the command line, in the environment, or in .env to other
+    files than VPN_ON gives."""
     text = MAKEFILE.read_text()
     assert (
-        "RECREATE_COMPOSE_FILES = $(if $(filter command line environment "
-        "environment override,$(origin ROUTE_FILES)),"
-        "$(COMPOSE_FILES),$(STOP_COMPOSE_FILES))" in text
+        "RECREATE_ROUTES_DIFFER := $(strip $(filter-out $(VPN_ROUTE_FILES),"
+        "$(ROUTE_FILES)) $(filter-out $(ROUTE_FILES),$(VPN_ROUTE_FILES)))" in text
+    )
+    assert (
+        "RECREATE_COMPOSE_FILES = $(if $(filter-out file,$(origin ROUTE_FILES))"
+        "$(RECREATE_ROUTES_DIFFER),$(COMPOSE_FILES),$(STOP_COMPOSE_FILES))" in text
     )
 
 
@@ -180,17 +204,43 @@ def test_one_service_is_recreated_the_way_make_start_runs_compose(
 ) -> None:
     status, calls, output = _run(tmp_path, "calibre")
     assert status == 0, output
-    assert calls == [CONFIG, "arm --off calibre", UP, INSPECT, "arm calibre"]
+    assert calls == [STEPS, CONFIG, "arm --off calibre", UP, INSPECT, "arm calibre"]
     assert "WARNING" not in output
 
 
+def test_a_vpn_on_on_the_command_line_that_changes_routes_is_refused(
+    tmp_path: Path,
+) -> None:
+    status, calls, output = _run(
+        tmp_path,
+        "calibre",
+        vpn_on="radarr",
+        started_vpn_on="sonarr",
+        vpn_on_changed="radarr sonarr",
+    )
+    assert status == 1
+    assert calls == []
+    assert "make down' then 'make start VPN_ON=radarr'" in output
+
+
+def test_a_failed_step_stops_it_before_compose(tmp_path: Path) -> None:
+    status, calls, _ = _run(tmp_path, "calibre", steps_status=2)
+    assert status == 2
+    assert calls == [STEPS]
+
+
 def test_a_container_compose_did_not_start_fails(tmp_path: Path) -> None:
-    """Found by this project's compose labels, not by a name another
-    checkout's container may hold."""
     status, calls, output = _run(tmp_path, "calibre", running=False)
     assert status == 1
-    assert "ERROR: calibre is not running after the recreate" in output
+    assert "ERROR: dev-calibre is not running after the recreate" in output
     assert calls[-1] == "arm calibre", "the health action is set again all the same"
+
+
+def test_a_container_of_another_project_by_that_name_fails(tmp_path: Path) -> None:
+    """Another checkout may hold the name; only this project's counts."""
+    status, _, output = _run(tmp_path, "calibre", owner="other")
+    assert status == 1
+    assert "ERROR: dev-calibre is not running after the recreate" in output
 
 
 def test_a_failed_recreate_gives_the_old_container_its_health_action_back(
@@ -198,7 +248,7 @@ def test_a_failed_recreate_gives_the_old_container_its_health_action_back(
 ) -> None:
     status, calls, _ = _run(tmp_path, "calibre", up_status=3)
     assert status == 3
-    assert calls == [CONFIG, "arm --off calibre", UP, "arm calibre"]
+    assert calls == [STEPS, CONFIG, "arm --off calibre", UP, "arm calibre"]
 
 
 def test_docker_has_no_health_restart_to_set(tmp_path: Path) -> None:
@@ -249,7 +299,7 @@ def test_a_service_not_enabled_is_refused(tmp_path: Path, service: str) -> None:
     """A disabled profile or a typo, matched as a whole name."""
     status, calls, output = _run(tmp_path, service)
     assert status == 1
-    assert calls == [CONFIG]
+    assert calls == [STEPS, CONFIG]
     assert f"ERROR: {service} is not an enabled service of this stack" in output
 
 
@@ -258,6 +308,6 @@ def test_a_configuration_compose_cannot_read_is_reported_as_such(
 ) -> None:
     status, calls, output = _run(tmp_path, "calibre", config_status=1)
     assert status == 1
-    assert calls == [CONFIG]
+    assert calls == [STEPS, CONFIG]
     assert "compose: bad config" in output
     assert "ERROR: compose could not read the stack's configuration" in output

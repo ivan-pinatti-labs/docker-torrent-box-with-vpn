@@ -1010,31 +1010,43 @@ restart:
 # here the way `make start` runs it, which a compose command typed by hand
 # does not (docs/MAKE_COMMANDS.md): the same compose files, the image pins
 # make exports, COMPOSE_PROJECT_NAME and the enabled profile, after the same
-# guards and the files `make start` writes first. The route files are those
-# of the VPN_ON the stack was started with, as for `make stop`, unless
-# VPN_ON is given on the command line, or ROUTE_FILES on it or in the
-# environment (as `make start` reads it); a VPN_ON changed in .env since
-# then takes `make down` then `make start`, which recreates the routes with
-# it, and is named in a warning. --no-deps: that one container.
+# guards and file steps `make start` runs first. Those run only once the
+# name is valid, through a sub make so `make -j` cannot start them early.
+#
+# It never changes routing. The route files are those `make start` used:
+# ROUTE_FILES where that is set (command line, environment or .env), else
+# those of the VPN_ON the stack was started with, as for `make stop`. A
+# VPN_ON on the command line that differs from the remembered one is
+# refused, and a VPN_ON changed in .env is named in a warning: a route
+# change moves a service's network alias to gluetun, which only `make down`
+# then `make start` recreates with it. --no-deps: that one container.
 #
 # Refused: gluetun, since every container in its network namespace would be
 # left without a network, and vpn_mock, whose tunnel `make start` brings up
 # and routes by hand; `make down` then `make start` recreates them with the
 # rest. compose can report success for a container that did not start, so
-# this project's container of that service is checked, by its compose
-# labels, not by a name another checkout may hold. Under Podman a recreated
-# container loses restart on health failure, so it is taken off first and
-# set again afterwards, as `make start` does, whether or not the recreate
-# went through: a failed one leaves the old container, which gets it back.
-# SERVICE is read from the environment (make exports a command line
-# variable to its recipes), never spliced into the shell.
-RECREATE_COMPOSE_FILES = $(if $(filter command line environment environment override,$(origin ROUTE_FILES)),$(COMPOSE_FILES),$(STOP_COMPOSE_FILES))
-recreate: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases permissions_repair gluetun_auth
+# the service's container is inspected by name and must be running and
+# carry this project's compose label (another checkout may hold the name).
+# Under Podman a recreated container loses restart on health failure, so it
+# is taken off first and set again afterwards, as `make start` does, whether
+# or not the recreate went through: a failed one leaves the old container,
+# which gets it back. SERVICE is read from the environment (make exports a
+# command line variable to its recipes), never spliced into the shell.
+RECREATE_ROUTES_DIFFER := $(strip $(filter-out $(VPN_ROUTE_FILES),$(ROUTE_FILES)) $(filter-out $(ROUTE_FILES),$(VPN_ROUTE_FILES)))
+RECREATE_COMPOSE_FILES = $(if $(filter-out file,$(origin ROUTE_FILES))$(RECREATE_ROUTES_DIFFER),$(COMPOSE_FILES),$(STOP_COMPOSE_FILES))
+LAST_VPN_ON_LIST := $(strip $(subst $(comma),$(space),$(LAST_VPN_ON)))
+RECREATE_VPN_ON_CHANGED := $(and $(filter command line,$(origin VPN_ON)),$(LAST_VPN_ON_LIST),$(strip $(filter-out $(VPN_ON_LIST),$(LAST_VPN_ON_LIST)) $(filter-out $(LAST_VPN_ON_LIST),$(VPN_ON_LIST))))
+RECREATE_STEPS := storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases permissions_repair gluetun_auth nginx_disabled_apps
+recreate:
 	@case "$$SERVICE" in \
 		'' | *[!a-z0-9_-]*) echo "Usage: make recreate SERVICE=<service> (a compose service name, such as calibre)" >&2; exit 1 ;; \
 		gluetun | vpn_mock | $(or $(VPN_PROVIDER),gluetun)) echo "ERROR: $$SERVICE is not recreated on its own: the containers that reach the VPN through it would be left without a network. Run 'make down' then 'make start' instead." >&2; exit 1 ;; \
 	esac; \
-	if ! services="$$($(COMPOSE) $(RECREATE_COMPOSE_FILES) --profile enabled config --services)"; then \
+	if [ -n "$(RECREATE_VPN_ON_CHANGED)" ]; then \
+		echo "ERROR: VPN_ON=$(VPN_ON) differs from the one the stack was started with ($(LAST_VPN_ON)), and a route change takes 'make down' then 'make start VPN_ON=$(VPN_ON)'." >&2; exit 1; \
+	fi
+	@$(MAKE) --no-print-directory $(RECREATE_STEPS)
+	@if ! services="$$($(COMPOSE) $(RECREATE_COMPOSE_FILES) --profile enabled config --services)"; then \
 		echo "ERROR: compose could not read the stack's configuration (above)." >&2; exit 1; \
 	fi; \
 	if ! printf '%s\n' "$$services" | grep -qxF -- "$$SERVICE"; then \
@@ -1049,8 +1061,8 @@ recreate: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calib
 	fi; \
 	status=0; \
 	$(COMPOSE) $(RECREATE_COMPOSE_FILES) --profile enabled up --detach --force-recreate --no-deps "$$SERVICE" || status=$$?; \
-	if [ "$$status" -eq 0 ] && [ -z "$$($(RUNTIME) ps -q --filter label=com.docker.compose.project=$(COMPOSE_PROJECT_NAME) --filter "label=com.docker.compose.service=$$SERVICE" --filter status=running 2>/dev/null)" ]; then \
-		echo "ERROR: $$SERVICE is not running after the recreate; see '$(RUNTIME) logs $(CONTAINER_PREFIX)$$SERVICE'." >&2; \
+	if [ "$$status" -eq 0 ] && [ "$$($(RUNTIME) container inspect -f '{{.State.Running}} {{index .Config.Labels "com.docker.compose.project"}}' "$(CONTAINER_PREFIX)$$SERVICE" 2>/dev/null)" != "true $(COMPOSE_PROJECT_NAME)" ]; then \
+		echo "ERROR: $(CONTAINER_PREFIX)$$SERVICE is not running after the recreate; see '$(RUNTIME) logs $(CONTAINER_PREFIX)$$SERVICE'." >&2; \
 		status=1; \
 	fi; \
 	if [ "$(RUNTIME)" != podman ]; then \
