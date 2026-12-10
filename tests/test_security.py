@@ -413,7 +413,8 @@ def test_gluetun_control_server_takes_a_key(running_containers, docker_client):
         f"{output.decode(errors='replace')}"
     )
 
-    key = (REPO_ROOT / "configs/gluetun/auth/nginx/api_key").read_text().strip()
+    auth = REPO_ROOT / env("CONFIG_FOLDER", "./configs") / "gluetun/auth"
+    key = (auth / "nginx/api_key").read_text().strip()
     exit_code, output = container.exec_run(
         ["wget", "-q", "-O", "-", "--header", f"X-API-Key: {key}", status]
     )

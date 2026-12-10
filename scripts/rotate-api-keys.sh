@@ -968,9 +968,9 @@ rotate_jellyfin() {
 CONFIG_FOLDER="$(env_value CONFIG_FOLDER)"
 readonly CONFIG_FOLDER
 readonly GLUETUN_AUTH_DIR="${CONFIG_FOLDER}/gluetun/auth"
-# The services in gluetun's network namespace: VPN_DEPENDENT_CONTAINERS in the
-# Makefile, whose heal_vpn_dependents restarts them after gluetun restarts.
-readonly GLUETUN_DEPENDENTS=(qbittorrent jdownloader2 sabnzbd)
+# Cleared when nginx would not reload, which fails gluetun's validation: its
+# /gluetun/ links still send the old key.
+GLUETUN_NGINX_RELOADED=1
 
 gluetun_healthy() {
   podman exec "$(cname gluetun)" wget -q -O /dev/null http://127.0.0.1:9999/
@@ -982,33 +982,62 @@ gluetun_key_ok() {
 }
 
 gluetun_keys_ok() {
-  gluetun_key_ok "$SUMMARY_GLUETUN_NEW" /v1/portforward &&
+  [[ "$GLUETUN_NGINX_RELOADED" -eq 1 ]] &&
+    gluetun_key_ok "$SUMMARY_GLUETUN_NEW" /v1/portforward &&
     gluetun_key_ok "$(cat "$GLUETUN_AUTH_DIR/nginx/api_key")" /v1/vpn/status
 }
 
-rotate_gluetun() {
-  local old_key dependent
-  old_key="$(cat "$GLUETUN_AUTH_DIR/qbittorrent_exporter/api_key" 2>/dev/null || true)"
-  "$SCRIPT_DIR/write-gluetun-auth.sh" --rotate "$CONFIG_FOLDER"
-  # nginx reads its new header on a reload, the exporter its key on its next
-  # scrape: both through folder mounts, so neither needs recreating.
+# nginx reads its header on a reload, the exporter its key on its next
+# scrape: both through folder mounts, so neither needs recreating.
+reload_nginx_for_gluetun() {
   if [[ "$(podman container inspect -f '{{.State.Running}}' "$(cname nginx)" 2>/dev/null)" == true ]]; then
-    podman exec "$(cname nginx)" nginx -s reload >/dev/null ||
+    if ! podman exec "$(cname nginx)" nginx -s reload >/dev/null; then
       echo "WARNING: nginx refused to reload; /gluetun/ answers 401 until it does." >&2
+      GLUETUN_NGINX_RELOADED=0
+    fi
   fi
+}
+
+# Every running container in gluetun's network namespace, found by its
+# network mode rather than listed: VPN_ON puts more apps there than the
+# download clients. They keep the namespace of the gluetun they started with,
+# so each is restarted after gluetun.
+restart_gluetun_dependents() {
+  local gluetun_id name mode
+  gluetun_id="$(podman container inspect -f '{{.Id}}' "$(cname gluetun)")"
+  for name in $(podman ps --format '{{.Names}}'); do
+    mode="$(podman container inspect -f '{{.HostConfig.NetworkMode}}' "$name" 2>/dev/null || true)"
+    if [[ "$mode" == "container:$gluetun_id" || "$mode" == "container:$(cname gluetun)" ]]; then
+      echo "[gluetun] Restarting $name, which shares its network..."
+      podman restart "$name" >/dev/null
+    fi
+  done
+}
+
+rotate_gluetun() {
+  local old_key saved
+  old_key="$(cat "$GLUETUN_AUTH_DIR/qbittorrent_exporter/api_key" 2>/dev/null || true)"
+  # The keys as they were, put back if gluetun cannot be restarted onto the
+  # new ones, since the old gluetun still holds the old keys then; the files
+  # built from them are rebuilt to match.
+  saved="$(mktemp -d)"
+  cp -pR "$GLUETUN_AUTH_DIR/." "$saved/" 2>/dev/null || true
+  "$SCRIPT_DIR/write-gluetun-auth.sh" --rotate
+  reload_nginx_for_gluetun
   echo "[gluetun] Restarting it to read the new keys; the VPN is down until it is healthy again..."
-  podman restart "$(cname gluetun)" >/dev/null
+  if ! podman restart "$(cname gluetun)" >/dev/null; then
+    cp -pR "$saved/." "$GLUETUN_AUTH_DIR/"
+    "$SCRIPT_DIR/write-gluetun-auth.sh" >/dev/null
+    reload_nginx_for_gluetun
+    echo "ERROR: gluetun would not restart, so its old keys are back in $GLUETUN_AUTH_DIR." >&2
+    exit 1
+  fi
+  rm -rf "$saved"
   if ! retry 180 gluetun_healthy; then
     echo "ERROR: gluetun did not come back healthy after its restart; see 'podman logs $(cname gluetun)'" >&2
     exit 1
   fi
-  # They still hold gluetun's old network namespace.
-  for dependent in "${GLUETUN_DEPENDENTS[@]}"; do
-    if [[ "$(podman container inspect -f '{{.State.Running}}' "$(cname "$dependent")" 2>/dev/null)" == true ]]; then
-      echo "[gluetun] Restarting $dependent, which shares its network..."
-      podman restart "$(cname "$dependent")" >/dev/null
-    fi
-  done
+  restart_gluetun_dependents
   SUMMARY_GLUETUN_OLD="$old_key"
   SUMMARY_GLUETUN_NEW="$(cat "$GLUETUN_AUTH_DIR/qbittorrent_exporter/api_key")"
 }

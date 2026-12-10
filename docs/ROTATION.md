@@ -145,9 +145,14 @@ The non-Servarr targets:
   SERVICE=gluetun`, the same thing, since gluetun has no password). The
   script writes both new keys, reloads nginx, then restarts gluetun, which
   reads its keys only when it starts: the VPN is down until gluetun is
-  healthy again, and qBittorrent, JDownloader2 and SABnzbd, which share its
-  network, are restarted after it. That is why `all` leaves it out. The
-  exporter reads its key on every scrape, so it needs nothing.
+  healthy again, and every running container that shares its network (the
+  download clients, and any app `VPN_ON` routes through it) is restarted
+  after it. That is why `all` leaves it out. The exporter reads its key on
+  every scrape, so it needs nothing. A gluetun that will not restart gets
+  its old keys back, and an nginx that will not reload fails the
+  validation. On an install whose nginx or exporter predates the keys, the
+  rotation stops before changing anything; recreate those first (see the
+  link above).
 
 Apps whose key was rewritten on disk are restarted or recreated
 automatically so they load the new key, and Homepage is restarted (it reads

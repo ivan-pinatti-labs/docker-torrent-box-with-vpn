@@ -245,14 +245,20 @@ that finds the keys already written changes nothing.
 `make rotate_api_keys SERVICE=gluetun` rotates them; see
 [docs/ROTATION.md](ROTATION.md#api-keys-rotate-api-keyssh).
 
+`config.toml` is rebuilt on every start, so roles of your own (another
+monitoring client, say) go in `configs/gluetun/auth/extra-roles.toml`, which
+it takes in as written. An auth file the script did not write is moved to
+`config.toml.bak` the first time, so nothing in it is lost.
+
 gluetun reads `config.toml` through its `configs/gluetun` mount, and only
 when it starts. On an install created before the keys existed, nginx and the
 qBittorrent exporter lack the folders they read their keys from, and
-`make start` does not recreate containers; the first `make start` after the
-update says so. Once gluetun restarts, both get 401 until they are
-recreated: the `/gluetun/` links fail and the forwarded port metric goes
-missing. Recreate the stack once with `make down` then `make start` (pass
-`VPN_ON` again if you use it).
+`make start` reuses containers rather than recreating them. Until both are
+recreated, `make start` writes the keys but not `config.toml`, so the
+control server keeps answering without a key and nothing breaks, and it
+says which to recreate. Recreate the stack once with `make down` then
+`make start` (pass `VPN_ON` again if you use it); `make update` does that on
+its own.
 
 ## References
 

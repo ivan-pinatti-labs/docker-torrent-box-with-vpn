@@ -1129,10 +1129,11 @@ podman_userns_guard:
 # The keys to gluetun's control server and the files built from them (#667):
 # gluetun's auth file, the header nginx sends and the exporter's key. A key is
 # written once, when missing; the rest is rebuilt from the keys on every start.
-# Before nginx_disabled_apps, whose reload then reads a new header. See
+# Before nginx_disabled_apps, whose reload then reads a new header. The script
+# reads CONFIG_FOLDER from .env itself, as compose does, quotes and all. See
 # scripts/write-gluetun-auth.sh.
 gluetun_auth:
-	@./scripts/write-gluetun-auth.sh "$(CONFIG_FOLDER)"
+	@RUNTIME="$(RUNTIME)" ./scripts/write-gluetun-auth.sh
 
 # nginx's list of disabled apps, for its "app is disabled" page (#415), from
 # .env's profiles. Every start target depends on it, since each one starts

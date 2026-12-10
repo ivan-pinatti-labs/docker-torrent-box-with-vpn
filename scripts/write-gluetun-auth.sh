@@ -3,7 +3,7 @@
 # Copyright 2022 Ivan Pinatti
 set -euo pipefail
 
-# Usage: ./scripts/write-gluetun-auth.sh [--rotate] <config-folder>
+# Usage: ./scripts/write-gluetun-auth.sh [--rotate]
 #
 # Keeps gluetun's control server private (#667). Without an auth file gluetun
 # serves its read routes to anyone who can reach port 8000, and warns on every
@@ -16,34 +16,72 @@ set -euo pipefail
 #   sends its key from nginx/gluetun.conf, a proxy_set_header line its
 #   /gluetun/ location includes.
 #
-# Everything lives under <config-folder>/gluetun/auth/, which gluetun sees as
-# /gluetun/auth/ (its default HTTP_CONTROL_SERVER_AUTH_CONFIG_FILEPATH is
-# /gluetun/auth/config.toml). The two api_key files are what the rest is
-# built from: each is written once with a random key when missing, or anew
-# with --rotate, and config.toml and the nginx header are rewritten from them
-# every run. gluetun reads config.toml only when it starts, so a changed one
-# takes effect at its next restart; nginx reads its header on a reload; the
-# exporter reads its key each scrape.
+# Everything lives under $CONFIG_FOLDER/gluetun/auth/ (CONFIG_FOLDER read from
+# .env the way compose reads it), which gluetun sees as /gluetun/auth/: its
+# default HTTP_CONTROL_SERVER_AUTH_CONFIG_FILEPATH is /gluetun/auth/config.toml.
+# The two api_key files are what the rest is built from: each is written once
+# with a random key when missing, or anew with --rotate, and config.toml and
+# the nginx header are rebuilt from them every run. Roles of your own go in
+# extra-roles.toml beside them, which config.toml takes in as written.
+# gluetun reads config.toml only when it starts, so a changed one takes effect
+# at its next restart; nginx reads its header on a reload; the exporter reads
+# its key each scrape.
+#
+# config.toml is held back while a client's container predates the folder it
+# reads its key from: `make start` reuses containers, so gluetun would start
+# demanding a key that client cannot send. The run says which to recreate.
 #
 # Mode 644 throughout, the same as every other secret here: rootless podman
 # maps the host user to root in the containers, and the exporter runs as
 # another user that has to read its key.
 
-rotate=0
-if [[ "${1:-}" == "--rotate" ]]; then
-  rotate=1
-  shift
-fi
-if [[ $# -ne 1 ]]; then
-  echo "Usage: $0 [--rotate] <config-folder>" >&2
-  exit 1
-fi
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly SCRIPT_DIR
+cd "$SCRIPT_DIR/.."
 
-readonly AUTH_DIR="$1/gluetun/auth"
+case "$#:${1:-}" in
+0:) rotate=0 ;;
+1:--rotate) rotate=1 ;;
+*)
+  echo "Usage: $0 [--rotate]" >&2
+  exit 1
+  ;;
+esac
+
+# shellcheck source=scripts/lib/dotenv.sh
+. scripts/lib/dotenv.sh
+CONFIG_FOLDER="$(dotenv_lookup CONFIG_FOLDER .env)"
+CONTAINER_PREFIX="$(dotenv_lookup CONTAINER_PREFIX .env)"
+readonly CONFIG_FOLDER CONTAINER_PREFIX
+readonly RUNTIME="${RUNTIME:-podman}"
+
+readonly AUTH_DIR="$CONFIG_FOLDER/gluetun/auth"
 readonly EXPORTER_KEY="$AUTH_DIR/qbittorrent_exporter/api_key"
 readonly NGINX_KEY="$AUTH_DIR/nginx/api_key"
 readonly CONFIG_TOML="$AUTH_DIR/config.toml"
+readonly EXTRA_ROLES="$AUTH_DIR/extra-roles.toml"
 readonly NGINX_HEADER="$AUTH_DIR/nginx/gluetun.conf"
+readonly MARK="# Written by scripts/write-gluetun-auth.sh"
+
+# Whether a client's container exists without the folder its key is mounted
+# from. Args: service mount_destination
+predates_its_key() {
+  local mounts format='{{range .Mounts}}{{.Destination}} {{end}}'
+  mounts="$("$RUNTIME" container inspect -f "$format" "$CONTAINER_PREFIX$1" 2>/dev/null)" || return 1
+  [[ " $mounts " != *" $2 "* ]]
+}
+
+stale=()
+if predates_its_key nginx /etc/nginx/gluetun-auth; then
+  stale+=(nginx)
+fi
+if predates_its_key qbittorrent_exporter /run/gluetun-auth; then
+  stale+=(qbittorrent_exporter)
+fi
+if [[ "$rotate" -eq 1 && ${#stale[@]} -gt 0 ]]; then
+  echo "ERROR: ${stale[*]} predates gluetun's keys and could not send a new one; recreate it first (docs/VPN_PROVIDERS.md)." >&2
+  exit 1
+fi
 
 umask 022
 mkdir -p "$AUTH_DIR/qbittorrent_exporter" "$AUTH_DIR/nginx"
@@ -57,16 +95,18 @@ new_key() {
 }
 
 # Writes <content> to <path> unless it already holds exactly that, through a
-# temporary file in the same folder, so a reader never sees half of it.
-# Prints what it wrote. Args: path content label
+# temporary file of its own in the same folder, so a reader never sees half
+# of it and two runs never share one. Prints what it wrote.
+# Args: path content label
 write_file() {
-  local path="$1" content="$2" label="$3"
+  local path="$1" content="$2" label="$3" tmp
   if [[ -f "$path" && "$(cat "$path")" == "$content" ]]; then
     return 0
   fi
-  printf '%s\n' "$content" >"$path.tmp"
-  chmod 644 "$path.tmp"
-  mv -f "$path.tmp" "$path"
+  tmp="$(mktemp "$path.XXXXXX")"
+  printf '%s\n' "$content" >"$tmp"
+  chmod 644 "$tmp"
+  mv -f "$tmp" "$path"
   echo "[gluetun] Wrote $label to $path."
 }
 
@@ -83,30 +123,36 @@ ensure_key "$NGINX_KEY" "a new key for nginx"
 exporter_key="$(tr -d '\n' <"$EXPORTER_KEY")"
 nginx_key="$(tr -d '\n' <"$NGINX_KEY")"
 
-had_config=0
-[[ ! -f "$CONFIG_TOML" ]] || had_config=1
+# The header is harmless before gluetun asks for it, so it is always written.
+header="$MARK; included by nginx's /gluetun/ location."
+header+=$'\n'"proxy_set_header X-API-Key \"$nginx_key\";"
+write_file "$NGINX_HEADER" "$header" "nginx's control server header"
 
-# One [[roles]] table of config.toml. Built a line at a time, here and below:
+if [[ ${#stale[@]} -gt 0 ]]; then
+  echo "[gluetun] Its control server does not take a key yet: ${stale[*]} was created before"
+  echo "[gluetun] it had one to send. Run 'make down' then 'make start' once (docs/VPN_PROVIDERS.md)."
+  exit 0
+fi
+
+# An auth file this script did not write is kept, not lost.
+if [[ -f "$CONFIG_TOML" && "$(head -n 1 "$CONFIG_TOML")" != "$MARK"* ]]; then
+  cp -p "$CONFIG_TOML" "$CONFIG_TOML.bak"
+  echo "[gluetun] Moved the auth file already at $CONFIG_TOML to $CONFIG_TOML.bak;"
+  echo "[gluetun] put any roles of your own in $EXTRA_ROLES (docs/VPN_PROVIDERS.md)."
+fi
+
+# One [[roles]] table of config.toml. Built a line at a time, here and above:
 # kcov never sees the later lines of a multi line string run
 # (docs/TESTING.md). Args: name routes key
 role() {
   printf '[[roles]]\nname = "%s"\nroutes = [%s]\nauth = "apikey"\napikey = "%s"' "$1" "$2" "$3"
 }
 
-config="# Written by scripts/write-gluetun-auth.sh from the api_key files beside it;"
-config+=$'\n'"# edit those, not this. Every route not named here answers 401 (#667)."
+config="$MARK from the api_key files beside it;"
+config+=$'\n'"# edit those and extra-roles.toml, not this. Every route not named here answers 401 (#667)."
 config+=$'\n\n'"$(role qbittorrent_exporter '"GET /v1/portforward"' "$exporter_key")"
 config+=$'\n\n'"$(role nginx '"GET /v1/vpn/status", "GET /v1/portforward", "GET /v1/publicip/ip"' "$nginx_key")"
-write_file "$CONFIG_TOML" "$config" "gluetun's control server roles"
-
-header="# Written by scripts/write-gluetun-auth.sh; included by nginx's /gluetun/ location."
-header+=$'\n'"proxy_set_header X-API-Key \"$nginx_key\";"
-write_file "$NGINX_HEADER" "$header" "nginx's control server header"
-
-# gluetun mounts all of <config-folder>/gluetun, so it needs only a restart;
-# nginx and the exporter mount their own folders, which a container made
-# before them lacks, and `make start` does not recreate containers.
-if [[ "$had_config" -eq 0 ]]; then
-  echo "[gluetun] Its control server takes a key from its next restart on. An install started"
-  echo "[gluetun] before this needs nginx and qbittorrent_exporter recreated once to send one (docs/VPN_PROVIDERS.md)."
+if [[ -f "$EXTRA_ROLES" ]]; then
+  config+=$'\n\n'"$(cat "$EXTRA_ROLES")"
 fi
+write_file "$CONFIG_TOML" "$config" "gluetun's control server roles"

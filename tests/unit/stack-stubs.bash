@@ -46,7 +46,8 @@ fresh_repo() {
   ln -s "$(dirname "${__script}")/lib" "${__repo}/scripts/lib"
   ln -s "$(dirname "${__script}")/live_db.py" "${__repo}/scripts/live_db.py"
   ln -s "$(dirname "${__script}")/arm-health-restart.sh" "${__repo}/scripts/arm-health-restart.sh"
-  ln -s "$(dirname "${__script}")/write-gluetun-auth.sh" "${__repo}/scripts/write-gluetun-auth.sh"
+  # Already there when it is the script under test.
+  ln -sf "$(dirname "${__script}")/write-gluetun-auth.sh" "${__repo}/scripts/write-gluetun-auth.sh"
   printf '#!/usr/bin/env bash\necho "permissions.py $*" >>"%s/log"\n' "${__state}" >"${__repo}/scripts/permissions.py"
   chmod +x "${__repo}/scripts/permissions.py"
   cat >"${__repo}/.env"

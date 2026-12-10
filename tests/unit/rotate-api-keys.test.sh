@@ -445,10 +445,20 @@ check "a failed stop ends the rotation" 125 log "podman stop --time 60 bazarr"
 check "before Bazarr's config is edited" 125 configs/bazarr/config/config/config.yaml '"apikey": "old-bazarr"' # pragma: allowlist secret
 refute "nor is Bazarr started again" log "podman start bazarr"
 
-# gluetun's control server keys (#667), only when named.
+# gluetun's control server keys (#667), only when named. Its clients were
+# created with their key folders mounted; qBittorrent shares gluetun's network
+# by its ID, Sonarr (routed by VPN_ON) by its name, and Radarr does not.
+gluetun_clients() {
+  containers gluetun nginx qbittorrent sonarr radarr
+  rule 'container inspect -f \{\{range .Mounts\}\}' 0 '/etc/nginx/gluetun-auth /run/gluetun-auth '
+  rule '^podman ps --format' 0 $'gluetun\nnginx\nqbittorrent\nsonarr\nradarr'
+  rule 'inspect -f \{\{.Id\}\} gluetun$' 0 'gluetun-id'
+  rule 'NetworkMode\}\} qbittorrent$' 0 'container:gluetun-id'
+  rule 'NetworkMode\}\} sonarr$' 0 'container:gluetun'
+  rule 'NetworkMode\}\} radarr$' 0 'bridge'
+}
 deployment
-containers gluetun nginx qbittorrent sabnzbd
-stopped sabnzbd
+gluetun_clients
 put configs/gluetun/auth/qbittorrent_exporter/api_key old-gluetun
 run all
 refute "all leaves gluetun's keys alone" log "podman restart gluetun"
@@ -457,10 +467,11 @@ run gluetun
 exporter="$(cat "${__repo}/configs/gluetun/auth/qbittorrent_exporter/api_key")"
 nginx="$(cat "${__repo}/configs/gluetun/auth/nginx/api_key")"
 check "gluetun rotates when named" 0 out "$(row gluetun old- "${exporter:0:4}")" "$(ok gluetun)"
-check "gluetun restarts to read the new roles, and its running dependents with it" 0 log \
-  "podman exec nginx nginx -s reload" "podman restart gluetun" "podman restart qbittorrent"
-refute "a stopped dependent stays stopped" log "podman restart sabnzbd"
-refute "a missing one is left alone" log "podman restart jdownloader2"
+check "gluetun restarts to read the new roles, and everything in its network with it" 0 log \
+  "podman exec nginx nginx -s reload" "podman restart gluetun" \
+  "podman restart qbittorrent" "podman restart sonarr"
+refute "a container on its own network is left alone" log "podman restart radarr"
+refute "and so is gluetun's own" log "podman restart nginx"
 check "both new keys are tried against gluetun" 0 log \
   "podman exec gluetun wget -q -O /dev/null --header X-API-Key: ${exporter} http://127.0.0.1:8000/v1/portforward" \
   "podman exec gluetun wget -q -O /dev/null --header X-API-Key: ${nginx} http://127.0.0.1:8000/v1/vpn/status"
@@ -480,15 +491,43 @@ check "a gluetun that stays unhealthy fails the run" 1 err \
   "ERROR: gluetun did not come back healthy after its restart; see 'podman logs gluetun'"
 refute "no nginx, no reload" log "nginx -s reload"
 
-# nginx refusing to reload, and keys gluetun does not take.
+# An nginx that will not reload fails validation, though gluetun takes the keys.
 deployment
-containers gluetun nginx
+gluetun_clients
 rule 'nginx -s reload$' 1 ""
-rule 'X-API-Key' 1 ""
 run gluetun
-check "an nginx that will not reload is a warning" 1 err \
+check "an nginx that will not reload fails validation" 1 err \
   "WARNING: nginx refused to reload; /gluetun/ answers 401 until it does." \
   "ERROR: validation failed for: gluetun"
+
+deployment
+gluetun_clients
+rule 'X-API-Key' 1 ""
+run gluetun
+check "keys gluetun does not take fail validation" 1 err "ERROR: validation failed for: gluetun"
+
+# A gluetun that will not restart keeps its old keys, so its clients do too.
+deployment
+gluetun_clients
+put configs/gluetun/auth/qbittorrent_exporter/api_key old-gluetun
+put configs/gluetun/auth/nginx/api_key old-nginx
+rule '^podman restart gluetun$' 125 ""
+run gluetun
+check "a gluetun that will not restart gets its old keys back" 1 err \
+  "ERROR: gluetun would not restart, so its old keys are back in ./configs/gluetun/auth."
+check "the exporter's" 1 configs/gluetun/auth/qbittorrent_exporter/api_key old-gluetun
+check "and nginx's, which it reloads again" 1 configs/gluetun/auth/nginx/gluetun.conf '"old-nginx"'
+if [[ "$(grep -c 'nginx -s reload' "${__state}/log")" -ne 2 ]]; then
+  fail "nginx reloads onto the new header, then back onto the old one"
+fi
+
+# A client made before its key folder: nothing is rotated.
+deployment
+containers gluetun nginx
+run gluetun
+check "a client without its key folder stops the rotation" 1 err \
+  "ERROR: nginx predates gluetun's keys and could not send a new one; recreate it first"
+refute "before gluetun restarts" log "podman restart gluetun"
 
 deployment
 sed -i 's/^GLUETUN_PROFILE=enabled$/GLUETUN_PROFILE=disabled/' "${__repo}/.env"
