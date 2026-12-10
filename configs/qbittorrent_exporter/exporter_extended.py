@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass, field
 from enum import StrEnum, auto
 from typing import Any, Iterable
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from prometheus_client import start_http_server
 from prometheus_client.core import REGISTRY, CounterMetricFamily, GaugeMetricFamily
@@ -250,8 +250,14 @@ class QbittorrentMetricsCollector:
         url = self.config["gluetun_control_url"]
         if not url:
             return []
+        # The control server takes a key (#667). Read on every scrape, not
+        # once at start, so a rotated one is used without recreating this
+        # container: FILE__GLUETUN_CONTROL_API_KEY names a file in a bind
+        # mounted folder, which shows the new file as soon as it is written.
+        key = _get_config_value("GLUETUN_CONTROL_API_KEY")
+        request = Request(url, headers={"X-API-Key": key} if key else {})
         try:
-            with urlopen(url, timeout=2) as response:
+            with urlopen(request, timeout=2) as response:
                 ports = json.load(response).get("ports") or []
         except Exception as e:
             logger.error("Couldn't get gluetun's forwarded port: %s", e)

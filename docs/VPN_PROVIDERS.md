@@ -165,6 +165,8 @@ in `configs/gluetun/.env`.
 | `https://localhost/gluetun/v1/portforward` | Current forwarded port      |
 | `https://localhost/gluetun/v1/publicip/ip` | Exit IP address and country |
 
+See [Control server keys](#control-server-keys) for how nginx reaches them.
+
 ## AirVPN
 
 Generate WireGuard credentials and reserve a forwarded port in the AirVPN client area:
@@ -223,6 +225,34 @@ FIREWALL_VPN_INPUT_PORTS=<torguard-forwarded-port>
 Request the forwarded port in TorGuard's member area and set qBittorrent's listen port to
 that same value. For TorGuard WireGuard, use Gluetun's `custom` provider with a generated
 WireGuard config.
+
+## Control server keys
+
+Every route of gluetun's control server takes a key, whatever the provider
+(#667). Without one, gluetun serves its read routes (VPN status, forwarded
+port, exit IP) to any container on the services network, and warns on every
+call that this default goes away. `make start` runs
+`scripts/write-gluetun-auth.sh`, which writes under `configs/gluetun/auth/`:
+
+- `qbittorrent_exporter/api_key` and `nginx/api_key`, one key per client;
+- `config.toml`, gluetun's roles: the exporter may read the forwarded port
+  only, nginx the three status endpoints above, and every other route
+  answers 401;
+- `nginx/gluetun.conf`, the header nginx sends with nginx's key.
+
+The browser links keep working without a key: nginx adds its own. A start
+that finds the keys already written changes nothing.
+`make rotate_api_keys SERVICE=gluetun` rotates them; see
+[docs/ROTATION.md](ROTATION.md#api-keys-rotate-api-keyssh).
+
+gluetun reads `config.toml` through its `configs/gluetun` mount, and only
+when it starts. On an install created before the keys existed, nginx and the
+qBittorrent exporter lack the folders they read their keys from, and
+`make start` does not recreate containers; the first `make start` after the
+update says so. Once gluetun restarts, both get 401 until they are
+recreated: the `/gluetun/` links fail and the forwarded port metric goes
+missing. Recreate the stack once with `make down` then `make start` (pass
+`VPN_ON` again if you use it).
 
 ## References
 

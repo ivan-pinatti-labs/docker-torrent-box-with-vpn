@@ -62,10 +62,11 @@ restarting, or that cgroup cannot be read), the rule uses the total usage instea
 working with `podman_exporter` alone.
 
 qBittorrent Port Mismatch compares `qbittorrent_listen_port` with `gluetun_forwarded_port`,
-which the qBittorrent exporter reads from gluetun's control server (`GET /v1/portforward`, in
-gluetun's built-in public role). It catches a listen port that never followed the forwarded
-one, which neither qBittorrent Firewalled nor Gluetun NAT PMP Port Lost sees: qBittorrent stays
-connected and not firewalled, only slower (#419). A port of 0 on either side is ignored and no
+which the qBittorrent exporter reads from gluetun's control server (`GET /v1/portforward`, with
+a key of its own; see [docs/VPN_PROVIDERS.md](../VPN_PROVIDERS.md#control-server-keys)). It
+catches a listen port that never followed the forwarded one, which neither qBittorrent
+Firewalled nor Gluetun NAT PMP Port Lost sees: qBittorrent stays connected and not firewalled,
+only slower (#419). A port of 0 on either side is ignored and no
 data is OK, since qBittorrent Down and a VPN without port forwarding are not mismatches. The
 listen port only counts once qBittorrent answers, and `scripts/qbittorrent-port-forward.sh`
 retries every 10 seconds, so a start that is not faulty clears the mismatch within seconds; the

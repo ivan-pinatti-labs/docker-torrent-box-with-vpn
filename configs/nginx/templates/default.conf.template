@@ -520,6 +520,9 @@ server {
     }
     rewrite                     ^/gluetun/(.*) /$1 break;
     proxy_pass                  $gluetun_upstream;
+    # gluetun answers 401 without a key (#667); scripts/write-gluetun-auth.sh
+    # writes nginx's. A glob, so nginx still starts before the file exists.
+    include                     /etc/nginx/gluetun-auth/*.conf;
     proxy_redirect              off;
     proxy_http_version          1.1;
     proxy_set_header            Host $host;

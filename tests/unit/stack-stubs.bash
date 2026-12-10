@@ -10,7 +10,7 @@
 # configs/ and databases it reads and writes are the test's own, and so is
 # scripts/permissions.py, a stub. scripts/live_db.py, which the scripts read
 # databases through, is the real one, linked in the same way, and so is
-# scripts/arm-health-restart.sh. podman, podman-compose, jq, yq, xmlstarlet,
+# scripts/arm-health-restart.sh and scripts/write-gluetun-auth.sh. podman, podman-compose, jq, yq, xmlstarlet,
 # openssl and timeout are tests/unit/stack-stub.py, first on PATH; see its
 # docstring for how it answers. sleep is a shell function exported into the
 # script, which advances $SECONDS instead of waiting, so every retry loop
@@ -46,6 +46,7 @@ fresh_repo() {
   ln -s "$(dirname "${__script}")/lib" "${__repo}/scripts/lib"
   ln -s "$(dirname "${__script}")/live_db.py" "${__repo}/scripts/live_db.py"
   ln -s "$(dirname "${__script}")/arm-health-restart.sh" "${__repo}/scripts/arm-health-restart.sh"
+  ln -s "$(dirname "${__script}")/write-gluetun-auth.sh" "${__repo}/scripts/write-gluetun-auth.sh"
   printf '#!/usr/bin/env bash\necho "permissions.py $*" >>"%s/log"\n' "${__state}" >"${__repo}/scripts/permissions.py"
   chmod +x "${__repo}/scripts/permissions.py"
   cat >"${__repo}/.env"

@@ -81,6 +81,8 @@ NZBHYDRA2_PROFILE=enabled
 JELLYFIN_PROFILE=enabled
 CLEANUPARR_PROFILE=enabled
 CLEANUPARR_HTTP_PORT=11011
+CONFIG_FOLDER=./configs
+GLUETUN_PROFILE=enabled
 EOF
   containers sonarr radarr lidarr whisparr prowlarr bazarr lazylibrarian mylar nzbhydra2 jellyfin homepage cleanuparr
   arr_xml sonarr False 8989 9898 ""
@@ -442,5 +444,55 @@ run bazarr
 check "a failed stop ends the rotation" 125 log "podman stop --time 60 bazarr"
 check "before Bazarr's config is edited" 125 configs/bazarr/config/config/config.yaml '"apikey": "old-bazarr"' # pragma: allowlist secret
 refute "nor is Bazarr started again" log "podman start bazarr"
+
+# gluetun's control server keys (#667), only when named.
+deployment
+containers gluetun nginx qbittorrent sabnzbd
+stopped sabnzbd
+put configs/gluetun/auth/qbittorrent_exporter/api_key old-gluetun
+run all
+refute "all leaves gluetun's keys alone" log "podman restart gluetun"
+
+run gluetun
+exporter="$(cat "${__repo}/configs/gluetun/auth/qbittorrent_exporter/api_key")"
+nginx="$(cat "${__repo}/configs/gluetun/auth/nginx/api_key")"
+check "gluetun rotates when named" 0 out "$(row gluetun old- "${exporter:0:4}")" "$(ok gluetun)"
+check "gluetun restarts to read the new roles, and its running dependents with it" 0 log \
+  "podman exec nginx nginx -s reload" "podman restart gluetun" "podman restart qbittorrent"
+refute "a stopped dependent stays stopped" log "podman restart sabnzbd"
+refute "a missing one is left alone" log "podman restart jdownloader2"
+check "both new keys are tried against gluetun" 0 log \
+  "podman exec gluetun wget -q -O /dev/null --header X-API-Key: ${exporter} http://127.0.0.1:8000/v1/portforward" \
+  "podman exec gluetun wget -q -O /dev/null --header X-API-Key: ${nginx} http://127.0.0.1:8000/v1/vpn/status"
+check "nginx sends the new key" 0 configs/gluetun/auth/nginx/gluetun.conf "\"${nginx}\""
+reload_line="$(grep -n 'nginx -s reload' "${__state}/log" | cut -d: -f1)"
+restart_line="$(grep -n 'podman restart gluetun' "${__state}/log" | cut -d: -f1)"
+if [[ -z "${reload_line}" || -z "${restart_line}" || "${reload_line}" -gt "${restart_line}" ]]; then
+  fail "nginx takes the new header before gluetun restarts"
+fi
+
+# No nginx running, no key before, and a gluetun that does not come back.
+deployment
+containers gluetun
+rule 'wget -q -O /dev/null http://127.0.0.1:9999/$' 1 ""
+run gluetun
+check "a gluetun that stays unhealthy fails the run" 1 err \
+  "ERROR: gluetun did not come back healthy after its restart; see 'podman logs gluetun'"
+refute "no nginx, no reload" log "nginx -s reload"
+
+# nginx refusing to reload, and keys gluetun does not take.
+deployment
+containers gluetun nginx
+rule 'nginx -s reload$' 1 ""
+rule 'X-API-Key' 1 ""
+run gluetun
+check "an nginx that will not reload is a warning" 1 err \
+  "WARNING: nginx refused to reload; /gluetun/ answers 401 until it does." \
+  "ERROR: validation failed for: gluetun"
+
+deployment
+sed -i 's/^GLUETUN_PROFILE=enabled$/GLUETUN_PROFILE=disabled/' "${__repo}/.env"
+run gluetun
+check "a disabled gluetun cannot be named" 1 err "ERROR: GLUETUN_PROFILE is disabled in .env; not rotating gluetun"
 
 finish

@@ -4,10 +4,12 @@ import shutil
 import subprocess
 
 import pytest
+import requests
 
 from conftest import (
     REPO_ROOT,
     SERVICES,
+    base_url,
     env,
     fresh_container,
     is_enabled,
@@ -386,6 +388,46 @@ def test_vpn_namespace_has_no_global_ipv6_address(running_containers, docker_cli
     assert not global_addresses, (
         "gluetun's namespace holds a routable IPv6 address, so the download "
         f"clients sharing it are reachable over IPv6: {global_addresses}"
+    )
+
+
+def test_gluetun_control_server_takes_a_key(running_containers, docker_client):
+    """gluetun's control server answers only a role's key, and nginx sends one.
+
+    Without the auth file `make start` writes (#667), anything on the services
+    network could read gluetun's routes on port 8000. A request without a key
+    gets 401; one with nginx's key, and the browser's /gluetun/ link, get the
+    status.
+    """
+    service_name = env("VPN_PROVIDER", "gluetun")
+    vpn_profile = f"{service_name.upper()}_PROFILE"
+    if env(vpn_profile, "disabled").lower() != "enabled":
+        pytest.skip(f"{vpn_profile} is not enabled")
+    skip_if_not_running(service_name, running_containers)
+    container = fresh_container(docker_client, service_name)
+    status = "http://127.0.0.1:8000/v1/vpn/status"
+
+    exit_code, output = container.exec_run(["wget", "-q", "-O", "-", status])
+    assert exit_code != 0 and b"401" in output, (
+        "gluetun's control server answered without a key: "
+        f"{output.decode(errors='replace')}"
+    )
+
+    key = (REPO_ROOT / "configs/gluetun/auth/nginx/api_key").read_text().strip()
+    exit_code, output = container.exec_run(
+        ["wget", "-q", "-O", "-", "--header", f"X-API-Key: {key}", status]
+    )
+    assert exit_code == 0, (
+        f"gluetun refused nginx's key: {output.decode(errors='replace')}"
+    )
+
+    # nginx is not a SERVICES entry, so is_enabled() cannot see its profile.
+    if env("NGINX_PROFILE", "disabled").lower() != "enabled":
+        return
+    skip_if_not_running("nginx", running_containers)
+    resp = requests.get(base_url() + "/gluetun/v1/vpn/status", verify=False, timeout=10)
+    assert resp.status_code == 200, (
+        f"/gluetun/v1/vpn/status through nginx returned {resp.status_code}"
     )
 
 

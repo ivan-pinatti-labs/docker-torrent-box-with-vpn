@@ -1,4 +1,5 @@
-"""exporter_extended.py's log formatter import on both exporter images.
+"""exporter_extended.py's log formatter import on both exporter images, and
+the key its gluetun request sends.
 
 The script runs on the exporter image's own Python, not this repository's, so
 its third-party imports are stubbed here. The exporter image v1.8.0 ships
@@ -9,6 +10,7 @@ pythonjsonlogger.json, and it mounts the same script (#472).
 """
 
 import importlib.util
+import io
 import logging
 import sys
 import types
@@ -101,3 +103,49 @@ def test_v1_6_0_falls_back_to_jsonlogger(exporter_deps):
     module = _load()
     assert module.JsonFormatter is OldFormatter
     assert isinstance(_formatter_main_builds(module, exporter_deps), OldFormatter)
+
+
+def _forwarded_port_request(module, monkeypatch):
+    """The request one scrape sends gluetun, and the metrics it reports."""
+    sent = []
+
+    class Response(io.BytesIO):
+        def __init__(self):
+            super().__init__(b'{"ports": [51413]}')
+
+    def fake_urlopen(request, timeout):
+        sent.append(request)
+        return Response()
+
+    monkeypatch.setattr(module, "urlopen", fake_urlopen)
+    collector = object.__new__(module.QbittorrentMetricsCollector)
+    collector.config = {"gluetun_control_url": "http://gluetun:8000/v1/portforward"}
+    metrics = collector._get_forwarded_port_metrics()
+    (request,) = sent
+    return request, metrics
+
+
+def test_forwarded_port_request_sends_the_key_from_its_file(exporter_deps, tmp_path):
+    # gluetun's control server takes a key (#667), read from the file each
+    # scrape, so a rotated key is sent without restarting the exporter.
+    _stub(exporter_deps, "pythonjsonlogger.json", JsonFormatter=NewFormatter)
+    module = _load()
+    key_file = tmp_path / "api_key"
+    key_file.write_text("first\n")
+    exporter_deps.setenv("FILE__GLUETUN_CONTROL_API_KEY", str(key_file))
+    request, metrics = _forwarded_port_request(module, exporter_deps)
+    assert request.get_header("X-api-key") == "first"
+    assert [m.value for m in metrics] == [51413]
+    key_file.write_text("rotated\n")
+    request, _ = _forwarded_port_request(module, exporter_deps)
+    assert request.get_header("X-api-key") == "rotated"
+
+
+def test_forwarded_port_request_without_a_key_sends_no_header(exporter_deps):
+    _stub(exporter_deps, "pythonjsonlogger.json", JsonFormatter=NewFormatter)
+    module = _load()
+    exporter_deps.delenv("FILE__GLUETUN_CONTROL_API_KEY", raising=False)
+    exporter_deps.delenv("GLUETUN_CONTROL_API_KEY", raising=False)
+    request, metrics = _forwarded_port_request(module, exporter_deps)
+    assert not request.has_header("X-api-key")
+    assert [m.value for m in metrics] == [51413]

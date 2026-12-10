@@ -72,6 +72,10 @@ run sabnzbd
 check "sabnzbd gets password rotation only" \
   "rotate-passwords sabnzbd in ${__scratch}"
 
+run gluetun
+check "gluetun gets API key rotation only" \
+  "rotate-api-keys gluetun in ${__scratch}"
+
 if [[ "${__failures}" -gt 0 ]]; then
   echo "${__failures} failed" >&2
   exit 1
