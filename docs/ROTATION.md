@@ -212,14 +212,18 @@ alphabetical by service.
   lock after a stop/start or recreate cycle; validation gives it a normal
   boot window, then self-heals once by running `podman exec calibre s6-svc
   -r /run/service/svc-de` before giving it a second window, so an operator
-  does not need to notice and run that command by hand. Validating the
-  desktop GUI login is what actually confirms the password rotated
-  correctly; the content server's own AJAX API
-  (`CALIBRE_GUI_WEB_HTTP_PORT`, default 8081) is checked separately and
-  only informationally. (An earlier note here said that port collides with
-  Selkies' desktop streaming server inside the image. Measured on the
-  pinned Calibre 9.17.0, Selkies listens on 8082 and nginx serves the
-  desktop on 8080 and 8181, so nothing else holds 8081.)
+  does not need to notice and run that command by hand. Once the desktop
+  GUI login takes the new password, the content server's own AJAX API
+  (`CALIBRE_GUI_WEB_HTTP_PORT`, default 8081, under the `url_prefix` its
+  `server-config.txt` sets) is asked for it too, as its own user. The
+  desktop page is served apart from the calibre program, so a content
+  server that does not answer within 60 seconds gets the same one restart
+  of the desktop service, if the desktop did not already need it; a
+  refusal or no answer after that fails Calibre: that server is what
+  LazyLibrarian and `cron_calibre_checker` reach (#621). It is skipped
+  when the GUI does not start the server with itself (`autolaunch_server`
+  in `gui.py.json`, the same test as the container's health check), and
+  when its user took no new password.
 - **Calibre-Web**: writes a new password hash for the `admin` user (the
   image's own hardcoded default, not this project's usual per-app
   placeholder) directly to `app.db` (no API exists) and updates the shared

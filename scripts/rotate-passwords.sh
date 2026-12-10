@@ -132,6 +132,10 @@ readonly CALIBREWEB_DEFAULT_USER="admin"
 # `secrets:` by homepage. See docs/COMPOSE_CONVENTIONS.md.
 readonly CALIBREWEB_PASSWORD_SECRET="configs/calibre-web/secrets/password.txt" # pragma: allowlist secret
 readonly CALIBRE_USERS_DB="configs/calibre/config/.config/calibre/server-users.sqlite"
+# The content server's settings (port, url_prefix), and the GUI's, whose
+# autolaunch_server says whether the GUI starts that server with itself.
+readonly CALIBRE_SERVER_CONFIG="configs/calibre/config/.config/calibre/server-config.txt"
+readonly CALIBRE_GUI_CONFIG="configs/calibre/config/.config/calibre/gui.py.json"
 readonly CALIBRE_USER="calibre"
 # Single source of truth for the desktop GUI's password, consumed via
 # compose `secrets:` by calibre itself. See docs/COMPOSE_CONVENTIONS.md.
@@ -485,6 +489,8 @@ SUMMARY_BAZARR_USER=""
 SUMMARY_BAZARR_NEW=""
 SUMMARY_CALIBRE_USER=""
 SUMMARY_CALIBRE_NEW=""
+# 1 once the content server's own user took the new password.
+CALIBRE_SERVER_ROTATED=0
 SUMMARY_CALIBRE_WEB_USER=""
 SUMMARY_CALIBRE_WEB_NEW=""
 SUMMARY_CLEANUPARR_USER=""
@@ -654,6 +660,7 @@ rotate_calibre() {
   host_writable_db "$CALIBRE_USERS_DB"
   if write_calibre_server_password "$new_password"; then
     echo "[Calibre] Wrote new password for content server user '${CALIBRE_USER}' to server-users.sqlite."
+    CALIBRE_SERVER_ROTATED=1
   else
     echo "[Calibre] No content server user '${CALIBRE_USER}' in server-users.sqlite yet, skipping."
     echo "[Calibre] Start Calibre's content server and create that user first, then re-run"
@@ -1816,20 +1823,47 @@ bazarr_login_ok() {
 # (basic auth over HTTPS with a self-signed certificate).
 calibre_login_ok() {
   local code
-  code=$(container_curl calibre -sk -o /dev/null -w '%{http_code}' -u "${CALIBRE_USER}:$1" "https://127.0.0.1:${CALIBRE_DESKTOP_HTTPS_PORT}/")
+  # --max-time: a desktop that takes the connection and never answers would
+  # otherwise hold the validation, and the whole run waiting on it, forever.
+  code=$(container_curl calibre -sk -o /dev/null -w '%{http_code}' --max-time 10 -u "${CALIBRE_USER}:$1" "https://127.0.0.1:${CALIBRE_DESKTOP_HTTPS_PORT}/")
   [[ "$code" == "200" ]]
 }
 
-# CALIBRE_GUI_WEB_HTTP_PORT (the content server) defaults to the same port
-# (8081) as Selkies' own desktop-streaming data websocket inside the image,
-# and the content server only starts once the desktop GUI is up, so this
-# is checked separately, informationally, and never fails the rotation:
-# it's a pre-existing port collision in the image unrelated to whether the
-# password was rotated correctly (which the desktop GUI check above
-# already confirms).
+# The URL prefix the content server answers under, from its own
+# server-config.txt (/calibre_content as seeded since #621; none on an older
+# install until the operator adds it, docs/CALIBRE.md): the last one set, with
+# one leading slash and none trailing, as Calibre itself takes it.
+calibre_url_prefix() {
+  awk '$1 == "url_prefix" { p = $2 }
+    END { sub(/\r$/, "", p); sub(/\/+$/, "", p); if (p != "" && p !~ /^\//) p = "/" p; print p }' \
+    "$CALIBRE_SERVER_CONFIG" 2>/dev/null || true
+}
+
+# Restarts Calibre's desktop service, and the calibre program with it.
+# Args: why
+restart_calibre_desktop() {
+  echo "[Calibre] $1; restarting the desktop service..."
+  podman exec "$(cname calibre)" s6-svc -r /run/service/svc-de >/dev/null 2>&1 || true
+}
+
+# Whether the GUI starts the content server with itself, the same test the
+# container's health check makes (docker-compose-media-library.yml).
+calibre_serves_content() {
+  grep -Eq '"autolaunch_server"[[:space:]]*:[[:space:]]*true' "$CALIBRE_GUI_CONFIG" 2>/dev/null
+}
+
+# The content server (CALIBRE_GUI_WEB_HTTP_PORT) as its own user. It starts
+# only once the desktop GUI is up. --anyauth: over plain HTTP Calibre asks
+# for digest authentication, which a bare -u (basic) never passes.
+# --max-time: a listener that takes the connection and never answers would
+# otherwise hold retry's window open; retry counts its sleeps, not this, so a
+# stalled server at most doubles the window. --noproxy: podman can hand the host's
+# proxy variables to the container, and a proxy's answer for loopback is no
+# answer from Calibre (the health check does the same).
 calibre_content_server_ok() {
-  local code
-  code=$(container_curl calibre -s -o /dev/null -w '%{http_code}' -u "${CALIBRE_USER}:$1" "http://127.0.0.1:${CALIBRE_GUI_WEB_HTTP_PORT}/ajax/library-info")
+  local code url
+  url="http://127.0.0.1:${CALIBRE_GUI_WEB_HTTP_PORT}$(calibre_url_prefix)/ajax/library-info"
+  code=$(container_curl calibre -s -o /dev/null -w '%{http_code}' --anyauth --max-time 5 --noproxy '*' -u "${CALIBRE_USER}:$1" "$url")
   [[ "$code" == "200" ]]
 }
 
@@ -1979,25 +2013,38 @@ validate() {
 # recreate cycle. Give it a normal boot window first, then self-heal once by
 # restarting the desktop service before giving it a second window, instead of
 # requiring an operator to notice and run the recovery command by hand.
+#
+# The content server is checked once the desktop answers, and fails Calibre
+# when the GUI starts it with itself (autolaunch_server): that is the server
+# LazyLibrarian and cron_calibre_checker reach (#621). Skipped when the
+# GUI does not start it, or when its user took no new password. The desktop
+# page comes from processes of its own and can answer while the calibre
+# program is the one wedged, so a content server that does not answer gets
+# the same one restart, unless the desktop already had it.
 validate_calibre() {
   local password="$1"
-  local status=0
-  if retry 90 "[Calibre]" calibre_login_ok "$password"; then
-    printf "%-14s  OK\n" "calibre"
-    retry 60 "[Calibre]" calibre_content_server_ok "$password" ||
-      echo "[Calibre] Content server not reachable on port ${CALIBRE_GUI_WEB_HTTP_PORT} (pre-existing image issue, see docs/ROTATION.md); desktop GUI login already confirmed the password rotated correctly."
-    echo "$status" >"$VALIDATE_TMPDIR/calibre.result"
-    return
+  local status=0 restarted=0
+  if ! retry 90 "[Calibre]" calibre_login_ok "$password"; then
+    restart_calibre_desktop "Not responding after 90s"
+    restarted=1
+    retry 420 "[Calibre]" calibre_login_ok "$password" || status=1
   fi
-  echo "[Calibre] Not responding after 90s; restarting the desktop service..."
-  podman exec "$(cname calibre)" s6-svc -r /run/service/svc-de >/dev/null 2>&1 || true
-  if retry 420 "[Calibre]" calibre_login_ok "$password"; then
+  if [[ "$status" -eq 0 ]] && calibre_serves_content && [[ "$CALIBRE_SERVER_ROTATED" -eq 1 ]] &&
+    ! retry 60 "[Calibre]" calibre_content_server_ok "$password"; then
+    status=1
+    if [[ "$restarted" -eq 0 ]]; then
+      restart_calibre_desktop "Content server not answering after 60s"
+      # The restart took the desktop down too: its login is checked again.
+      retry 420 "[Calibre]" calibre_content_server_ok "$password" && retry 420 "[Calibre]" calibre_login_ok "$password" && status=0
+    fi
+    if [[ "$status" -eq 1 ]]; then
+      echo "[Calibre] Content server at http://127.0.0.1:${CALIBRE_GUI_WEB_HTTP_PORT}$(calibre_url_prefix)/ refused the new password or did not answer (docs/CALIBRE.md)."
+    fi
+  fi
+  if [[ "$status" -eq 0 ]]; then
     printf "%-14s  OK\n" "calibre"
-    retry 60 "[Calibre]" calibre_content_server_ok "$password" ||
-      echo "[Calibre] Content server not reachable on port ${CALIBRE_GUI_WEB_HTTP_PORT} (pre-existing image issue, see docs/ROTATION.md); desktop GUI login already confirmed the password rotated correctly."
   else
     printf "%-14s  FAILED\n" "calibre"
-    status=1
   fi
   echo "$status" >"$VALIDATE_TMPDIR/calibre.result"
 }

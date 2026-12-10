@@ -185,7 +185,8 @@ services:
       media:
         aliases: [calibre-https]
       # Expose content server (port 8081) to the apps network so
-      # LazyLibrarian can reach it at http://calibre-http:8081.
+      # LazyLibrarian and cron_calibre_checker can reach it at
+      # http://calibre-http:8081/calibre_content (its url_prefix, #621).
       apps:
         aliases: [calibre-http]
       services: {}
@@ -239,7 +240,9 @@ services:
       # Preferences > Sharing over the net > Run server automatically writes:
       # server-config.txt is seeded on every install (`make bootstrap`), so it
       # says nothing about whether the server runs; an install with the server
-      # off is judged on the desktop page alone.
+      # off is judged on the desktop page alone. The content server is probed
+      # at / even with its url_prefix set: any answer there, a 404 included,
+      # proves it is alive, as the 401 does above.
       #
       # --noproxy: podman can hand the host's proxy variables to a container,
       # and a proxy's own 403 or 502 for a dead loopback port would count as

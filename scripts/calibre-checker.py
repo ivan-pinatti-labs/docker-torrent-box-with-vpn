@@ -21,7 +21,7 @@ after CALIBRE_CHECK_RETRY_SECONDS rather than a whole interval later, and
 leaves the last count in place with calibre_checker_last_run_success at 0.
 
 Settings, from the environment:
-    CALIBRE_CHECK_URL              the content server (http://calibre-http:8081)
+    CALIBRE_CHECK_URL              the content server (http://calibre-http:8081/calibre_content)
     CALIBRE_CHECK_USER             its user (calibre, as wire-connections.sh makes)
     CALIBRE_CHECK_PASSWORD_FILE    that user's password (/run/secrets/calibre_password)
     CALIBRE_CHECK_INTERVAL_SECONDS between checks (604800, a week)
@@ -302,7 +302,7 @@ def main(env: dict[str, str] | None = None, stop: Stop | None = None) -> int:
     interval = max(60, int(env.get("CALIBRE_CHECK_INTERVAL_SECONDS") or 604800))
     retry = max(10, int(env.get("CALIBRE_CHECK_RETRY_SECONDS") or 300))
     password_file = Path(env.get("CALIBRE_CHECK_PASSWORD_FILE") or "/run/secrets/calibre_password")
-    url = env.get("CALIBRE_CHECK_URL") or "http://calibre-http:8081"
+    url = env.get("CALIBRE_CHECK_URL") or "http://calibre-http:8081/calibre_content"
     user = env.get("CALIBRE_CHECK_USER") or "calibre"
     # A missing secret is a setup mistake: say so at once rather than as a
     # check that fails every few minutes.

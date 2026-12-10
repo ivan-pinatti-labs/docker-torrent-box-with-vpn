@@ -66,6 +66,24 @@ def read_secret(owner: str, name: str):
     return path.read_text().strip() if path.exists() else None
 
 
+def calibre_content_url(path: str) -> str:
+    """`path` on Calibre's content server, from inside its container: on
+    CALIBRE_GUI_WEB_HTTP_PORT, under the url_prefix its live server-config.txt
+    sets (/calibre_content since #621), read as scripts/rotate-passwords.sh
+    reads it."""
+    config = REPO_ROOT / "configs/calibre/config/.config/calibre/server-config.txt"
+    prefix = ""
+    if config.exists():
+        for line in config.read_text().splitlines():
+            fields = line.split()
+            if len(fields) >= 2 and fields[0] == "url_prefix":
+                prefix = fields[1].rstrip("/")
+    if prefix and not prefix.startswith("/"):
+        prefix = "/" + prefix
+    port = int(ENV.get("CALIBRE_GUI_WEB_HTTP_PORT", "8081"))
+    return f"http://127.0.0.1:{port}{prefix}{path}"
+
+
 # Service registry: each entry drives parametrize across all test layers.
 # api_key_source:
 # ("xml", rel_path, tag) | ("yaml", rel_path, *keys) |
