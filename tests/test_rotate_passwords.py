@@ -135,16 +135,81 @@ def _qbt_api_ok() -> bool:
     return status in (200, 403)
 
 
+def _qbt_password_hash_in(conf_text: str) -> str:
+    """Return the WebUI password hash in qBittorrent.conf's text, or "".
+
+    qBittorrent 5.3 moved the WebUI settings out of [Preferences], where the
+    hash was WebUI\\Password_PBKDF2, into a [WebUI] section of their own,
+    where it is Password_PBKDF2: measured on the pinned 5.3.0 image, which
+    rewrites a config in the old layout into the new one on its first stop.
+    Both are read, so a config written by either version works, and the
+    [WebUI] one wins when both are there, since that is the one 5.3 reads.
+    A key given twice takes its last value, as Qt does, and an empty byte
+    array is no hash, the same as a missing key.
+    """
+    wanted = {"Preferences": "WebUI\\Password_PBKDF2", "WebUI": "Password_PBKDF2"}
+    found = {}
+    section = ""
+    for line in conf_text.splitlines():
+        line = line.strip()
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1]
+            continue
+        key, sep, value = line.partition("=")
+        if sep and section in wanted and key.strip() == wanted[section]:
+            found[section] = value.strip()  # the last one wins, as in Qt
+    stored = found.get("WebUI", found.get("Preferences", ""))
+    return "" if stored.strip('"').strip() in ("", "@ByteArray()") else stored
+
+
+def test_qbt_password_hash_is_read_from_either_layout():
+    """The hash is found in the 5.3 [WebUI] layout and the older one.
+
+    Reading only the older key made both hashes in the rotation test empty
+    once qBittorrent 5.3 rewrote the file, so the test failed on '' != ''
+    while saying nothing about the rotation (#666).
+    """
+    new_key = 'Password_PBKDF2="new"\n'  # pragma: allowlist secret
+    old_key = 'WebUI\\Password_PBKDF2="old"\n'  # pragma: allowlist secret
+    new_layout = "[Preferences]\nGeneral\\Locale=\n[WebUI]\n" + new_key
+    old_layout = "[Preferences]\n" + old_key + "[RSS]\n"
+    assert _qbt_password_hash_in(new_layout) == '"new"'
+    assert _qbt_password_hash_in(old_layout) == '"old"'
+    # A key of that name in another section is not the WebUI's.
+    assert _qbt_password_hash_in("[RSS]\nPassword_PBKDF2=x\n") == ""
+    assert _qbt_password_hash_in("[Preferences]\nPassword_PBKDF2=x\n") == ""
+    # Both layouts present: the [WebUI] one, which 5.3 reads, wins.
+    assert _qbt_password_hash_in(old_layout + "[WebUI]\n" + new_key) == '"new"'
+    # An empty byte array is no hash.
+    empty = "[WebUI]\nPassword_PBKDF2=@ByteArray()\n"  # pragma: allowlist secret
+    assert _qbt_password_hash_in(empty) == ""
+    # Spaces around "=", which Qt reads too, change neither answer.
+    spaced = '[WebUI]\nPassword_PBKDF2 = "new"\n'  # pragma: allowlist secret
+    assert _qbt_password_hash_in(spaced) == '"new"'
+    spaced_empty = (
+        "[WebUI]\nPassword_PBKDF2= @ByteArray()\n"  # pragma: allowlist secret
+    )
+    assert _qbt_password_hash_in(spaced_empty) == ""
+    # A key given twice takes its last value, as Qt does.
+    assert _qbt_password_hash_in(empty + new_key) == '"new"'
+    seed = (
+        REPO_ROOT / "configs/qbittorrent/config/qBittorrent/qBittorrent.conf.example"
+    ).read_text()
+    assert _qbt_password_hash_in(seed).startswith('"@ByteArray(')
+
+
 def _qbt_stored_password_hash() -> str:
     """Return the PBKDF2 hash stored in qBittorrent.conf.
 
     qBittorrent flushes its config on shutdown, so callers must restart the
-    container before comparing hashes.
+    container before comparing hashes. No hash at all fails here rather than
+    returning "", which would compare equal on both sides of a rotation and
+    hide where the hash went.
     """
-    for line in QBT_CONF.read_text().splitlines():
-        if line.startswith("WebUI\\Password_PBKDF2="):
-            return line.split("=", 1)[1]
-    return ""
+    stored = _qbt_password_hash_in(QBT_CONF.read_text())
+    if not stored:
+        pytest.fail(f"no WebUI password hash in {QBT_CONF}")
+    return stored
 
 
 def _qbittorrent_widget_failures(timeout: int = 60) -> list[str]:
@@ -246,7 +311,9 @@ def test_rotate_qbittorrent_password_propagates(running_containers):
     # qBittorrent stored a new password hash (visible in conf after a flush)
     _qbt_restart_and_wait()
     new_hash = _qbt_stored_password_hash()
-    assert new_hash != old_hash, "qBittorrent.conf password hash did not change"
+    # Not a bare assert: pytest would print both operands, the stored hashes.
+    if new_hash == old_hash:
+        pytest.fail("qBittorrent.conf password hash did not change")
 
     # All arr DBs were updated
     for svc in ARR_APPS_WITH_QBT:
