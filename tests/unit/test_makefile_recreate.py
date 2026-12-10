@@ -7,6 +7,8 @@ which a compose command typed by hand lacks. The unit tier runs in a
 container without make, so these tests read its recipe, expand the make
 variables it uses, and run it with sh, where compose, the container runtime
 and scripts/arm-health-restart.sh are stand ins that record their calls.
+The make variables that pick its routes and compare VPN_ON are evaluated by
+make itself in tests/test_prerequisites.py, which runs where make is.
 """
 
 from __future__ import annotations
@@ -70,6 +72,7 @@ def _run(
     vpn_on: str = "sonarr",
     started_vpn_on: str = "sonarr",
     vpn_on_changed: str = "",
+    vpn_on_drift: str = "",
     steps_status: int = 0,
     owner: str = "proj",
 ) -> tuple[int, list[str], str]:
@@ -102,7 +105,9 @@ def _run(
             .replace("$(MAKE)", str(tmp_path / "make"))
             .replace("$(RECREATE_STEPS)", "steps")
             .replace("$(RECREATE_VPN_ON_CHANGED)", vpn_on_changed)
-            .replace("$(LAST_VPN_ON)", started_vpn_on)
+            .replace("$(RECREATE_VPN_ON_DRIFT)", vpn_on_drift)
+            .replace("$(or $(RECREATE_STARTED_VPN_ON),none)", started_vpn_on or "none")
+            .replace("$(or $(VPN_ON),none)", vpn_on or "none")
             .replace("$(RECREATE_COMPOSE_FILES)", FILES)
             .replace("$(RUNTIME)", runtime)
             .replace("$(CONTAINER_PREFIX)", "dev-")
@@ -110,10 +115,7 @@ def _run(
             .replace("$(VPN_PROVIDER)", "gluetun")
             .replace("$(or gluetun,gluetun)", "gluetun")
             .replace("$(ARM_HEALTH_RESTART)", arm)
-            .replace("$(strip $(VPN_ON))", vpn_on)
-            .replace("$(strip $(STOP_VPN_ON))", started_vpn_on)
             .replace("$(VPN_ON)", vpn_on)
-            .replace("$(STOP_VPN_ON)", started_vpn_on)
         )
         # A make variable is $( not preceded by another $; $$( is the shell's.
         assert "$(" not in script.replace("$$", ""), f"left unexpanded: {script}"
@@ -183,20 +185,6 @@ def test_the_guards_and_files_make_start_needs_run_first(step: str) -> None:
 def test_they_are_no_prerequisites_so_a_bad_name_runs_none_of_them() -> None:
     """Prerequisites would run before the recipe checks SERVICE."""
     assert _rule() == "recreate:"
-
-
-def test_the_routes_follow_a_route_files_make_start_would_read() -> None:
-    """Set on the command line, in the environment, or in .env to other
-    files than VPN_ON gives."""
-    text = MAKEFILE.read_text()
-    assert (
-        "RECREATE_ROUTES_DIFFER := $(strip $(filter-out $(VPN_ROUTE_FILES),"
-        "$(ROUTE_FILES)) $(filter-out $(ROUTE_FILES),$(VPN_ROUTE_FILES)))" in text
-    )
-    assert (
-        "RECREATE_COMPOSE_FILES = $(if $(filter-out file,$(origin ROUTE_FILES))"
-        "$(RECREATE_ROUTES_DIFFER),$(COMPOSE_FILES),$(STOP_COMPOSE_FILES))" in text
-    )
 
 
 def test_one_service_is_recreated_the_way_make_start_runs_compose(
@@ -272,9 +260,20 @@ def test_a_health_restart_that_fails_is_only_a_warning(tmp_path: Path) -> None:
 
 
 def test_a_vpn_on_changed_since_the_start_is_named(tmp_path: Path) -> None:
-    status, _, output = _run(tmp_path, "calibre", vpn_on="sonarr,radarr")
+    status, _, output = _run(
+        tmp_path, "calibre", vpn_on="sonarr,radarr", vpn_on_drift="radarr"
+    )
     assert status == 0
     assert "WARNING: VPN_ON in .env (sonarr,radarr) differs" in output
+    assert "started with (sonarr)" in output
+
+
+def test_an_empty_vpn_on_reads_as_none(tmp_path: Path) -> None:
+    status, _, output = _run(
+        tmp_path, "calibre", vpn_on="sonarr", started_vpn_on="", vpn_on_drift="sonarr"
+    )
+    assert status == 0
+    assert "started with (none)" in output
 
 
 @pytest.mark.parametrize("service", ["", "calibre; touch pwned", "Calibre", "a b"])

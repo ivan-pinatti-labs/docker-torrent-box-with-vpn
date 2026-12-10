@@ -126,7 +126,12 @@ VPN_UNKNOWN_TOKENS := $(filter-out $(VPN_VALID_TOKENS) $(VPN_RETIRED_TOKENS),$(V
 ifneq ($(VPN_UNKNOWN_TOKENS),)
 $(error Unknown VPN_ON service(s) [$(VPN_UNKNOWN_TOKENS)]. Valid values are [$(VPN_VALID_TOKENS)])
 endif
-VPN_ROUTE_FILES := $(if $(filter servarr,$(VPN_ON_LIST)),docker-compose.routes/servarr-vpn.yml,$(foreach service,$(VPN_ROUTE_SERVICES),$(if $(filter $(service),$(VPN_ON_LIST)),docker-compose.routes/$(service)-vpn.yml)))
+# $(call vpn_route_files,<services>): the route files a VPN_ON list selects.
+vpn_route_files = $(if $(filter servarr,$(1)),docker-compose.routes/servarr-vpn.yml,$(foreach service,$(VPN_ROUTE_SERVICES),$(if $(filter $(service),$(1)),docker-compose.routes/$(service)-vpn.yml)))
+VPN_ROUTE_FILES := $(call vpn_route_files,$(VPN_ON_LIST))
+# Whether ROUTE_FILES was set (command line, environment or .env) before the
+# default below, which an equal value cannot tell afterwards.
+ROUTE_FILES_SET := $(filter-out undefined,$(origin ROUTE_FILES))
 ROUTE_FILES ?= $(VPN_ROUTE_FILES)
 COMPOSE_FILES := --file docker-compose.yml $(foreach route_file,$(ROUTE_FILES),--file $(route_file))
 COMPOSE_PROJECT_NAME ?= $(notdir $(CURDIR))
@@ -156,7 +161,7 @@ else
 STOP_VPN_ON := $(if $(LAST_VPN_ON),$(LAST_VPN_ON),$(VPN_ON))
 endif
 STOP_VPN_ON_LIST := $(strip $(subst $(comma),$(space),$(STOP_VPN_ON)))
-STOP_ROUTE_FILES := $(if $(filter servarr,$(STOP_VPN_ON_LIST)),docker-compose.routes/servarr-vpn.yml,$(foreach service,$(VPN_ROUTE_SERVICES),$(if $(filter $(service),$(STOP_VPN_ON_LIST)),docker-compose.routes/$(service)-vpn.yml)))
+STOP_ROUTE_FILES := $(call vpn_route_files,$(STOP_VPN_ON_LIST))
 STOP_COMPOSE_FILES := --file docker-compose.yml $(foreach route_file,$(STOP_ROUTE_FILES),--file $(route_file))
 
 # One .PHONY per line, not a backslash continuation. checkmake reads only
@@ -1014,9 +1019,10 @@ restart:
 # name is valid, through a sub make so `make -j` cannot start them early.
 #
 # It never changes routing. The route files are those `make start` used:
-# ROUTE_FILES where that is set (command line, environment or .env), else
-# those of the VPN_ON the stack was started with, as for `make stop`. A
-# VPN_ON on the command line that differs from the remembered one is
+# ROUTE_FILES where that is set (command line, environment or .env, even to
+# the default), else those of the VPN_ON the stack was started with: the one
+# `make start` saved, an empty one included, and the one given now only when
+# none was saved. A VPN_ON on the command line that differs from it is
 # refused, and a VPN_ON changed in .env is named in a warning: a route
 # change moves a service's network alias to gluetun, which only `make down`
 # then `make start` recreates with it. --no-deps: that one container.
@@ -1032,10 +1038,12 @@ restart:
 # or not the recreate went through: a failed one leaves the old container,
 # which gets it back. SERVICE is read from the environment (make exports a
 # command line variable to its recipes), never spliced into the shell.
-RECREATE_ROUTES_DIFFER := $(strip $(filter-out $(VPN_ROUTE_FILES),$(ROUTE_FILES)) $(filter-out $(ROUTE_FILES),$(VPN_ROUTE_FILES)))
-RECREATE_COMPOSE_FILES = $(if $(filter-out file,$(origin ROUTE_FILES))$(RECREATE_ROUTES_DIFFER),$(COMPOSE_FILES),$(STOP_COMPOSE_FILES))
-LAST_VPN_ON_LIST := $(strip $(subst $(comma),$(space),$(LAST_VPN_ON)))
-RECREATE_VPN_ON_CHANGED := $(and $(filter command line,$(origin VPN_ON)),$(LAST_VPN_ON_LIST),$(strip $(filter-out $(VPN_ON_LIST),$(LAST_VPN_ON_LIST)) $(filter-out $(LAST_VPN_ON_LIST),$(VPN_ON_LIST))))
+RECREATE_STARTED_VPN_ON := $(if $(wildcard $(VPN_STATE_FILE)),$(LAST_VPN_ON),$(VPN_ON))
+RECREATE_STARTED_LIST := $(strip $(subst $(comma),$(space),$(RECREATE_STARTED_VPN_ON)))
+RECREATE_VPN_ON_DIFFERS := $(strip $(filter-out $(VPN_ON_LIST),$(RECREATE_STARTED_LIST)) $(filter-out $(RECREATE_STARTED_LIST),$(VPN_ON_LIST)))
+RECREATE_VPN_ON_CHANGED := $(if $(filter command line,$(origin VPN_ON)),$(RECREATE_VPN_ON_DIFFERS))
+RECREATE_VPN_ON_DRIFT := $(if $(filter command line,$(origin VPN_ON)),,$(RECREATE_VPN_ON_DIFFERS))
+RECREATE_COMPOSE_FILES := $(if $(ROUTE_FILES_SET),$(COMPOSE_FILES),--file docker-compose.yml $(foreach route_file,$(call vpn_route_files,$(RECREATE_STARTED_LIST)),--file $(route_file)))
 RECREATE_STEPS := storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases permissions_repair gluetun_auth nginx_disabled_apps
 recreate:
 	@case "$$SERVICE" in \
@@ -1043,7 +1051,7 @@ recreate:
 		gluetun | vpn_mock | $(or $(VPN_PROVIDER),gluetun)) echo "ERROR: $$SERVICE is not recreated on its own: the containers that reach the VPN through it would be left without a network. Run 'make down' then 'make start' instead." >&2; exit 1 ;; \
 	esac; \
 	if [ -n "$(RECREATE_VPN_ON_CHANGED)" ]; then \
-		echo "ERROR: VPN_ON=$(VPN_ON) differs from the one the stack was started with ($(LAST_VPN_ON)), and a route change takes 'make down' then 'make start VPN_ON=$(VPN_ON)'." >&2; exit 1; \
+		echo "ERROR: VPN_ON=$(VPN_ON) differs from the one the stack was started with ($(or $(RECREATE_STARTED_VPN_ON),none)), and a route change takes 'make down' then 'make start VPN_ON=$(VPN_ON)'." >&2; exit 1; \
 	fi
 	@$(MAKE) --no-print-directory $(RECREATE_STEPS)
 	@if ! services="$$($(COMPOSE) $(RECREATE_COMPOSE_FILES) --profile enabled config --services)"; then \
@@ -1052,8 +1060,8 @@ recreate:
 	if ! printf '%s\n' "$$services" | grep -qxF -- "$$SERVICE"; then \
 		echo "ERROR: $$SERVICE is not an enabled service of this stack: check the name, and its profile in .env." >&2; exit 1; \
 	fi
-	@if [ "$(strip $(VPN_ON))" != "$(strip $(STOP_VPN_ON))" ]; then \
-		echo "WARNING: VPN_ON in .env ($(VPN_ON)) differs from the one the stack was started with ($(STOP_VPN_ON)), which this recreate keeps. 'make down' then 'make start' applies the new one."; \
+	@if [ -n "$(RECREATE_VPN_ON_DRIFT)" ]; then \
+		echo "WARNING: VPN_ON in .env ($(or $(VPN_ON),none)) differs from the one the stack was started with ($(or $(RECREATE_STARTED_VPN_ON),none)), which this recreate keeps. 'make down' then 'make start' applies the new one."; \
 	fi
 	@if [ "$(RUNTIME)" = podman ]; then \
 		RUNTIME=$(RUNTIME) VPN_PROVIDER=$(VPN_PROVIDER) ./scripts/arm-health-restart.sh --off "$$SERVICE" || \
