@@ -142,16 +142,20 @@ def _qbt_password_hash_in(conf_text: str) -> str:
     hash was WebUI\\Password_PBKDF2, into a [WebUI] section of their own,
     where it is Password_PBKDF2: measured on the pinned 5.3.0 image, which
     rewrites a config in the old layout into the new one on its first stop.
-    Both are read, so a config written by either version works.
+    Both are read, so a config written by either version works, and the
+    [WebUI] one wins when both are there, since that is the one 5.3 reads.
+    An empty byte array is no hash, the same as a missing key.
     """
     wanted = {"Preferences": "WebUI\\Password_PBKDF2=", "WebUI": "Password_PBKDF2="}
+    found = {}
     section = ""
     for line in conf_text.splitlines():
         if line.startswith("[") and line.endswith("]"):
             section = line[1:-1]
         elif section in wanted and line.startswith(wanted[section]):
-            return line.split("=", 1)[1]
-    return ""
+            found.setdefault(section, line.split("=", 1)[1])
+    stored = found.get("WebUI", found.get("Preferences", ""))
+    return "" if stored.strip('"') in ("", "@ByteArray()") else stored
 
 
 def test_qbt_password_hash_is_read_from_either_layout():
@@ -170,6 +174,11 @@ def test_qbt_password_hash_is_read_from_either_layout():
     # A key of that name in another section is not the WebUI's.
     assert _qbt_password_hash_in("[RSS]\nPassword_PBKDF2=x\n") == ""
     assert _qbt_password_hash_in("[Preferences]\nPassword_PBKDF2=x\n") == ""
+    # Both layouts present: the [WebUI] one, which 5.3 reads, wins.
+    assert _qbt_password_hash_in(old_layout + "[WebUI]\n" + new_key) == '"new"'
+    # An empty byte array is no hash.
+    empty = "[WebUI]\nPassword_PBKDF2=@ByteArray()\n"  # pragma: allowlist secret
+    assert _qbt_password_hash_in(empty) == ""
     seed = (
         REPO_ROOT / "configs/qbittorrent/config/qBittorrent/qBittorrent.conf.example"
     ).read_text()
