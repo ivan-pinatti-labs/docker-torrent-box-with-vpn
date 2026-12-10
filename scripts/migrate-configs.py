@@ -7,8 +7,9 @@ A service's $CONFIG_FOLDER/<service>/.env is copied from its .env.example
 once, at bootstrap, and never again, so a setting added to the example later
 reaches new installs only. Each setting listed in ADDED is appended to the
 live file when that file exists and sets no value for it; a value already
-there, set by hand or by an earlier run, stays as it is, and so does one set
-in the root .env, which the service's env_file also reads. Where an earlier
+there, set by hand or by an earlier run, stays as it is. So does one set in
+the root .env, which the service's env_file reads first, while the live file
+does not assign the setting at all. Where an earlier
 release took the setting from the root .env under another name, a value set
 that way is the one carried over. The live file is copied to
 <file>.backup.<timestamp> (private, like the file) before it changes, and a
@@ -99,6 +100,11 @@ def config_folder() -> Path:
     return folder if folder.is_absolute() else REPO_ROOT / folder
 
 
+def assigns(lines: list[str], name: str) -> bool:
+    """Whether lines assign name at all, even to an empty value."""
+    return any((m := SETTING_LINE.match(line)) and m["name"] == name for line in lines)
+
+
 def sets(lines: list[str], name: str) -> bool:
     """Whether lines give name a value, the way compose's env_file reads them.
     The last assignment wins, and an empty one is no value: gluetun reads it
@@ -168,18 +174,23 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--check", action="store_true", help="report only, change nothing")
     args = parser.parse_args(argv)
 
-    # gluetun's env_file reads the root .env first and its own file second,
-    # so a value appended to its own would override one set in the root.
+    # gluetun's env_file reads the root .env first and its own file second.
+    # Its own file decides once it assigns the name, even to an empty value;
+    # until then a value in the root is the one gluetun gets, and an append
+    # would override it.
     root = REPO_ROOT / ".env"
     root_lines = root.read_text().splitlines() if root.is_file() else []
     missing: dict[Path, list[Added]] = {}
     for added in ADDED:
         path = config_folder() / added.service / ".env"
-        if (
-            path.is_file()
-            and not sets(path.read_text().splitlines(), added.name)
-            and not sets(root_lines, added.name)
-        ):
+        if not path.is_file():
+            continue
+        lines = path.read_text().splitlines()
+        if assigns(lines, added.name):
+            needed = not sets(lines, added.name)
+        else:
+            needed = not sets(root_lines, added.name)
+        if needed:
             missing.setdefault(path, []).append(added)
 
     if not missing:

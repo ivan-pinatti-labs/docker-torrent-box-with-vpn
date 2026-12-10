@@ -272,6 +272,17 @@ def test_a_value_in_the_root_env_is_not_overridden(
     assert text.endswith(DEFAULT if kept else LOG_ADDED)
 
 
+def test_an_empty_value_in_its_own_file_beats_the_root_env(
+    migrate, gluetun_env, tmp_path
+):
+    """Its own file is read second, so its empty value is what gluetun gets,
+    and the root's value does not stop the append that fills it."""
+    (tmp_path / ".env").write_text("HEALTH_TARGET_ADDRESSES=9.9.9.9:443\n")
+    gluetun_env.write_text(SEEDED + "HEALTH_TARGET_ADDRESSES=\n")
+    migrate.main([])
+    assert gluetun_env.read_text().endswith(DEFAULT)
+
+
 def test_check_names_every_missing_setting(migrate, gluetun_env, capsys):
     gluetun_env.write_text(BEFORE_BOTH)
     assert migrate.main(["--check"]) == 0
