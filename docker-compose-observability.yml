@@ -350,12 +350,17 @@ services:
       - FILE__QBITTORRENT_USER=/run/secrets/qbittorrent_username
       - FILE__QBITTORRENT_PASS=/run/secrets/qbittorrent_password
       # gluetun's forwarded port, for the qBittorrent Port Mismatch alert
-      # (#462). 8000 is HTTP_CONTROL_SERVER_ADDRESS in configs/gluetun/.env;
-      # GET /v1/portforward is in gluetun's built-in public role, so no key.
+      # (#462). 8000 is HTTP_CONTROL_SERVER_ADDRESS in configs/gluetun/.env.
+      # The route takes the exporter's own key (#667), which
+      # scripts/write-gluetun-auth.sh writes and the exporter reads on every
+      # scrape: a folder mount, not a compose secret, so a rotated key shows
+      # without recreating the container.
       - GLUETUN_CONTROL_URL=http://${GLUETUN_SERVICES_IP}:8000/v1/portforward
+      - FILE__GLUETUN_CONTROL_API_KEY=/run/gluetun-auth/api_key
     secrets: [qbittorrent_username, qbittorrent_password]
     volumes:
       - ${CONFIG_FOLDER}/qbittorrent_exporter/exporter_extended.py:/app/exporter_extended.py:ro,z
+      - ${CONFIG_FOLDER}/gluetun/auth/qbittorrent_exporter:/run/gluetun-auth:ro,z
     healthcheck:
       <<: *healthcheck-defaults
       test: wget -q -O /dev/null http://127.0.0.1:17871/metrics || exit 1

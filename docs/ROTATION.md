@@ -87,7 +87,8 @@ state" note in `AGENTS.md` for why that's unsafe.
 
 Valid targets: `sonarr`, `radarr`, `lidarr`, `whisparr`,
 `prowlarr`, `bazarr`, `lazylibrarian`, `mylar`, `nzbhydra2`, `jellyfin`,
-`cleanuparr`, `all`.
+`cleanuparr`, `gluetun`, `all`. `all` leaves out `gluetun`, which rotates
+only when named (see below).
 
 For each Servarr app the script writes a new `ApiKey` into the app's
 `config.xml` (the apps ignore key changes sent over their API), then updates
@@ -137,6 +138,21 @@ The non-Servarr targets:
   its database. Only the scripts use it, so nothing else needs the new value.
   A key file Cleanuparr refuses stops the rotation; `make wire_connections`
   saves the current key first.
+- **gluetun**'s control server keys, one for nginx and one for the
+  qBittorrent exporter (see
+  [docs/VPN_PROVIDERS.md](VPN_PROVIDERS.md#control-server-keys)), rotate only
+  with `make rotate_api_keys SERVICE=gluetun` (or `make rotate_all
+  SERVICE=gluetun`, the same thing, since gluetun has no password). The
+  script writes both new keys, reloads nginx, then restarts gluetun, which
+  reads its keys only when it starts: the VPN is down until gluetun is
+  healthy again, and every running container that shares its network (the
+  download clients, and any app `VPN_ON` routes through it) is restarted
+  after it. That is why `all` leaves it out. The exporter reads its key on
+  every scrape, so it needs nothing. A gluetun that will not restart gets
+  its old keys back, and an nginx that will not reload fails the
+  validation. On an install whose nginx or exporter predates the keys, the
+  rotation stops before changing anything; recreate those first (see the
+  link above).
 
 Apps whose key was rewritten on disk are restarted or recreated
 automatically so they load the new key, and Homepage is restarted (it reads

@@ -179,6 +179,9 @@ services:
       # file reaches nginx on its next reload.
       - ${CONFIG_FOLDER}/nginx/errors:/etc/nginx/errors:ro,z
       - ${CONFIG_FOLDER}/nginx/generated:/etc/nginx/generated:ro,z
+      # The key nginx sends to gluetun's control server for /gluetun/ (#667),
+      # a folder so a rotated key is read on nginx's next reload.
+      - ${CONFIG_FOLDER}/gluetun/auth/nginx:/etc/nginx/gluetun-auth:ro,z
       - ${CONFIG_FOLDER}/nginx/.htpasswd:/etc/nginx/.htpasswd:ro
       - ${LOGS_FOLDER}/nginx:/var/log/nginx/services:z
     healthcheck:

@@ -24,11 +24,14 @@ if [[ "$TARGET" != "qbittorrent" && "$TARGET" != "sabnzbd" ]]; then
   echo ""
 fi
 
-echo ""
-echo "======================================================================"
-echo " Starting password rotation (target: $TARGET)"
-echo "======================================================================"
-"${SCRIPT_DIR}/rotate-passwords.sh" "$TARGET"
+# gluetun has keys only, no password: API key rotation alone (#667).
+if [[ "$TARGET" != "gluetun" ]]; then
+  echo ""
+  echo "======================================================================"
+  echo " Starting password rotation (target: $TARGET)"
+  echo "======================================================================"
+  "${SCRIPT_DIR}/rotate-passwords.sh" "$TARGET"
+fi
 
 echo ""
 echo "All rotations complete."

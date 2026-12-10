@@ -176,7 +176,7 @@ STOP_COMPOSE_FILES := --file docker-compose.yml $(foreach route_file,$(STOP_ROUT
 .PHONY: storage_mount storage_unmount storage_status storage_install_boot storage_uninstall_boot storage_guard podman_userns_guard
 .PHONY: install_requirements pull_docker_images pre_commit
 .PHONY: restore-configs restore-full
-.PHONY: nginx_disabled_apps restart sanity_fast sanity_full start start_library start_observability
+.PHONY: gluetun_auth nginx_disabled_apps restart sanity_fast sanity_full start start_library start_observability
 .PHONY: stop stop_all update update_containers update-schedule update_pre_commit migrate_versions migrate_configs test test_ci test_nested test_extended test_prerequisites
 .PHONY: test_bootstrap test_no_rotate_passwords nested_only suite_ci suite_full suite_no_rotate_passwords suite_prerequisites suite_rinse
 .PHONY: suite_marker test_marker
@@ -455,9 +455,11 @@ bootstrap: seed_flaresolverr_chromedriver
 	@echo "Starting the stack for the first time..."
 	@$(MAKE) --no-print-directory start
 	@echo "Waiting for Gluetun to establish the VPN connection..."
+	@# Its health server (9999), not the control server, which takes a key
+	@# (#667): healthy means the tunnel is up and passes gluetun's own checks.
 	@elapsed=0; status=""; \
 	while [ "$$elapsed" -lt 90 ]; do \
-		status="$$($(COMPOSE) $(COMPOSE_FILES) --profile enabled exec -T gluetun wget -qO- http://127.0.0.1:8000/v1/vpn/status 2>/dev/null | grep -o '"running"')"; \
+		status="$$($(COMPOSE) $(COMPOSE_FILES) --profile enabled exec -T gluetun wget -q -O /dev/null http://127.0.0.1:9999/ 2>/dev/null && echo healthy)"; \
 		[ -n "$$status" ] && break; \
 		sleep 5; elapsed=$$((elapsed + 5)); \
 	done; \
@@ -1124,12 +1126,21 @@ podman_userns_guard:
 	echo "See docs/PODMAN.md."; \
 	exit 1
 
+# The keys to gluetun's control server and the files built from them (#667):
+# gluetun's auth file, the header nginx sends and the exporter's key. A key is
+# written once, when missing; the rest is rebuilt from the keys on every start.
+# The script reads CONFIG_FOLDER from .env itself, as compose does, quotes and
+# all. See scripts/write-gluetun-auth.sh.
+gluetun_auth:
+	@RUNTIME="$(RUNTIME)" ./scripts/write-gluetun-auth.sh
+
 # nginx's list of disabled apps, for its "app is disabled" page (#415), from
 # .env's profiles. Every start target depends on it, since each one starts
 # apps from those profiles. `up --no-recreate` leaves a running nginx as it
 # is, so it is reloaded here to read the new list; a stopped one reads it at
-# start.
-nginx_disabled_apps:
+# start. After gluetun_auth, even under `make -j`, so that reload reads a new
+# gluetun header too.
+nginx_disabled_apps: gluetun_auth
 	@./scripts/generate-nginx-disabled-apps.py
 	@if [ "$$($(RUNTIME) container inspect -f '{{.State.Running}}' $(CONTAINER_PREFIX)nginx 2>/dev/null)" = true ]; then \
 		$(RUNTIME) exec $(CONTAINER_PREFIX)nginx nginx -s reload >/dev/null 2>&1 \
@@ -1148,7 +1159,7 @@ remove_legacy_log_rotator:
 		$(RUNTIME) rm -f $$legacy >/dev/null; \
 	fi
 
-start: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases permissions_repair nginx_disabled_apps remove_legacy_log_rotator
+start: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases permissions_repair gluetun_auth nginx_disabled_apps remove_legacy_log_rotator
 	@# Says so when .env still carries pins that override versions.env, the
 	@# reason a deployment that pulled would otherwise keep its old images.
 	@./scripts/migrate-versions.py --check
@@ -1245,7 +1256,7 @@ recyclarr_url_bases:
 			echo "ERROR: could not add the Sonarr and Radarr URL bases to $(RECYCLARR_SECRETS_FILE)."; exit 1; }; \
 		echo "Added the Sonarr and Radarr URL bases to $(RECYCLARR_SECRETS_FILE), which Recyclarr 9 needs."; }
 
-start_library: storage_guard calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases permissions_repair nginx_disabled_apps
+start_library: storage_guard calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases permissions_repair gluetun_auth nginx_disabled_apps
 	@echo "Starting Media Library containers..."
 	@./scripts/check-network-subnets.sh
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_apps || $(RUNTIME) network create --subnet ${APPS_SUBNET} --ip-range ${APPS_DYNAMIC_IP_RANGE} $(COMPOSE_PROJECT_NAME)_apps
@@ -1257,7 +1268,7 @@ start_library: storage_guard calibre_library calibre_checker_secret recyclarr_ap
 	@$(COMPOSE) --file docker-compose.yml --file docker-compose-media-library.yml --profile enabled up --detach --no-recreate
 	@$(call arm_health_restart,--file docker-compose.yml --file docker-compose-media-library.yml)
 
-start_observability: storage_guard podman_userns_guard permissions_repair nginx_disabled_apps remove_legacy_log_rotator
+start_observability: storage_guard podman_userns_guard permissions_repair gluetun_auth nginx_disabled_apps remove_legacy_log_rotator
 	@echo "Starting Observability containers..."
 	@./scripts/check-network-subnets.sh
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_apps || $(RUNTIME) network create --subnet ${APPS_SUBNET} --ip-range ${APPS_DYNAMIC_IP_RANGE} $(COMPOSE_PROJECT_NAME)_apps

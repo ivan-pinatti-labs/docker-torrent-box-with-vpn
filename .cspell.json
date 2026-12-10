@@ -150,6 +150,7 @@
     "portforward",
     "PORTFWD",
     "PRESHARED",
+    "publicip",
     "PUID",
     "PUSHBULLET",
     "PYEOF",

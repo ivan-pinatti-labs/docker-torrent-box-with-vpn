@@ -3,7 +3,7 @@
 # Copyright 2022 Ivan Pinatti
 set -euo pipefail
 
-# Usage: ./scripts/rotate-api-keys.sh [sonarr|radarr|lidarr|whisparr|prowlarr|bazarr|lazylibrarian|mylar|nzbhydra2|jellyfin|cleanuparr|all]
+# Usage: ./scripts/rotate-api-keys.sh [sonarr|radarr|lidarr|whisparr|prowlarr|bazarr|lazylibrarian|mylar|nzbhydra2|jellyfin|cleanuparr|gluetun|all]
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly SCRIPT_DIR
@@ -11,7 +11,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 readonly REPO_ROOT
 cd "$REPO_ROOT"
 
-readonly USAGE="Usage: $0 [sonarr|radarr|lidarr|whisparr|prowlarr|bazarr|lazylibrarian|mylar|nzbhydra2|jellyfin|cleanuparr|all]"
+readonly USAGE="Usage: $0 [sonarr|radarr|lidarr|whisparr|prowlarr|bazarr|lazylibrarian|mylar|nzbhydra2|jellyfin|cleanuparr|gluetun|all]"
 
 if [[ $# -ne 1 ]]; then
   echo "$USAGE" >&2
@@ -957,6 +957,127 @@ rotate_jellyfin() {
 }
 
 # ---------------------------------------------------------------------------
+# gluetun's control server keys (#667), the exporter's and nginx's. Only when
+# asked for by name, never in "all": gluetun reads its auth file only when it
+# starts, and restarting it drops the VPN and every container sharing its
+# network, which a routine rotation should not do (password rotation avoids a
+# gluetun restart for the same reason, #419).
+# ---------------------------------------------------------------------------
+
+# Where make writes the keys and compose mounts them from.
+CONFIG_FOLDER="$(env_value CONFIG_FOLDER)"
+readonly CONFIG_FOLDER
+readonly GLUETUN_AUTH_DIR="${CONFIG_FOLDER}/gluetun/auth"
+# Cleared when nginx would not reload, which fails gluetun's validation: its
+# /gluetun/ links still send the old key.
+GLUETUN_NGINX_RELOADED=1
+
+gluetun_healthy() {
+  podman exec "$(cname gluetun)" wget -q -O /dev/null http://127.0.0.1:9999/
+}
+
+# Args: key route
+gluetun_key_ok() {
+  podman exec "$(cname gluetun)" wget -q -O /dev/null --header "X-API-Key: $1" "http://127.0.0.1:8000$2"
+}
+
+# Without a key gluetun has to refuse: if it answers, it is not reading the
+# roles written here (an auth file of its own elsewhere, say), and the keys
+# it takes prove nothing.
+gluetun_refuses_keyless() {
+  ! podman exec "$(cname gluetun)" wget -q -O /dev/null http://127.0.0.1:8000/v1/vpn/status
+}
+
+gluetun_keys_ok() {
+  [[ "$GLUETUN_NGINX_RELOADED" -eq 1 ]] &&
+    gluetun_refuses_keyless &&
+    gluetun_key_ok "$SUMMARY_GLUETUN_NEW" /v1/portforward &&
+    gluetun_key_ok "$(cat "$GLUETUN_AUTH_DIR/nginx/api_key")" /v1/vpn/status
+}
+
+# nginx reads its header on a reload, the exporter its key on its next
+# scrape: both through folder mounts, so neither needs recreating.
+reload_nginx_for_gluetun() {
+  if [[ "$(podman container inspect -f '{{.State.Running}}' "$(cname nginx)" 2>/dev/null)" == true ]]; then
+    if ! podman exec "$(cname nginx)" nginx -s reload >/dev/null; then
+      echo "WARNING: nginx refused to reload; /gluetun/ answers 401 until it does." >&2
+      GLUETUN_NGINX_RELOADED=0
+    fi
+  fi
+}
+
+# Every running container in gluetun's network namespace, found by its
+# network mode rather than listed: VPN_ON puts more apps there than the
+# download clients. They keep the namespace of the gluetun they started with,
+# so each is restarted after gluetun.
+restart_gluetun_dependents() {
+  local gluetun_id names name mode failed=()
+  gluetun_id="$(podman container inspect -f '{{.Id}}' "$(cname gluetun)")"
+  # Its own assignment, so a podman that cannot list them stops the run
+  # rather than looking like a stack with nothing in gluetun's network.
+  names="$(podman ps --format '{{.Names}}')"
+  for name in $names; do
+    mode="$(podman container inspect -f '{{.HostConfig.NetworkMode}}' "$name" 2>/dev/null || true)"
+    if [[ "$mode" == "container:$gluetun_id" || "$mode" == "container:$(cname gluetun)" ]]; then
+      echo "[gluetun] Restarting $name, which shares its network..."
+      # One that fails does not keep the rest on the old namespace.
+      podman restart "$name" >/dev/null || failed+=("$name")
+    fi
+  done
+  if [[ ${#failed[@]} -gt 0 ]]; then
+    echo "ERROR: could not restart ${failed[*]}, still on gluetun's old network; restart it by hand." >&2
+    exit 1
+  fi
+}
+
+# Puts the saved keys back, rebuilds the files built from them and has nginx
+# read its header again: for when the running gluetun still holds the old
+# keys. Args: saved_dir what_failed
+restore_gluetun_auth() {
+  cp -pR "$1/." "$GLUETUN_AUTH_DIR/"
+  "$SCRIPT_DIR/write-gluetun-auth.sh" >/dev/null
+  reload_nginx_for_gluetun
+  echo "ERROR: $2, so gluetun's old keys are back in $GLUETUN_AUTH_DIR." >&2
+  exit 1
+}
+
+rotate_gluetun() {
+  local old_key saved status
+  old_key="$(cat "$GLUETUN_AUTH_DIR/qbittorrent_exporter/api_key" 2>/dev/null || true)"
+  # The keys as they were, put back if the new ones cannot all be written or
+  # gluetun cannot be restarted onto them. A copy that fails stops the run
+  # before any key changes; a first rotation has nothing to copy.
+  saved="$(mktemp -d)"
+  if [[ -d "$GLUETUN_AUTH_DIR" ]]; then
+    cp -pR "$GLUETUN_AUTH_DIR/." "$saved/"
+  fi
+  # 3: refused before writing anything (a client predates its key folder), so
+  # there is nothing to put back.
+  status=0
+  "$SCRIPT_DIR/write-gluetun-auth.sh" --rotate || status=$?
+  if [[ "$status" -eq 3 ]]; then
+    exit 1
+  fi
+  if [[ "$status" -ne 0 ]]; then
+    restore_gluetun_auth "$saved" "the new keys could not all be written"
+  fi
+  reload_nginx_for_gluetun
+  echo "[gluetun] Restarting it to read the new keys; the VPN is down until it is healthy again..."
+  podman restart "$(cname gluetun)" >/dev/null || restore_gluetun_auth "$saved" "gluetun would not restart"
+  rm -rf "$saved"
+  # Restarted either way: they hold the namespace of the gluetun that is gone,
+  # and an unhealthy gluetun that recovers later does not move them.
+  if ! retry 180 gluetun_healthy; then
+    restart_gluetun_dependents
+    echo "ERROR: gluetun did not come back healthy after its restart; see 'podman logs $(cname gluetun)'" >&2
+    exit 1
+  fi
+  restart_gluetun_dependents
+  SUMMARY_GLUETUN_OLD="$old_key"
+  SUMMARY_GLUETUN_NEW="$(cat "$GLUETUN_AUTH_DIR/qbittorrent_exporter/api_key")"
+}
+
+# ---------------------------------------------------------------------------
 # Summary variables (populated by rotation functions)
 # ---------------------------------------------------------------------------
 
@@ -982,6 +1103,8 @@ SUMMARY_JELLYFIN_OLD=""
 SUMMARY_JELLYFIN_NEW=""
 SUMMARY_CLEANUPARR_OLD=""
 SUMMARY_CLEANUPARR_NEW=""
+SUMMARY_GLUETUN_OLD=""
+SUMMARY_GLUETUN_NEW=""
 
 # Rotate one service, but only when its compose profile is enabled (and, for
 # arr apps, only when the container it needs stopped/exec'd into actually
@@ -1026,6 +1149,8 @@ mylar) rotate_if_enabled MYLAR mylar rotate_mylar ;;
 nzbhydra2) rotate_if_enabled NZBHYDRA2 nzbhydra2 rotate_nzbhydra2 ;;
 jellyfin) rotate_if_enabled JELLYFIN jellyfin rotate_jellyfin ;;
 cleanuparr) rotate_if_enabled CLEANUPARR cleanuparr rotate_cleanuparr ;;
+# Not in "all": see rotate_gluetun.
+gluetun) rotate_if_enabled GLUETUN gluetun rotate_gluetun ;;
 all)
   rotate_if_enabled SONARR sonarr rotate_sonarr
   rotate_if_enabled RADARR radarr rotate_radarr
@@ -1113,6 +1238,7 @@ print_row "mylar" "$SUMMARY_MYLAR_OLD" "$SUMMARY_MYLAR_NEW"
 print_row "nzbhydra2" "$SUMMARY_NZBHYDRA2_OLD" "$SUMMARY_NZBHYDRA2_NEW"
 print_row "jellyfin" "$SUMMARY_JELLYFIN_OLD" "$SUMMARY_JELLYFIN_NEW"
 print_row "cleanuparr" "$SUMMARY_CLEANUPARR_OLD" "$SUMMARY_CLEANUPARR_NEW"
+print_row "gluetun" "$SUMMARY_GLUETUN_OLD" "$SUMMARY_GLUETUN_NEW"
 
 echo "======================================================================"
 # ---------------------------------------------------------------------------
@@ -1217,6 +1343,7 @@ echo "======================================================================"
 [[ -n "$SUMMARY_NZBHYDRA2_NEW" ]] && validate nzbhydra2 240 nzbhydra_key_ok "$SUMMARY_NZBHYDRA2_NEW"
 [[ -n "$SUMMARY_JELLYFIN_NEW" ]] && validate jellyfin 120 jellyfin_key_ok "$SUMMARY_JELLYFIN_NEW"
 [[ -n "$SUMMARY_CLEANUPARR_NEW" ]] && validate cleanuparr 120 cleanuparr_keyed GET account
+[[ -n "$SUMMARY_GLUETUN_NEW" ]] && validate gluetun 60 gluetun_keys_ok
 echo "======================================================================"
 
 if [[ ${#VALIDATION_FAILURES[@]} -gt 0 ]]; then

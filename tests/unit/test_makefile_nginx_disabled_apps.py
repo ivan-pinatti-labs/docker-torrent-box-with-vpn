@@ -84,6 +84,13 @@ def test_every_start_target_writes_the_list_first(target: str) -> None:
     assert "nginx_disabled_apps" in _rule(target).split(":", 1)[1].split()
 
 
+def test_the_reload_waits_for_the_gluetun_keys() -> None:
+    """Its reload reads nginx's gluetun header too (#667), so gluetun_auth
+    has to write it first, even under `make -j`, where sibling prerequisites
+    of a start target run at once."""
+    assert "gluetun_auth" in _rule("nginx_disabled_apps").split(":", 1)[1].split()
+
+
 def test_the_step_is_phony() -> None:
     """It writes no file named after itself, so make must always run it."""
     assert any(
