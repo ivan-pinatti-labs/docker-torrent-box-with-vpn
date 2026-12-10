@@ -192,7 +192,9 @@ def test_one_service_is_recreated_the_way_make_start_runs_compose(
 ) -> None:
     status, calls, output = _run(tmp_path, "calibre")
     assert status == 0, output
-    assert calls == [STEPS, CONFIG, "arm --off calibre", UP, INSPECT, "arm calibre"]
+    # Inspected last: setting the health action can wait minutes, and a
+    # container that stopped meanwhile must not read as recreated.
+    assert calls == [STEPS, CONFIG, "arm --off calibre", UP, "arm calibre", INSPECT]
     assert "WARNING" not in output
 
 
@@ -221,7 +223,7 @@ def test_a_container_compose_did_not_start_fails(tmp_path: Path) -> None:
     status, calls, output = _run(tmp_path, "calibre", running=False)
     assert status == 1
     assert "ERROR: dev-calibre is not running after the recreate" in output
-    assert calls[-1] == "arm calibre", "the health action is set again all the same"
+    assert "arm calibre" in calls, "the health action is set again all the same"
 
 
 def test_a_container_of_another_project_by_that_name_fails(tmp_path: Path) -> None:
@@ -268,12 +270,21 @@ def test_a_vpn_on_changed_since_the_start_is_named(tmp_path: Path) -> None:
     assert "started with (sonarr)" in output
 
 
-def test_an_empty_vpn_on_reads_as_none(tmp_path: Path) -> None:
+def test_an_empty_saved_vpn_on_reads_as_none(tmp_path: Path) -> None:
     status, _, output = _run(
         tmp_path, "calibre", vpn_on="sonarr", started_vpn_on="", vpn_on_drift="sonarr"
     )
     assert status == 0
     assert "started with (none)" in output
+
+
+def test_an_empty_current_vpn_on_reads_as_none(tmp_path: Path) -> None:
+    status, _, output = _run(
+        tmp_path, "calibre", vpn_on="", started_vpn_on="sonarr", vpn_on_drift="sonarr"
+    )
+    assert status == 0
+    assert "WARNING: VPN_ON in .env (none) differs" in output
+    assert "started with (sonarr)" in output
 
 
 @pytest.mark.parametrize("service", ["", "calibre; touch pwned", "Calibre", "a b"])

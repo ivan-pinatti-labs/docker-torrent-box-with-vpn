@@ -1031,8 +1031,9 @@ restart:
 # left without a network, and vpn_mock, whose tunnel `make start` brings up
 # and routes by hand; `make down` then `make start` recreates them with the
 # rest. compose can report success for a container that did not start, so
-# the service's container is inspected by name and must be running and
-# carry this project's compose label (another checkout may hold the name).
+# the service's container is inspected by name, last (after the health
+# action below, which can wait minutes), and must be running and carry this
+# project's compose label (another checkout may hold the name).
 # Under Podman a recreated container loses restart on health failure, so it
 # is taken off first and set again afterwards, as `make start` does, whether
 # or not the recreate went through: a failed one leaves the old container,
@@ -1069,10 +1070,6 @@ recreate:
 	fi; \
 	status=0; \
 	$(COMPOSE) $(RECREATE_COMPOSE_FILES) --profile enabled up --detach --force-recreate --no-deps "$$SERVICE" || status=$$?; \
-	if [ "$$status" -eq 0 ] && [ "$$($(RUNTIME) container inspect -f '{{.State.Running}} {{index .Config.Labels "com.docker.compose.project"}}' "$(CONTAINER_PREFIX)$$SERVICE" 2>/dev/null)" != "true $(COMPOSE_PROJECT_NAME)" ]; then \
-		echo "ERROR: $(CONTAINER_PREFIX)$$SERVICE is not running after the recreate; see '$(RUNTIME) logs $(CONTAINER_PREFIX)$$SERVICE'." >&2; \
-		status=1; \
-	fi; \
 	if [ "$(RUNTIME)" != podman ]; then \
 		:; \
 	elif [ "$(ARM_HEALTH_RESTART)" = off ]; then \
@@ -1080,6 +1077,10 @@ recreate:
 	else \
 		RUNTIME=$(RUNTIME) VPN_PROVIDER=$(VPN_PROVIDER) ./scripts/arm-health-restart.sh "$$SERVICE" || \
 			echo "WARNING: restart on health failure is not set on $$SERVICE; an unhealthy one stays as it is until restarted by hand."; \
+	fi; \
+	if [ "$$status" -eq 0 ] && [ "$$($(RUNTIME) container inspect -f '{{.State.Running}} {{index .Config.Labels "com.docker.compose.project"}}' "$(CONTAINER_PREFIX)$$SERVICE" 2>/dev/null)" != "true $(COMPOSE_PROJECT_NAME)" ]; then \
+		echo "ERROR: $(CONTAINER_PREFIX)$$SERVICE is not running after the recreate; see '$(RUNTIME) logs $(CONTAINER_PREFIX)$$SERVICE'." >&2; \
+		status=1; \
 	fi; \
 	exit "$$status"
 

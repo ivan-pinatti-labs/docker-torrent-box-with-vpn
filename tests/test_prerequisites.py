@@ -518,6 +518,13 @@ def test_recreate_keeps_the_routes_the_stack_was_started_with(tmp_path):
     assert drift
 
 
+def test_recreate_keeps_saved_routes_when_vpn_on_is_cleared_in_dotenv(tmp_path):
+    files, changed, drift = _recreate_routes(tmp_path, "sonarr", dotenv_vpn_on="")
+    assert files == ["docker-compose.yml", "docker-compose.routes/sonarr-vpn.yml"]
+    assert not changed
+    assert drift
+
+
 def test_recreate_keeps_a_saved_empty_vpn_on(tmp_path):
     """Started with no VPN routes: an empty state file is not a missing one."""
     files, changed, drift = _recreate_routes(tmp_path, "", dotenv_vpn_on="sonarr")
