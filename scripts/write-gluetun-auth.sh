@@ -78,9 +78,11 @@ fi
 if predates_its_key qbittorrent_exporter /run/gluetun-auth; then
   stale+=(qbittorrent_exporter)
 fi
+# Exit 3, not 1: nothing was written, which the rotation tells apart from a
+# write that failed partway.
 if [[ "$rotate" -eq 1 && ${#stale[@]} -gt 0 ]]; then
   echo "ERROR: ${stale[*]} predates gluetun's keys and could not send a new one; recreate it first (docs/VPN_PROVIDERS.md)." >&2
-  exit 1
+  exit 3
 fi
 
 umask 022

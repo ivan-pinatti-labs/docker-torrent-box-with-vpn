@@ -143,9 +143,9 @@ if [[ -e "${__repo}/${auth}/config.toml" ]]; then
 fi
 nginx="$(key_of nginx)"
 run --rotate
-check "a rotation stops before anything changes" 1 err \
+check "a rotation stops before anything changes" 3 err \
   "ERROR: nginx qbittorrent_exporter predates gluetun's keys and could not send a new one"
-check "so the keys stay" 1 "${auth}/nginx/api_key" "${nginx}"
+check "so the keys stay" 3 "${auth}/nginx/api_key" "${nginx}"
 
 # CONFIG_FOLDER and CONTAINER_PREFIX read the way compose reads .env.
 fresh_repo <<'EOF'

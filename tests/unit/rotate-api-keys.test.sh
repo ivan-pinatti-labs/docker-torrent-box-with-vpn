@@ -569,13 +569,19 @@ if [[ "$(grep -c 'nginx -s reload' "${__state}/log")" -ne 2 ]]; then
   fail "nginx reloads onto the new header, then back onto the old one"
 fi
 
-# A client made before its key folder: nothing is rotated.
+# A client made before its key folder: nothing is rotated, and no file is
+# written, not even a key that was missing.
 deployment
 containers gluetun nginx
+put configs/gluetun/auth/qbittorrent_exporter/api_key old-gluetun
 run gluetun
 check "a client without its key folder stops the rotation" 1 err \
   "ERROR: nginx predates gluetun's keys and could not send a new one; recreate it first"
 refute "before gluetun restarts" log "podman restart gluetun"
+refute "with nothing to put back" err "old keys are back"
+if [[ -e "${__repo}/configs/gluetun/auth/nginx/api_key" ]]; then
+  fail "the missing nginx key is not written by the refused rotation"
+fi
 
 deployment
 sed -i 's/^GLUETUN_PROFILE=enabled$/GLUETUN_PROFILE=disabled/' "${__repo}/.env"

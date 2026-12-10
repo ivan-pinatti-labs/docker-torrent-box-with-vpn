@@ -1042,7 +1042,7 @@ restore_gluetun_auth() {
 }
 
 rotate_gluetun() {
-  local old_key saved
+  local old_key saved status
   old_key="$(cat "$GLUETUN_AUTH_DIR/qbittorrent_exporter/api_key" 2>/dev/null || true)"
   # The keys as they were, put back if the new ones cannot all be written or
   # gluetun cannot be restarted onto them. A copy that fails stops the run
@@ -1051,7 +1051,16 @@ rotate_gluetun() {
   if [[ -d "$GLUETUN_AUTH_DIR" ]]; then
     cp -pR "$GLUETUN_AUTH_DIR/." "$saved/"
   fi
-  "$SCRIPT_DIR/write-gluetun-auth.sh" --rotate || restore_gluetun_auth "$saved" "the new keys could not all be written"
+  # 3: refused before writing anything (a client predates its key folder), so
+  # there is nothing to put back.
+  status=0
+  "$SCRIPT_DIR/write-gluetun-auth.sh" --rotate || status=$?
+  if [[ "$status" -eq 3 ]]; then
+    exit 1
+  fi
+  if [[ "$status" -ne 0 ]]; then
+    restore_gluetun_auth "$saved" "the new keys could not all be written"
+  fi
   reload_nginx_for_gluetun
   echo "[gluetun] Restarting it to read the new keys; the VPN is down until it is healthy again..."
   podman restart "$(cname gluetun)" >/dev/null || restore_gluetun_auth "$saved" "gluetun would not restart"
