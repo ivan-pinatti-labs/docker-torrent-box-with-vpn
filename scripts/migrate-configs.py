@@ -72,6 +72,17 @@ ADDED = [
         ],
         earlier="GLUETUN_HEALTH_TARGET_ADDRESSES",
     ),
+    Added(
+        "gluetun",
+        "HTTP_CONTROL_SERVER_LOG",
+        "off",
+        [
+            "",
+            "### CONTROL SERVER LOG",
+            "# Added by scripts/migrate-configs.py (make start, make update); see",
+            "# configs/gluetun/.env.example for why (#667).",
+        ],
+    ),
 ]
 
 
