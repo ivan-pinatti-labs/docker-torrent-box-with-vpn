@@ -146,16 +146,19 @@ def _qbt_password_hash_in(conf_text: str) -> str:
     [WebUI] one wins when both are there, since that is the one 5.3 reads.
     An empty byte array is no hash, the same as a missing key.
     """
-    wanted = {"Preferences": "WebUI\\Password_PBKDF2=", "WebUI": "Password_PBKDF2="}
+    wanted = {"Preferences": "WebUI\\Password_PBKDF2", "WebUI": "Password_PBKDF2"}
     found = {}
     section = ""
     for line in conf_text.splitlines():
+        line = line.strip()
         if line.startswith("[") and line.endswith("]"):
             section = line[1:-1]
-        elif section in wanted and line.startswith(wanted[section]):
-            found.setdefault(section, line.split("=", 1)[1])
+            continue
+        key, sep, value = line.partition("=")
+        if sep and section in wanted and key.strip() == wanted[section]:
+            found.setdefault(section, value.strip())
     stored = found.get("WebUI", found.get("Preferences", ""))
-    return "" if stored.strip('"') in ("", "@ByteArray()") else stored
+    return "" if stored.strip('"').strip() in ("", "@ByteArray()") else stored
 
 
 def test_qbt_password_hash_is_read_from_either_layout():
@@ -179,6 +182,13 @@ def test_qbt_password_hash_is_read_from_either_layout():
     # An empty byte array is no hash.
     empty = "[WebUI]\nPassword_PBKDF2=@ByteArray()\n"  # pragma: allowlist secret
     assert _qbt_password_hash_in(empty) == ""
+    # Spaces around "=", which Qt reads too, change neither answer.
+    spaced = '[WebUI]\nPassword_PBKDF2 = "new"\n'  # pragma: allowlist secret
+    assert _qbt_password_hash_in(spaced) == '"new"'
+    spaced_empty = (
+        "[WebUI]\nPassword_PBKDF2= @ByteArray()\n"  # pragma: allowlist secret
+    )
+    assert _qbt_password_hash_in(spaced_empty) == ""
     seed = (
         REPO_ROOT / "configs/qbittorrent/config/qBittorrent/qBittorrent.conf.example"
     ).read_text()
