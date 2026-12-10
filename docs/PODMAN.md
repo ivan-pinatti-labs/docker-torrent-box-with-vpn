@@ -92,8 +92,8 @@ for what its own health check detects.
   update` on the running container; with a Podman whose `podman update` lacks
   `--health-on-failure`, `make start` says so and goes on without it. A recreated container loses
   it: `make start` sets it again, and so do the rotation scripts after they recreate homepage.
-  After `make rotate_certificate`'s recreate, or any recreate by hand, run `make start` (it
-  recreates nothing) or `make arm_health_restart`.
+  `make recreate SERVICE=<name>` sets it again too. After `make rotate_certificate`'s recreate,
+  or a recreate by hand, run `make start` (it recreates nothing) or `make arm_health_restart`.
 - Podman schedules health checks with systemd timers. Without a systemd user session nothing runs
   them, so nothing turns unhealthy or restarts, unless something else runs them, as the nested
   test stack's health ticker does ([TESTING.md](TESTING.md)).

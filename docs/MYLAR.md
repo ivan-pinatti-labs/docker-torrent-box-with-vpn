@@ -23,7 +23,7 @@ make build_images
 Then recreate the container:
 
 ```shell
-podman stop mylar && podman rm mylar && make start
+make recreate SERVICE=mylar
 ```
 
 ### Dockerfile

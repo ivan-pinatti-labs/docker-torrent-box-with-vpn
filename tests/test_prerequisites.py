@@ -459,3 +459,116 @@ def test_makefile_ignores_a_retired_vpn_on_service(vpn_on, routes, warns, fails)
     assert result.returncode == 0, result.stderr
     assert result.stdout.split("ROUTES=", 1)[1].split() == routes.split()
     assert ("no longer part of this stack" in result.stderr) is warns
+
+
+def _recreate_routes(tmp_path, saved, *args, dotenv_vpn_on=None, dotenv_routes=None):
+    """What `make recreate` would pass compose and decide about VPN_ON.
+
+    saved is what `make start` left in the VPN_ON state file (None for no
+    file). dotenv_vpn_on and dotenv_routes stand for VPN_ON and ROUTE_FILES
+    set in .env; args go on the command line.
+    """
+    state = tmp_path / "vpn_on.state"
+    if saved is not None:
+        state.write_text(f"{saved}\n")
+    show = (
+        "show_recreate: ; @echo 'FILES=$(RECREATE_COMPOSE_FILES)"
+        "|CHANGED=$(RECREATE_VPN_ON_CHANGED)|DRIFT=$(RECREATE_VPN_ON_DRIFT)"
+        "|ROUTES_ORIGIN=$(origin ROUTE_FILES)'"
+    )
+    # --eval runs before the Makefile is read, so its assignments come from
+    # a file as .env's do. VPN_ON needs override, since .env.example sets it
+    # and the Makefile's include would undo it; ROUTE_FILES, which .env.example
+    # leaves out, must not, since its origin is what is being tested.
+    dotenv_args = []
+    if dotenv_vpn_on is not None:
+        dotenv_args.append(f"--eval=override VPN_ON := {dotenv_vpn_on}")
+    if dotenv_routes is not None:
+        dotenv_args.append(f"--eval=ROUTE_FILES := {dotenv_routes}")
+    result = subprocess.run(  # nosec B603 B607 - fixed arguments
+        [
+            "make",
+            "--no-print-directory",
+            *dotenv_args,
+            f"--eval={show}",
+            "show_recreate",
+            f"VPN_STATE_FILE={state}",
+            *args,
+        ],
+        cwd=pathlib.Path(__file__).resolve().parent.parent,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    fields = dict(field.split("=", 1) for field in result.stdout.strip().split("|"))
+    if dotenv_routes is not None:
+        assert fields["ROUTES_ORIGIN"] == "file", (
+            "ROUTE_FILES is not set as .env sets it"
+        )
+    return fields["FILES"].split()[1::2], fields["CHANGED"], fields["DRIFT"]
+
+
+def test_recreate_keeps_the_routes_the_stack_was_started_with(tmp_path):
+    """A VPN_ON changed in .env since `make start` is named, not applied."""
+    files, changed, drift = _recreate_routes(tmp_path, "sonarr", dotenv_vpn_on="radarr")
+    assert files == ["docker-compose.yml", "docker-compose.routes/sonarr-vpn.yml"]
+    assert not changed
+    assert drift
+
+
+def test_recreate_keeps_saved_routes_when_vpn_on_is_cleared_in_dotenv(tmp_path):
+    files, changed, drift = _recreate_routes(tmp_path, "sonarr", dotenv_vpn_on="")
+    assert files == ["docker-compose.yml", "docker-compose.routes/sonarr-vpn.yml"]
+    assert not changed
+    assert drift
+
+
+def test_recreate_keeps_a_saved_empty_vpn_on(tmp_path):
+    """Started with no VPN routes: an empty state file is not a missing one."""
+    files, changed, drift = _recreate_routes(tmp_path, "", dotenv_vpn_on="sonarr")
+    assert files == ["docker-compose.yml"]
+    assert not changed
+    assert drift
+
+
+def test_recreate_refuses_a_command_line_vpn_on_against_a_saved_empty_one(tmp_path):
+    _, changed, _ = _recreate_routes(tmp_path, "", "VPN_ON=sonarr")
+    assert changed
+
+
+@pytest.mark.parametrize(
+    ("saved", "vpn_on", "refused"),
+    [
+        ("sonarr", "radarr", True),
+        ("sonarr,radarr", "radarr,sonarr", False),
+        (None, "radarr", False),
+    ],
+)
+def test_recreate_refuses_a_command_line_vpn_on_that_changes_routes(
+    tmp_path, saved, vpn_on, refused
+):
+    """In any order; with no state file the one given is all there is."""
+    files, changed, drift = _recreate_routes(tmp_path, saved, f"VPN_ON={vpn_on}")
+    assert bool(changed) is refused
+    assert not drift
+    if saved is None:
+        assert files[1:] == ["docker-compose.routes/radarr-vpn.yml"]
+
+
+RADARR_ROUTES = "docker-compose.routes/radarr-vpn.yml"
+
+
+def test_recreate_keeps_a_dotenv_route_files_equal_to_the_default(tmp_path):
+    """Equal to what VPN_ON in .env gives, it is still the routes `make
+    start` used, whatever VPN_ON was saved."""
+    files, _, _ = _recreate_routes(
+        tmp_path, "sonarr", dotenv_vpn_on="radarr", dotenv_routes=RADARR_ROUTES
+    )
+    assert files == ["docker-compose.yml", RADARR_ROUTES]
+
+
+def test_recreate_keeps_a_command_line_route_files(tmp_path):
+    files, _, _ = _recreate_routes(tmp_path, "sonarr", f"ROUTE_FILES={RADARR_ROUTES}")
+    assert files == ["docker-compose.yml", RADARR_ROUTES]

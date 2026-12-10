@@ -24,7 +24,7 @@ make build_images
 Then recreate the container:
 
 ```shell
-podman stop lazylibrarian && podman rm lazylibrarian && make start
+make recreate SERVICE=lazylibrarian
 ```
 
 ### Dockerfile

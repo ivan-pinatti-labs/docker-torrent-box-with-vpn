@@ -45,10 +45,9 @@ credentials come from `WEB_AUTHENTICATION_USERNAME`/`WEB_AUTHENTICATION_PASSWORD
 `configs/jdownloader2/.env.secrets` (gitignored, copy from `.env.secrets.example`), following the
 same committed-template-plus-gitignored-secrets pattern as `configs/grafana/`; see
 [COMPOSE_CONVENTIONS.md](COMPOSE_CONVENTIONS.md). Both env files are only read at container
-creation, so a password change needs a recreate, not a restart (with the image pins exported, see
-[MAKE_COMMANDS.md](MAKE_COMMANDS.md#image-versions)):
-`podman-compose --file docker-compose.yml --profile enabled up -d --force-recreate --no-deps jdownloader2`,
-then `make start`, which recreates nothing, to set Podman's restart on health failure on it again
+creation, so a password change needs a recreate, not a restart:
+`make recreate SERVICE=jdownloader2` ([MAKE_COMMANDS.md](MAKE_COMMANDS.md)), which also sets
+Podman's restart on health failure on it again
 ([PODMAN.md](PODMAN.md#podman-restarts-a-container-that-turns-unhealthy)).
 The healthcheck and the nginx reverse-proxy upstream both target `https://` for this reason.
 `make rotate_passwords SERVICE=jdownloader2` handles the password rotation and recreate; see
