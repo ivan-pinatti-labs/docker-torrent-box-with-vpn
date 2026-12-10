@@ -161,20 +161,20 @@ while every request behind `/calibre_content/` answered 502 (#621).
 `make bootstrap` copies `server-config.txt` only when it is missing (and asks before replacing
 one in a terminal), so an install seeded before #621 has a content server without a prefix,
 which answers 404 to every request behind `/calibre_content/`, LazyLibrarian's imports
-included. `make start` (and so `make update`) adds `url_prefix /calibre_content` to such a
-file and says so; a prefix already set is left alone. Calibre reads the file when its server
-starts, so restart Calibre after that `make start` if it was already running (`make update`
-recreates it anyway). Where the file cannot be written, `make start` says so and carries on;
-add it by hand then, either way:
+included. Add it once, either way:
 
 - In Calibre, **Preferences > Sharing over the net > Advanced**, set **Prefix to add to all
   URLs** to `/calibre_content`, then restart the server.
 - Or, with the `calibre` container stopped, add the line `url_prefix /calibre_content` to
   `configs/calibre/config/.config/calibre/server-config.txt` and start it again.
 
-A `CALIBRE_CHECK_URL` set in `.env` without the prefix needs it added too; unset, it takes the
-new default. `make rotate_all SERVICE=calibre` reads the prefix from that file, so it probes
-the server the way it is set either way.
+`cron_calibre_checker` follows `CALIBRE_CHECK_URL`, not the file. A `.env` made before this
+change sets it to `http://calibre-http:8081`, which keeps working against a server with no
+prefix; once you add the prefix, add it there too (`http://calibre-http:8081/calibre_content`)
+and recreate the checker (`make down`, then `make start`). A `.env` that does not set it
+takes the new default, which has the prefix, so on an install still without one either add
+the prefix or set the old URL in `.env`. `make rotate_all SERVICE=calibre` reads the prefix
+from `server-config.txt`, so it probes the server the way it is set either way.
 
 Each check logs its result, with the library, id, title and missing formats of every broken
 entry:

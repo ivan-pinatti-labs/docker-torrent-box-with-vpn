@@ -992,23 +992,27 @@ def test_rotate_calibre_password(docker_client):
     # The content server takes the new password too: the seeded gui.py.json
     # starts it with the GUI, under the seeded prefix (#621), and the
     # rotation's own validation already failed the run if it did not answer.
-    # --anyauth: over plain HTTP it asks for Digest, not Basic.
-    url = calibre_content_url("/ajax/library-info")
-    status = 0
-    for _ in range(10):
-        status, _body = container_http(
-            "calibre",
-            url,
-            extra_args=["--anyauth", "-u", f"calibre:{new_password}"],
-            timeout=TIMEOUT,
+    # --anyauth: over plain HTTP it asks for Digest, not Basic. An install
+    # whose GUI does not start the server (autolaunch_server off) is not
+    # checked by the rotation either.
+    gui = REPO_ROOT / "configs/calibre/config/.config/calibre/gui.py.json"
+    if gui.exists() and json.loads(gui.read_text()).get("autolaunch_server"):
+        url = calibre_content_url("/ajax/library-info")
+        status = 0
+        for _ in range(10):
+            status, _body = container_http(
+                "calibre",
+                url,
+                extra_args=["--anyauth", "-u", f"calibre:{new_password}"],
+                timeout=TIMEOUT,
+            )
+            if status == 200:
+                break
+            time.sleep(5)
+        assert status == 200, (
+            f"Calibre content server does not accept the new password at {url} "
+            f"(HTTP {status})"
         )
-        if status == 200:
-            break
-        time.sleep(5)
-    assert status == 200, (
-        f"Calibre content server does not accept the new password at {url} "
-        f"(HTTP {status})"
-    )
 
     # The desktop GUI/noVNC session shares the same password, via basic auth
     # over HTTPS with a self-signed certificate. It only starts once the

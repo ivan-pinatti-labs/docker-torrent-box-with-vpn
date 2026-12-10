@@ -340,11 +340,13 @@ start_stopped() {
 retry() {
   local timeout="$1" label="$2"
   shift 2
-  local elapsed=0
+  # Counted in sleeps, and bounded by the clock too, so a check that is slow
+  # to fail (a curl run to its --max-time) does not stretch the window.
+  local elapsed=0 deadline=$((SECONDS + timeout))
   until "$@" >/dev/null 2>&1; do
     sleep 5
     elapsed=$((elapsed + 5))
-    if [[ $elapsed -ge $timeout ]]; then
+    if [[ $elapsed -ge $timeout || $SECONDS -ge $deadline ]]; then
       return 1
     fi
     if ((elapsed % 30 == 0)); then
@@ -1828,9 +1830,9 @@ calibre_login_ok() {
 }
 
 # The URL prefix the content server answers under, from its own
-# server-config.txt (`make start` adds /calibre_content to one seeded before
-# #621, docs/CALIBRE.md): the last one set, with one leading slash and none
-# trailing, as Calibre itself takes it; none when it sets none.
+# server-config.txt (/calibre_content as seeded since #621; none on an older
+# install until the operator adds it, docs/CALIBRE.md): the last one set, with
+# one leading slash and none trailing, as Calibre itself takes it.
 calibre_url_prefix() {
   awk '$1 == "url_prefix" { p = $2 }
     END { sub(/\r$/, "", p); sub(/\/+$/, "", p); if (p != "" && p !~ /^\//) p = "/" p; print p }' \

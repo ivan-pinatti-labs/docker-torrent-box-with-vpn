@@ -167,7 +167,7 @@ STOP_COMPOSE_FILES := --file docker-compose.yml $(foreach route_file,$(STOP_ROUT
 # releases it, and pre-commit-checklists moves its own checkmake pin to
 # that release. Until then this form is load bearing. make treats the two
 # forms identically.
-.PHONY: all backup backup-configs backup-full backup-schedule bootstrap bootstrap_tests build_images calibre_library calibre_checker_secret calibre_url_prefix recyclarr_api_key_secret recyclarr_url_bases clean clean_all check_requirements seed_all seed_flaresolverr_chromedriver
+.PHONY: all backup backup-configs backup-full backup-schedule bootstrap bootstrap_tests build_images calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases clean clean_all check_requirements seed_all seed_flaresolverr_chromedriver
 .PHONY: configure_jellyfin_network configure_jdownloader2_api
 .PHONY: detect_secrets_create_baseline down enable_test_profiles generate_certificate
 .PHONY: arm_health_restart heal_vpn_dependents
@@ -1159,7 +1159,7 @@ remove_legacy_log_rotator:
 		$(RUNTIME) rm -f $$legacy >/dev/null; \
 	fi
 
-start: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases permissions_repair calibre_url_prefix gluetun_auth nginx_disabled_apps remove_legacy_log_rotator
+start: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases permissions_repair gluetun_auth nginx_disabled_apps remove_legacy_log_rotator
 	@# Says so when .env still carries pins that override versions.env, the
 	@# reason a deployment that pulled would otherwise keep its old images.
 	@./scripts/migrate-versions.py --check
@@ -1225,24 +1225,6 @@ calibre_checker_secret:
 		echo "Wrote a random password for the Calibre checker's account to $(CALIBRE_CHECKER_PASSWORD_FILE)."; }
 	@chmod 644 $(CALIBRE_CHECKER_PASSWORD_FILE)
 
-# Calibre's content server answers under /calibre_content, where nginx,
-# LazyLibrarian and cron_calibre_checker reach it (#621). server-config.txt is
-# seeded once, so one seeded before that sets no url_prefix: this adds it,
-# leaving a prefix already set alone. Calibre reads the file when its server
-# starts, so a running one takes it at its next restart (docs/CALIBRE.md).
-# A file it cannot write is named, not a failed start. After
-# permissions_repair, which gives the host user its access back.
-CALIBRE_SERVER_CONFIG := configs/calibre/config/.config/calibre/server-config.txt
-calibre_url_prefix:
-	@f=$(CALIBRE_SERVER_CONFIG); \
-	if [ -f "$$f" ] && ! grep -q '^url_prefix[[:space:]]' "$$f"; then \
-		if { [ -z "$$(tail -c 1 "$$f")" ] || echo; echo 'url_prefix /calibre_content'; } 2>/dev/null >>"$$f"; then \
-			echo "Added url_prefix /calibre_content to $$f (#621): Calibre's content server takes it at its next restart (docs/CALIBRE.md)."; \
-		else \
-			echo "WARNING: could not add url_prefix /calibre_content to $$f; add it by hand (docs/CALIBRE.md)."; \
-		fi; \
-	fi
-
 # The key Recyclarr 9's server requires on its API (at least 32 characters),
 # random and written once when missing, as the Calibre checker's password
 # above, and mode 644 whatever wrote it, since the container's own user reads
@@ -1274,7 +1256,7 @@ recyclarr_url_bases:
 			echo "ERROR: could not add the Sonarr and Radarr URL bases to $(RECYCLARR_SECRETS_FILE)."; exit 1; }; \
 		echo "Added the Sonarr and Radarr URL bases to $(RECYCLARR_SECRETS_FILE), which Recyclarr 9 needs."; }
 
-start_library: storage_guard calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases permissions_repair calibre_url_prefix gluetun_auth nginx_disabled_apps
+start_library: storage_guard calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases permissions_repair gluetun_auth nginx_disabled_apps
 	@echo "Starting Media Library containers..."
 	@./scripts/check-network-subnets.sh
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_apps || $(RUNTIME) network create --subnet ${APPS_SUBNET} --ip-range ${APPS_DYNAMIC_IP_RANGE} $(COMPOSE_PROJECT_NAME)_apps
