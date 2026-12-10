@@ -524,6 +524,13 @@ check "a dependent that will not restart is reported" 1 err \
   "ERROR: could not restart qbittorrent, still on gluetun's old network; restart it by hand."
 check "after the others are restarted" 1 log "podman restart sonarr"
 
+deployment
+gluetun_clients
+rule '^podman ps --format' 125 ''
+run gluetun
+check "a podman that cannot list the containers stops the run" 125 log "podman ps --format"
+refute "rather than passing validation" out "$(ok gluetun)"
+
 # A gluetun that will not restart keeps its old keys, so its clients do too.
 deployment
 gluetun_clients

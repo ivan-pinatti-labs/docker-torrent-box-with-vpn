@@ -1011,9 +1011,12 @@ reload_nginx_for_gluetun() {
 # download clients. They keep the namespace of the gluetun they started with,
 # so each is restarted after gluetun.
 restart_gluetun_dependents() {
-  local gluetun_id name mode failed=()
+  local gluetun_id names name mode failed=()
   gluetun_id="$(podman container inspect -f '{{.Id}}' "$(cname gluetun)")"
-  for name in $(podman ps --format '{{.Names}}'); do
+  # Its own assignment, so a podman that cannot list them stops the run
+  # rather than looking like a stack with nothing in gluetun's network.
+  names="$(podman ps --format '{{.Names}}')"
+  for name in $names; do
     mode="$(podman container inspect -f '{{.HostConfig.NetworkMode}}' "$name" 2>/dev/null || true)"
     if [[ "$mode" == "container:$gluetun_id" || "$mode" == "container:$(cname gluetun)" ]]; then
       echo "[gluetun] Restarting $name, which shares its network..."
