@@ -1823,7 +1823,9 @@ bazarr_login_ok() {
 # (basic auth over HTTPS with a self-signed certificate).
 calibre_login_ok() {
   local code
-  code=$(container_curl calibre -sk -o /dev/null -w '%{http_code}' -u "${CALIBRE_USER}:$1" "https://127.0.0.1:${CALIBRE_DESKTOP_HTTPS_PORT}/")
+  # --max-time: a desktop that takes the connection and never answers would
+  # otherwise hold the validation, and the whole run waiting on it, forever.
+  code=$(container_curl calibre -sk -o /dev/null -w '%{http_code}' --max-time 10 -u "${CALIBRE_USER}:$1" "https://127.0.0.1:${CALIBRE_DESKTOP_HTTPS_PORT}/")
   [[ "$code" == "200" ]]
 }
 

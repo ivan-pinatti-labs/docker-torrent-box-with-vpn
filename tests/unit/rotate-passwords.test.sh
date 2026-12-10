@@ -530,6 +530,8 @@ check "then its content server is checked too" 1 log \
   "podman exec calibre curl -s -o /dev/null -w %{http_code} --anyauth --max-time 5 --noproxy * -u calibre:$(new_password calibre) http://127.0.0.1:8081/calibre_content/ajax/library-info"
 check "Calibre-Web gets one restart" 1 out "[Calibre-Web] Not responding after 90s; restarting..." "$(ok calibre-web)"
 check "the desktop service is what restarts" 1 log "podman exec calibre s6-svc -r /run/service/svc-de"
+check "and each desktop login has a deadline" 1 log \
+  "podman exec calibre curl -sk -o /dev/null -w %{http_code} --max-time 10 -u calibre:$(new_password calibre) https://127.0.0.1:8181/"
 
 # NZBHydra2 v9 answers a login without its CSRF token with a 403, so a login
 # page that sets none fails validation instead of posting without it (#371).
