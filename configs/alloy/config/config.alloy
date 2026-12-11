@@ -618,11 +618,13 @@ loki.process "redact" {
     replace    = "<redacted>"
   }
 
-  // A presigned URL's signature and credential (S3's X-Amz-* ones, a CDN's
-  // Signature, Azure's sig), which JDownloader2 logs with a download's URL
-  // (#669): until it expires, the URL fetches the file for anyone.
+  // A presigned URL's signature and credential (S3's X-Amz-* ones, Google
+  // Cloud Storage's X-Goog-*, a CDN's Signature, Azure's sig), which
+  // JDownloader2 logs with a download's URL (#669): until it expires, the
+  // URL fetches the file for anyone. The & before one may be escaped, as
+  // backslash u0026, like the rules above.
   stage.replace {
-    expression = `(?i)[?&](?:x-amz-(?:signature|credential|security-token)|signature|sig)=([^&\s"'\\]+)`
+    expression = `(?i)(?:[?&]|\\u0026)(?:x-(?:amz|goog)-(?:signature|credential|security-token)|signature|sig)=([^&\s"'\\]+)`
     replace    = "<redacted>"
   }
 

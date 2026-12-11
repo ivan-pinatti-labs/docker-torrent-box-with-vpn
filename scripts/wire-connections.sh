@@ -21,8 +21,8 @@ set -euo pipefail
 #
 # qBittorrent is also told to trust nginx's services address, and nothing
 # else, as its reverse proxy (see ensure_qbittorrent_reverse_proxy), and to
-# keep a week of its file log while it still has the default month (see
-# ensure_qbittorrent_log_retention).
+# keep its month of file log in 1 MB files, not 65 KB ones, while it still
+# has the default (see ensure_qbittorrent_log_retention).
 #
 # Cleanuparr gets its login and API key, qBittorrent and every enabled arr
 # app as connections, and its queue cleaner set to clear the downloads
@@ -1837,26 +1837,27 @@ ensure_qbittorrent_reverse_proxy() {
   echo "[qBittorrent] Done."
 }
 
-# qBittorrent's default file log is a month of 65 KB files, about 450 of them,
-# while Alloy already ships qbittorrent.log to Loki (#669). The seed
-# qBittorrent.conf.example keeps 7 days in 1 MB files, about 15; an existing
-# install is given the same here, but only while it still has qBittorrent's
-# defaults, deleting old logs included, so a retention chosen by hand is
-# kept (one that never deletes them as well). The API gives the size in
-# KiB. Set through the live API, as ensure_qbittorrent_reverse_proxy says.
+# qBittorrent's default file log is a month of 65 KB files, about 450 of them
+# (#669). The seed qBittorrent.conf.example keeps the month in 1 MB files,
+# about 32 for the same space; an existing install is given the same here,
+# but only while it still has qBittorrent's defaults, deleting old logs
+# included, so a retention chosen by hand is kept (one that never deletes
+# them as well). The month stays because Loki, which would hold the rest, is
+# off by default. The API gives the size in KiB. Set through the live API, as
+# ensure_qbittorrent_reverse_proxy says.
 # Args: base_url jar preferences
 ensure_qbittorrent_log_retention() {
   local base_url="$1" jar="$2" preferences="$3"
-  if jq -e '.file_log_delete_old == true and .file_log_age == 7 and .file_log_age_type == 0 and .file_log_max_size == 1024' <<<"$preferences" >/dev/null; then
-    echo "[qBittorrent] Already keeps 7 days of its log, skipping."
+  if jq -e '.file_log_delete_old == true and .file_log_age == 1 and .file_log_age_type == 1 and .file_log_max_size == 1024' <<<"$preferences" >/dev/null; then
+    echo "[qBittorrent] Already keeps its log in 1 MB files, skipping."
     return 0
   elif ! jq -e '.file_log_delete_old == true and .file_log_age == 1 and .file_log_age_type == 1 and .file_log_max_size == 65' <<<"$preferences" >/dev/null; then
     echo "[qBittorrent] Log retention was set by hand, skipping."
     return 0
   fi
-  echo "[qBittorrent] Keeping 7 days of its log, in 1 MB files..."
+  echo "[qBittorrent] Keeping its month of log in 1 MB files, not 65 KB ones..."
   if ! container_curl qbittorrent -sk --fail -b "$jar" -o /dev/null \
-    --data-urlencode 'json={"file_log_age":7,"file_log_age_type":0,"file_log_max_size":1024}' \
+    --data-urlencode 'json={"file_log_max_size":1024}' \
     "${base_url}/app/setPreferences"; then
     echo "[qBittorrent] WARNING: setPreferences failed, so log retention was not set."
     return 1

@@ -1,6 +1,6 @@
 [Application]
-FileLogger\Age=7
-FileLogger\AgeType=0
+FileLogger\Age=1
+FileLogger\AgeType=1
 FileLogger\MaxSizeBytes=1048576
 
 [AutoRun]

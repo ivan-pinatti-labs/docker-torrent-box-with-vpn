@@ -431,6 +431,9 @@ MORE = [
     f"https://b.s3.amazonaws.com/f?X-Amz-Security-Token={SECRET}",
     f"https://cdn.example.com/f?Expires=1&Signature={SECRET}&Key-Pair-Id=K",
     f"https://acct.blob.core.windows.net/c/f?sv=2024&sig={SECRET}",
+    f'{{"msg":"GET https://acct.blob.core.windows.net/c/f?sv=2024\\u0026sig={SECRET}"}}',
+    f"https://storage.googleapis.com/b/f?X-Goog-Credential=k&X-Goog-Signature={SECRET}",
+    f"https://storage.googleapis.com/b/f?X-Goog-Credential={SECRET}&X-Goog-Date=1",
     f"Authorization: Token {SECRET}",
     f"Authorization: Basic {SECRET}",
     # Python dict reprs, as Bazarr and LazyLibrarian log them.

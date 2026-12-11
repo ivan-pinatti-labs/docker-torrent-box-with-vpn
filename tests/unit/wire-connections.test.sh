@@ -266,8 +266,8 @@ EOF
   # Mylar answering.
   rule 'mylar curl -sk --max-time 10 -o /dev/null' 0 200
   # qBittorrent, already trusting only nginx as its reverse proxy, and
-  # keeping a week of its log.
-  rule "${QBT_PREFERENCES}" 0 '{"web_ui_reverse_proxy_enabled": true, "web_ui_reverse_proxies_list": "192.0.2.5", "file_log_delete_old": true, "file_log_age": 7, "file_log_age_type": 0, "file_log_max_size": 1024}'
+  # keeping its month of log in 1 MB files.
+  rule "${QBT_PREFERENCES}" 0 '{"web_ui_reverse_proxy_enabled": true, "web_ui_reverse_proxies_list": "192.0.2.5", "file_log_delete_old": true, "file_log_age": 1, "file_log_age_type": 1, "file_log_max_size": 1024}'
   # ... and removing mylar's torrents with their files at the share limit.
   rule "${QBT_CATEGORIES}" 0 '{"mylar": {"name": "mylar", "share_limit_action": "RemoveWithContent"}, "sonarr": {"name": "sonarr", "share_limit_action": "Default"}}'
   rule 'exec qbittorrent curl -sk --fail -b \S+ \S+/api/v2/app/version$' 0 "v5.3.0"
@@ -384,10 +384,9 @@ check "qBittorrent trusts only nginx" 0 out \
 check "qBittorrent is given nginx's address" 0 log \
   'json={"web_ui_reverse_proxy_enabled":true,"web_ui_reverse_proxies_list":"192.0.2.5"}' \
   "podman exec qbittorrent rm -f /tmp/qbt_wire_cookies."
-check "qBittorrent keeps a week of its log, in 1 MB files" 0 out \
-  "[qBittorrent] Keeping 7 days of its log, in 1 MB files..."
-check "set through its API, the size in KiB" 0 log \
-  'json={"file_log_age":7,"file_log_age_type":0,"file_log_max_size":1024}'
+check "qBittorrent keeps its month of log in 1 MB files" 0 out \
+  "[qBittorrent] Keeping its month of log in 1 MB files, not 65 KB ones..."
+check "set through its API, the size in KiB" 0 log 'json={"file_log_max_size":1024}'
 check "a fresh stack is wired" 0 out \
   "[Audiobookshelf] Creating initial root user..." "[Audiobookshelf] Creating initial API key..." "[Audiobookshelf] Done." \
   "[Calibre] Creating content server user..." "[Calibre] Done." \
@@ -446,7 +445,7 @@ check "a wired stack is left alone" 0 out \
   "[Prowlarr] Indexer 'Internet Archive' already exists, skipping." \
   "[Prowlarr] Indexers present in every enabled arr app." "[Mylar] Already has comics, skipping placeholder." \
   "[qBittorrent] Already trusts only nginx (192.0.2.5) as its reverse proxy, skipping." \
-  "[qBittorrent] Already keeps 7 days of its log, skipping." \
+  "[qBittorrent] Already keeps its log in 1 MB files, skipping." \
   "[qBittorrent] The mylar category already acts at its share limit (RemoveWithContent), skipping." \
   "[Mylar] Download client addresses already match GLUETUN_SERVICES_IP, skipping." \
   "[LazyLibrarian] Download client addresses already match GLUETUN_SERVICES_IP, skipping." \
@@ -1020,7 +1019,7 @@ deployment
 sed -i 's/^LAN_IP=.*/LAN_IP=192.168.1.50/' "${__repo}/.env"
 containers jellyfin sonarr radarr whisparr prowlarr lazylibrarian mylar qbittorrent
 # qBittorrent trusts some other proxy, has its default log retention, and
-# will take neither nginx's address nor a week of log.
+# will take neither nginx's address nor 1 MB log files.
 rule "${QBT_PREFERENCES}" 0 '{"web_ui_reverse_proxy_enabled": true, "web_ui_reverse_proxies_list": "172.16.0.0/12", "file_log_delete_old": true, "file_log_age": 1, "file_log_age_type": 1, "file_log_max_size": 65}'
 rule 'exec qbittorrent curl .*/api/v2/app/setPreferences$' 22 ""
 # Jellyfin refuses the placeholder login: curl --fail exits 22 on a 401.
@@ -1071,7 +1070,7 @@ run
 check "keys an older .env lacks come from .env.example" 0 out \
   "[qBittorrent] Trusting only nginx (198.51.100.7) as its reverse proxy..."
 check "a log retention set by hand is kept" 0 out "[qBittorrent] Log retention was set by hand, skipping."
-refute "and not changed" log 'json={"file_log_age"'
+refute "and not changed" log 'json={"file_log_max_size"'
 check "and the container name takes .env.example's empty prefix" 0 log "podman exec qbittorrent rm -f /tmp/qbt_wire_cookies."
 # The value make exports wins over .env.example's, as it does for compose.
 NGINX_SERVICES_IP=192.0.2.7 run
