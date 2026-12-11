@@ -311,7 +311,8 @@ On the server, check the `sync` setting of the dataset or volume behind the
 share (`zfs get sync` on ZFS, or the NAS's own equivalent). With
 `sync=always` every small write waits for the log device; `sync=standard` is
 enough for `data/`, since no database lives on the share (see above), and
-Samba still flushes whenever a client asks it to.
+Samba still flushes whenever a client asks it to, unless the share sets
+`strict sync = no`.
 
 ## Surviving a Reboot
 
