@@ -425,6 +425,12 @@ MORE = [
     f"X-MediaBrowser-Token: {SECRET}",
     f"ApiKey: {SECRET}",
     f"GET /api?api-key={SECRET}&q=x",
+    # Presigned download URLs, as JDownloader2 logs them (#669).
+    f"--ID:52TS:1765459200000- GET https://b.s3.amazonaws.com/f?X-Amz-Signature={SECRET}&X-Amz-Date=1",
+    f"Download https://b.s3.amazonaws.com/f?X-Amz-Credential={SECRET}&X-Amz-Expires=600",
+    f"https://b.s3.amazonaws.com/f?X-Amz-Security-Token={SECRET}",
+    f"https://cdn.example.com/f?Expires=1&Signature={SECRET}&Key-Pair-Id=K",
+    f"https://acct.blob.core.windows.net/c/f?sv=2024&sig={SECRET}",
     f"Authorization: Token {SECRET}",
     f"Authorization: Basic {SECRET}",
     # Python dict reprs, as Bazarr and LazyLibrarian log them.

@@ -1841,15 +1841,16 @@ ensure_qbittorrent_reverse_proxy() {
 # while Alloy already ships qbittorrent.log to Loki (#669). The seed
 # qBittorrent.conf.example keeps 7 days in 1 MB files, about 15; an existing
 # install is given the same here, but only while it still has qBittorrent's
-# defaults, so a retention chosen by hand is kept. The API gives the size in
+# defaults, deleting old logs included, so a retention chosen by hand is
+# kept (one that never deletes them as well). The API gives the size in
 # KiB. Set through the live API, as ensure_qbittorrent_reverse_proxy says.
 # Args: base_url jar preferences
 ensure_qbittorrent_log_retention() {
   local base_url="$1" jar="$2" preferences="$3"
-  if jq -e '.file_log_age == 7 and .file_log_age_type == 0 and .file_log_max_size == 1024' <<<"$preferences" >/dev/null; then
+  if jq -e '.file_log_delete_old == true and .file_log_age == 7 and .file_log_age_type == 0 and .file_log_max_size == 1024' <<<"$preferences" >/dev/null; then
     echo "[qBittorrent] Already keeps 7 days of its log, skipping."
     return 0
-  elif ! jq -e '.file_log_age == 1 and .file_log_age_type == 1 and .file_log_max_size == 65' <<<"$preferences" >/dev/null; then
+  elif ! jq -e '.file_log_delete_old == true and .file_log_age == 1 and .file_log_age_type == 1 and .file_log_max_size == 65' <<<"$preferences" >/dev/null; then
     echo "[qBittorrent] Log retention was set by hand, skipping."
     return 0
   fi

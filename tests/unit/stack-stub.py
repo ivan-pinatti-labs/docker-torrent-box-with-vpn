@@ -328,6 +328,17 @@ def index_of(doc: dict, a: dict) -> list:
     return [tags.index(a["t"]) if a["t"] in tags else None]
 
 
+def _log_retention(d: dict) -> tuple:
+    """qBittorrent's file log settings, as its preferences give them."""
+    keys = (
+        "file_log_delete_old",
+        "file_log_age",
+        "file_log_age_type",
+        "file_log_max_size",
+    )
+    return tuple(d.get(key) for key in keys)
+
+
 FILTERS = {
     ".": lambda d, a: [d],
     # The mylar category's share limit action, "none" without the category
@@ -381,13 +392,13 @@ FILTERS = {
         d.get("web_ui_reverse_proxy_enabled") is True
         and d.get("web_ui_reverse_proxies_list") == a["ip"]
     ],
-    ".file_log_age == 1 and .file_log_age_type == 1 and .file_log_max_size == 65": lambda d, a: [
-        (d.get("file_log_age"), d.get("file_log_age_type"), d.get("file_log_max_size"))
-        == (1, 1, 65)
+    ".file_log_delete_old == true and .file_log_age == 1"
+    " and .file_log_age_type == 1 and .file_log_max_size == 65": lambda d, a: [
+        _log_retention(d) == (True, 1, 1, 65)
     ],
-    ".file_log_age == 7 and .file_log_age_type == 0 and .file_log_max_size == 1024": lambda d, a: [
-        (d.get("file_log_age"), d.get("file_log_age_type"), d.get("file_log_max_size"))
-        == (7, 0, 1024)
+    ".file_log_delete_old == true and .file_log_age == 7"
+    " and .file_log_age_type == 0 and .file_log_max_size == 1024": lambda d, a: [
+        _log_retention(d) == (True, 7, 0, 1024)
     ],
     '{name: "wire-connections", userId: $userId, isActive: true}': lambda d, a: [
         {"name": "wire-connections", "userId": a["userId"], "isActive": True}

@@ -267,7 +267,7 @@ EOF
   rule 'mylar curl -sk --max-time 10 -o /dev/null' 0 200
   # qBittorrent, already trusting only nginx as its reverse proxy, and
   # keeping a week of its log.
-  rule "${QBT_PREFERENCES}" 0 '{"web_ui_reverse_proxy_enabled": true, "web_ui_reverse_proxies_list": "192.0.2.5", "file_log_age": 7, "file_log_age_type": 0, "file_log_max_size": 1024}'
+  rule "${QBT_PREFERENCES}" 0 '{"web_ui_reverse_proxy_enabled": true, "web_ui_reverse_proxies_list": "192.0.2.5", "file_log_delete_old": true, "file_log_age": 7, "file_log_age_type": 0, "file_log_max_size": 1024}'
   # ... and removing mylar's torrents with their files at the share limit.
   rule "${QBT_CATEGORIES}" 0 '{"mylar": {"name": "mylar", "share_limit_action": "RemoveWithContent"}, "sonarr": {"name": "sonarr", "share_limit_action": "Default"}}'
   rule 'exec qbittorrent curl -sk --fail -b \S+ \S+/api/v2/app/version$' 0 "v5.3.0"
@@ -335,7 +335,7 @@ rule '/prowlarr/api/v1/indexerstatus$' 0 '[{"id": 3}]' 6
 rule 'exec sonarr curl -sk --fail -H X-Api-Key: \S+ \S+/api/v3/indexer$' 0 '[]' 1
 rule 'mylar curl -sk --max-time 10 -o /dev/null' 0 000 7
 # qBittorrent with its own defaults: a month of its log, in 65 KiB files.
-rule "${QBT_PREFERENCES}" 0 '{"web_ui_reverse_proxy_enabled": false, "web_ui_reverse_proxies_list": "", "file_log_age": 1, "file_log_age_type": 1, "file_log_max_size": 65}'
+rule "${QBT_PREFERENCES}" 0 '{"web_ui_reverse_proxy_enabled": false, "web_ui_reverse_proxies_list": "", "file_log_delete_old": true, "file_log_age": 1, "file_log_age_type": 1, "file_log_max_size": 65}'
 # Cleanuparr never set up, on a deployment updated to it rather than
 # bootstrapped, so its secret files were never seeded. Its queue cleaner holds
 # one pattern of its own already. The arr rule comes first so the general
@@ -1021,7 +1021,7 @@ sed -i 's/^LAN_IP=.*/LAN_IP=192.168.1.50/' "${__repo}/.env"
 containers jellyfin sonarr radarr whisparr prowlarr lazylibrarian mylar qbittorrent
 # qBittorrent trusts some other proxy, has its default log retention, and
 # will take neither nginx's address nor a week of log.
-rule "${QBT_PREFERENCES}" 0 '{"web_ui_reverse_proxy_enabled": true, "web_ui_reverse_proxies_list": "172.16.0.0/12", "file_log_age": 1, "file_log_age_type": 1, "file_log_max_size": 65}'
+rule "${QBT_PREFERENCES}" 0 '{"web_ui_reverse_proxy_enabled": true, "web_ui_reverse_proxies_list": "172.16.0.0/12", "file_log_delete_old": true, "file_log_age": 1, "file_log_age_type": 1, "file_log_max_size": 65}'
 rule 'exec qbittorrent curl .*/api/v2/app/setPreferences$' 22 ""
 # Jellyfin refuses the placeholder login: curl --fail exits 22 on a 401.
 rule '/Users/AuthenticateByName$' 22 ""
@@ -1065,8 +1065,8 @@ deployment
 sed -i '/^NGINX_SERVICES_IP=/d; /^CONTAINER_PREFIX=/d' "${__repo}/.env"
 put .env.example "$(printf '%s\n' "CONTAINER_PREFIX=" "NGINX_SERVICES_IP=198.51.100.7")"
 containers qbittorrent
-# ... and a log retention of its own, 3 days.
-rule "${QBT_PREFERENCES}" 0 '{"web_ui_reverse_proxy_enabled": false, "web_ui_reverse_proxies_list": "", "file_log_age": 3, "file_log_age_type": 0, "file_log_max_size": 65}'
+# ... and old logs kept for ever, at the default age.
+rule "${QBT_PREFERENCES}" 0 '{"web_ui_reverse_proxy_enabled": false, "web_ui_reverse_proxies_list": "", "file_log_delete_old": false, "file_log_age": 1, "file_log_age_type": 1, "file_log_max_size": 65}'
 run
 check "keys an older .env lacks come from .env.example" 0 out \
   "[qBittorrent] Trusting only nginx (198.51.100.7) as its reverse proxy..."

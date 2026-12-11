@@ -618,6 +618,14 @@ loki.process "redact" {
     replace    = "<redacted>"
   }
 
+  // A presigned URL's signature and credential (S3's X-Amz-* ones, a CDN's
+  // Signature, Azure's sig), which JDownloader2 logs with a download's URL
+  // (#669): until it expires, the URL fetches the file for anyone.
+  stage.replace {
+    expression = `(?i)[?&](?:x-amz-(?:signature|credential|security-token)|signature|sig)=([^&\s"'\\]+)`
+    replace    = "<redacted>"
+  }
+
   // Cookie and Set-Cookie headers, every cookie in them: up to the end of the
   // line, or of the JSON string the header sits in.
   stage.replace {
