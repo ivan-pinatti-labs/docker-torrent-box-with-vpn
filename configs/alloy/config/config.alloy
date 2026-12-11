@@ -133,9 +133,19 @@ loki.process "qbittorrent" {
   }
 }
 
-// JDownloader2 application logs
+// JDownloader2 (#669): Java logs, a folder per start under /jdownloader2logs,
+// one file per logger. The live file is <logger>.log.0; JDownloader2 renames
+// it .1, .2 and up and prunes them itself, so only .0 is read, and a renamed
+// file is not read again. gc/ holds the JVM's GC log and updatehistory/ the
+// updater's; output.log, one level up, repeats every logger's lines. Each
+// entry starts --ID:<thread>TS:<epoch ms>-, and a banner line of dashes
+// around "Thread: " marks a change of thread, which is dropped. A Java stack
+// trace follows on lines of its own, and stays in its entry.
 local.file_match "jdownloader2" {
-  path_targets = [{"__path__" = "/jdownloader2logs/*.log"}]
+  path_targets = [{
+    "__path__"         = "/jdownloader2logs/*/*.log.0",
+    "__path_exclude__" = "/jdownloader2logs/{gc,updatehistory}/*",
+  }]
 }
 
 loki.source.file "jdownloader2" {
@@ -153,15 +163,36 @@ loki.process "jdownloader2" {
     }
   }
 
+  // The logger's name, without the per run @<hash> some loggers carry, so
+  // a restart does not start a new stream.
   stage.regex {
     source     = "filename"
-    expression = `.*\/(?P<logfile>[^/]+)\.log`
+    expression = `.*\/(?P<logfile>[^/@]+)(@[0-9a-f]+)?\.log\.0$`
   }
 
   stage.labels {
     values = {
       logfile = "",
     }
+  }
+
+  stage.drop {
+    expression = `^-+Thread: `
+  }
+
+  stage.multiline {
+    firstline     = `^--ID:\d+TS:\d+-`
+    max_wait_time = "3s"
+    max_lines     = 1000
+  }
+
+  stage.regex {
+    expression = `^--ID:\d+TS:(?P<ts>\d+)-`
+  }
+
+  stage.timestamp {
+    source = "ts"
+    format = "UnixMs"
   }
 }
 

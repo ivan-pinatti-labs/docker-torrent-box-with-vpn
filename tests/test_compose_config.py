@@ -501,6 +501,26 @@ def test_qbittorrent_seed_queueing(key, expected):
     assert parser.get("BitTorrent", key) == str(expected).lower()
 
 
+def test_qbittorrent_seed_keeps_a_week_of_log():
+    """#669: 7 days in 1 MB files, not the default month in 65 KB ones, as
+    wire-connections.sh sets on an install that still has the default."""
+    parser = configparser.ConfigParser(strict=False, interpolation=None)
+    parser.optionxform = str
+    parser.read_string(
+        (
+            REPO_ROOT
+            / "configs/qbittorrent/config/qBittorrent/qBittorrent.conf.example"
+        ).read_text()
+    )
+    assert dict(parser["Application"]) == {
+        "FileLogger\\Age": "7",
+        "FileLogger\\AgeType": "0",  # days
+        "FileLogger\\MaxSizeBytes": "1048576",
+    }
+    wire = (REPO_ROOT / "scripts/wire-connections.sh").read_text()
+    assert '"file_log_age":7,"file_log_age_type":0,"file_log_max_size":1024' in wire
+
+
 def test_qbittorrent_seed_queue_caps_leave_room():
     """The total cap counts slow torrents, so it sits above the download and
     upload caps together: a few dead downloads no longer hold every slot,

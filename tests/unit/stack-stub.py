@@ -381,6 +381,10 @@ FILTERS = {
         d.get("web_ui_reverse_proxy_enabled") is True
         and d.get("web_ui_reverse_proxies_list") == a["ip"]
     ],
+    ".file_log_age == 1 and .file_log_age_type == 1 and .file_log_max_size == 65": lambda d, a: [
+        (d.get("file_log_age"), d.get("file_log_age_type"), d.get("file_log_max_size"))
+        == (1, 1, 65)
+    ],
     '{name: "wire-connections", userId: $userId, isActive: true}': lambda d, a: [
         {"name": "wire-connections", "userId": a["userId"], "isActive": True}
     ],

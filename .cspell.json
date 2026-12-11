@@ -817,6 +817,7 @@
     "unreviewed",
     "unscanned",
     "untracking",
+    "updatehistory",
     "urandom",
     "urlencode",
     "urllib",

@@ -321,6 +321,7 @@ def test_every_source_goes_through_redaction():
         ("/jellyfinlogs", "/jellyfinlogs/log_*.log"),
         ("/audiobookshelflogs", "/audiobookshelflogs/daily/*.txt"),
         ("/cleanuparrlogs", "/cleanuparrlogs/*.txt"),
+        ("/jdownloader2logs", "/jdownloader2logs/*/*.log.0"),
     ],
 )
 def test_each_app_log_is_mounted_and_tailed(mount, pattern):
@@ -370,6 +371,46 @@ def test_level_label_is_the_level(process, line, level):
     ]
     match = re.search(expression, line)
     assert match and match.group("level") == level
+
+
+def _jdownloader2_expression(marker: str) -> str:
+    (expression,) = [
+        e for e in re.findall(r"`([^`]+)`", _block("jdownloader2")) if marker in e
+    ]
+    return expression
+
+
+@pytest.mark.parametrize(
+    ("path", "logfile"),
+    [
+        ("/jdownloader2logs/1765459200000_x/Download.log.0", "Download"),
+        ("/jdownloader2logs/1765459200000_x/Captcha@6b2fad11.log.0", "Captcha"),
+        (
+            "/jdownloader2logs/1765459200000_x/jd.controlling.Watchdog.log.0",
+            "jd.controlling.Watchdog",
+        ),
+    ],
+)
+def test_jdownloader2_logfile_is_the_logger_without_its_run_hash(path, logfile):
+    """#669: a restart's new @<hash> does not start a new logfile stream."""
+    match = re.search(_jdownloader2_expression("(?P<logfile>"), path)
+    assert match and match.group("logfile") == logfile
+
+
+def test_jdownloader2_entries_keep_their_own_time():
+    entry = "--ID:52TS:1765459200000-12/11/26 - [jd.Launcher] -> started"
+    assert re.search(_jdownloader2_expression(r"TS:\d+-"), entry)
+    match = re.search(_jdownloader2_expression("(?P<ts>"), entry)
+    assert match and match.group("ts") == "1765459200000"
+    assert 'format = "UnixMs"' in _block("jdownloader2")
+    # A stack trace line belongs to the entry above it.
+    assert not re.search(_jdownloader2_expression(r"TS:\d+-"), "\tat jd.Launcher.main")
+
+
+def test_jdownloader2_thread_banners_are_dropped():
+    drop = _jdownloader2_expression("Thread: ")
+    assert re.search(drop, "------------------------Thread: 52:Main-----------")
+    assert not re.search(drop, "--ID:52TS:1765459200000- Thread: none")
 
 
 # Headers, dicts and values the plain samples above do not cover: each line

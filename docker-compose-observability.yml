@@ -179,7 +179,7 @@ services:
       - ${LOGS_FOLDER}/nginx:/nginxlogs:ro
       - ${CONFIG_FOLDER}/sabnzbd/config/logs:/sabnzbdlogs:ro
       - ${CONFIG_FOLDER}/qbittorrent/config/qBittorrent/logs:/qbittorrentlogs:ro
-      - ${CONFIG_FOLDER}/jdownloader2/config/log:/jdownloader2logs:ro
+      - ${CONFIG_FOLDER}/jdownloader2/config/logs:/jdownloader2logs:ro
       # Every other app's own log (#540), each folder created up front by
       # permissions.yml so podman never makes one as the host user.
       - ${CONFIG_FOLDER}/sonarr/config/logs:/arrlogs/sonarr:ro

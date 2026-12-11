@@ -265,8 +265,9 @@ EOF
   rule 'exec (lidarr|radarr|sonarr) curl -sk --fail -H X-Api-Key: \S+ \S+/api/v[13]/indexer$' 0 '[{"id": 1}]'
   # Mylar answering.
   rule 'mylar curl -sk --max-time 10 -o /dev/null' 0 200
-  # qBittorrent, already trusting only nginx as its reverse proxy.
-  rule "${QBT_PREFERENCES}" 0 '{"web_ui_reverse_proxy_enabled": true, "web_ui_reverse_proxies_list": "192.0.2.5"}'
+  # qBittorrent, already trusting only nginx as its reverse proxy, and
+  # keeping a week of its log.
+  rule "${QBT_PREFERENCES}" 0 '{"web_ui_reverse_proxy_enabled": true, "web_ui_reverse_proxies_list": "192.0.2.5", "file_log_age": 7, "file_log_age_type": 0, "file_log_max_size": 1024}'
   # ... and removing mylar's torrents with their files at the share limit.
   rule "${QBT_CATEGORIES}" 0 '{"mylar": {"name": "mylar", "share_limit_action": "RemoveWithContent"}, "sonarr": {"name": "sonarr", "share_limit_action": "Default"}}'
   rule 'exec qbittorrent curl -sk --fail -b \S+ \S+/api/v2/app/version$' 0 "v5.3.0"
@@ -333,7 +334,8 @@ rule 'prowlarr curl -sk --fail -X POST .*/prowlarr/api/v1/indexer$' 0 '{"id": 3,
 rule '/prowlarr/api/v1/indexerstatus$' 0 '[{"id": 3}]' 6
 rule 'exec sonarr curl -sk --fail -H X-Api-Key: \S+ \S+/api/v3/indexer$' 0 '[]' 1
 rule 'mylar curl -sk --max-time 10 -o /dev/null' 0 000 7
-rule "${QBT_PREFERENCES}" 0 '{"web_ui_reverse_proxy_enabled": false, "web_ui_reverse_proxies_list": ""}'
+# qBittorrent with its own defaults: a month of its log, in 65 KiB files.
+rule "${QBT_PREFERENCES}" 0 '{"web_ui_reverse_proxy_enabled": false, "web_ui_reverse_proxies_list": "", "file_log_age": 1, "file_log_age_type": 1, "file_log_max_size": 65}'
 # Cleanuparr never set up, on a deployment updated to it rather than
 # bootstrapped, so its secret files were never seeded. Its queue cleaner holds
 # one pattern of its own already. The arr rule comes first so the general
@@ -382,6 +384,10 @@ check "qBittorrent trusts only nginx" 0 out \
 check "qBittorrent is given nginx's address" 0 log \
   'json={"web_ui_reverse_proxy_enabled":true,"web_ui_reverse_proxies_list":"192.0.2.5"}' \
   "podman exec qbittorrent rm -f /tmp/qbt_wire_cookies."
+check "qBittorrent keeps a week of its log, in 1 MB files" 0 out \
+  "[qBittorrent] Keeping 7 days of its log, in 1 MB files..."
+check "set through its API, the size in KiB" 0 log \
+  'json={"file_log_age":7,"file_log_age_type":0,"file_log_max_size":1024}'
 check "a fresh stack is wired" 0 out \
   "[Audiobookshelf] Creating initial root user..." "[Audiobookshelf] Creating initial API key..." "[Audiobookshelf] Done." \
   "[Calibre] Creating content server user..." "[Calibre] Done." \
@@ -440,6 +446,7 @@ check "a wired stack is left alone" 0 out \
   "[Prowlarr] Indexer 'Internet Archive' already exists, skipping." \
   "[Prowlarr] Indexers present in every enabled arr app." "[Mylar] Already has comics, skipping placeholder." \
   "[qBittorrent] Already trusts only nginx (192.0.2.5) as its reverse proxy, skipping." \
+  "[qBittorrent] Log retention is not qBittorrent's default, skipping." \
   "[qBittorrent] The mylar category already acts at its share limit (RemoveWithContent), skipping." \
   "[Mylar] Download client addresses already match GLUETUN_SERVICES_IP, skipping." \
   "[LazyLibrarian] Download client addresses already match GLUETUN_SERVICES_IP, skipping." \
@@ -923,7 +930,7 @@ rule 'mylar curl -sk --max-time 10 -o /dev/null' 28 000
 rule 'exec qbittorrent curl .*/api/v2/auth/login$' 7 ""
 run
 check "failures are reported and the rest carries on" 0 out \
-  "[qBittorrent] ...still waiting (30s/120s)" "[qBittorrent] Not reachable, skipping reverse proxy trust and mylar's share limit action." \
+  "[qBittorrent] ...still waiting (30s/120s)" "[qBittorrent] Not reachable, skipping reverse proxy trust, log retention and mylar's share limit action." \
   "[Audiobookshelf] ...still waiting (30s/180s)" "[Audiobookshelf] Not reachable, skipping." \
   "[Calibre-Web] app.db not initialized yet after 180s, skipping." \
   "[Jellyfin] Not reachable, skipping." "[whisparr] Not reachable, skipping." \
@@ -994,7 +1001,7 @@ rule 'exec qbittorrent curl .*/api/v2/auth/login$' 0 ""
 rule "${QBT_PREFERENCES}" 22 ""
 run
 check "half set up" 0 out \
-  "[qBittorrent] WARNING: could not read its preferences, so reverse proxy trust was not checked." \
+  "[qBittorrent] WARNING: could not read its preferences, so reverse proxy trust and log retention were not checked." \
   "[Audiobookshelf] Could not authenticate as the placeholder root user, skipping API key check." \
   "[Calibre-Web] Configuring library path..." \
   "[Jellyfin] Startup/User did not succeed after 180s, skipping the rest of setup." \
@@ -1012,8 +1019,9 @@ refute "no Jellyfin failures" out "[Jellyfin]   -"
 deployment
 sed -i 's/^LAN_IP=.*/LAN_IP=192.168.1.50/' "${__repo}/.env"
 containers jellyfin sonarr radarr whisparr prowlarr lazylibrarian mylar qbittorrent
-# qBittorrent trusts some other proxy, and will not take nginx's address.
-rule "${QBT_PREFERENCES}" 0 '{"web_ui_reverse_proxy_enabled": true, "web_ui_reverse_proxies_list": "172.16.0.0/12"}'
+# qBittorrent trusts some other proxy, has its default log retention, and
+# will take neither nginx's address nor a week of log.
+rule "${QBT_PREFERENCES}" 0 '{"web_ui_reverse_proxy_enabled": true, "web_ui_reverse_proxies_list": "172.16.0.0/12", "file_log_age": 1, "file_log_age_type": 1, "file_log_max_size": 65}'
 rule 'exec qbittorrent curl .*/api/v2/app/setPreferences$' 22 ""
 # Jellyfin refuses the placeholder login: curl --fail exits 22 on a 401.
 rule '/Users/AuthenticateByName$' 22 ""
@@ -1032,7 +1040,8 @@ check "Jellyfin without its placeholder login" 0 out \
   "[whisparr] Created." "[Jellyfin]   - sonarr" "[Jellyfin]   - radarr" \
   "[Prowlarr] FlareSolverr container doesn't exist, skipping indexer proxy." \
   "[Prowlarr] Lidarr container doesn't exist, skipping registration." \
-  "[qBittorrent] WARNING: setPreferences failed, so reverse proxy trust was not applied."
+  "[qBittorrent] WARNING: setPreferences failed, so reverse proxy trust was not applied." \
+  "[qBittorrent] WARNING: setPreferences failed, so log retention was not set."
 check "the LAN address is tried first" 0 log "podman exec whisparr curl -s --fail --max-time 5 http://192.168.1.50:8096/jellyfin/System/Info/Public"
 refute "no download client failed" out "[arr]"
 
