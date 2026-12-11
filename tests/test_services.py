@@ -6,6 +6,7 @@ import urllib3
 
 import conftest
 from conftest import (
+    QBITTORRENT_DISK_IO,
     QBITTORRENT_EXCLUDED_FILE_NAMES,
     QBITTORRENT_QUEUE_CAPS,
     QBITTORRENT_QUEUEING,
@@ -333,6 +334,27 @@ def test_qbittorrent_has_no_webtorrent_stun_server(running_containers):
     _, name, value = QBITTORRENT_WEBTORRENT_STUN
     assert qbittorrent_preferences().get(name) == value, (
         "qBittorrent still looks up a STUN server for every WebTorrent connection"
+    )
+
+
+def test_qbittorrent_writes_with_pread_pwrite(running_containers):
+    """qBittorrent holds the disk IO mode its seed sets (#643).
+
+    Read live, as test_qbittorrent_queueing is. This is the setting, which
+    a session takes when it starts: the API does not say which mode the
+    running session uses, so a change made in the WebUI passes here before
+    qBittorrent restarts. A qBittorrent built against a libtorrent older
+    than 2.1 has no such mode and falls back to its default, which this
+    catches.
+    test_qbittorrent_seed_writes_with_pread_pwrite checks the seed.
+    """
+    if not is_enabled("qbittorrent"):
+        pytest.skip("qbittorrent profile is disabled")
+    skip_if_not_running("qbittorrent", running_containers)
+
+    _, _, name, value = QBITTORRENT_DISK_IO
+    assert qbittorrent_preferences().get(name) == value, (
+        "qBittorrent does not write with pread/pwrite"
     )
 
 
