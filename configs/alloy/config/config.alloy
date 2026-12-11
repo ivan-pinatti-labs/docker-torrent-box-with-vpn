@@ -163,11 +163,12 @@ loki.process "jdownloader2" {
     }
   }
 
-  // The logger's name, without the per run @<hash> some loggers carry, so
-  // a restart does not start a new stream.
+  // The logger's name, without the per run @<suffix> some loggers carry, so
+  // one logger has one logfile value across restarts (each start's file is
+  // still a stream of its own, by its filename label).
   stage.regex {
     source     = "filename"
-    expression = `.*\/(?P<logfile>[^/@]+)(@[0-9a-f]+)?\.log\.0$`
+    expression = `.*\/(?P<logfile>[^/@]+)(@[^/]*)?\.log\.0$`
   }
 
   stage.labels {

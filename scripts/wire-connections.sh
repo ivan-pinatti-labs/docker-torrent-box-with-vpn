@@ -1846,8 +1846,11 @@ ensure_qbittorrent_reverse_proxy() {
 # Args: base_url jar preferences
 ensure_qbittorrent_log_retention() {
   local base_url="$1" jar="$2" preferences="$3"
-  if ! jq -e '.file_log_age == 1 and .file_log_age_type == 1 and .file_log_max_size == 65' <<<"$preferences" >/dev/null; then
-    echo "[qBittorrent] Log retention is not qBittorrent's default, skipping."
+  if jq -e '.file_log_age == 7 and .file_log_age_type == 0 and .file_log_max_size == 1024' <<<"$preferences" >/dev/null; then
+    echo "[qBittorrent] Already keeps 7 days of its log, skipping."
+    return 0
+  elif ! jq -e '.file_log_age == 1 and .file_log_age_type == 1 and .file_log_max_size == 65' <<<"$preferences" >/dev/null; then
+    echo "[qBittorrent] Log retention was set by hand, skipping."
     return 0
   fi
   echo "[qBittorrent] Keeping 7 days of its log, in 1 MB files..."

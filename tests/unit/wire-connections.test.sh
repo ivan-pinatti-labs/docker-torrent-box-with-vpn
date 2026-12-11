@@ -446,7 +446,7 @@ check "a wired stack is left alone" 0 out \
   "[Prowlarr] Indexer 'Internet Archive' already exists, skipping." \
   "[Prowlarr] Indexers present in every enabled arr app." "[Mylar] Already has comics, skipping placeholder." \
   "[qBittorrent] Already trusts only nginx (192.0.2.5) as its reverse proxy, skipping." \
-  "[qBittorrent] Log retention is not qBittorrent's default, skipping." \
+  "[qBittorrent] Already keeps 7 days of its log, skipping." \
   "[qBittorrent] The mylar category already acts at its share limit (RemoveWithContent), skipping." \
   "[Mylar] Download client addresses already match GLUETUN_SERVICES_IP, skipping." \
   "[LazyLibrarian] Download client addresses already match GLUETUN_SERVICES_IP, skipping." \
@@ -1065,10 +1065,13 @@ deployment
 sed -i '/^NGINX_SERVICES_IP=/d; /^CONTAINER_PREFIX=/d' "${__repo}/.env"
 put .env.example "$(printf '%s\n' "CONTAINER_PREFIX=" "NGINX_SERVICES_IP=198.51.100.7")"
 containers qbittorrent
-rule "${QBT_PREFERENCES}" 0 '{"web_ui_reverse_proxy_enabled": false, "web_ui_reverse_proxies_list": ""}'
+# ... and a log retention of its own, 3 days.
+rule "${QBT_PREFERENCES}" 0 '{"web_ui_reverse_proxy_enabled": false, "web_ui_reverse_proxies_list": "", "file_log_age": 3, "file_log_age_type": 0, "file_log_max_size": 65}'
 run
 check "keys an older .env lacks come from .env.example" 0 out \
   "[qBittorrent] Trusting only nginx (198.51.100.7) as its reverse proxy..."
+check "a log retention set by hand is kept" 0 out "[qBittorrent] Log retention was set by hand, skipping."
+refute "and not changed" log 'json={"file_log_age"'
 check "and the container name takes .env.example's empty prefix" 0 log "podman exec qbittorrent rm -f /tmp/qbt_wire_cookies."
 # The value make exports wins over .env.example's, as it does for compose.
 NGINX_SERVICES_IP=192.0.2.7 run

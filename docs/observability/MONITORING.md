@@ -177,7 +177,9 @@ days. Alloy reads only the live `.log.0` files, skipping `gc/` (the JVM's GC log
 `updatehistory/` and `output.log`, which repeats every logger. Each entry keeps its own time,
 from its `--ID:<n>TS:<epoch ms>-` prefix, and a Java stack trace stays in it; the banner lines
 between threads are dropped. Entries carry `job="jdownloader2"` and the logger's name as
-`logfile`, without the per run `@<hash>` some loggers add.
+`logfile`, without the per run `@<suffix>` some loggers add, so `{job="jdownloader2",
+logfile="Download"}` finds one logger across restarts. `permissions.yml` creates
+`configs/jdownloader2/config/logs` owned by jDownloader2 before anything starts.
 
 Cleanuparr writes one file a day, `cleanuparr-YYYYMMDD.txt`, and gzips the old ones. Alloy reads
 only the `.txt` files, keeps a .NET stack trace in the entry above it (`stage.multiline`), takes

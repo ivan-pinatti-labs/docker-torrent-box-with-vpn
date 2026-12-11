@@ -385,6 +385,10 @@ FILTERS = {
         (d.get("file_log_age"), d.get("file_log_age_type"), d.get("file_log_max_size"))
         == (1, 1, 65)
     ],
+    ".file_log_age == 7 and .file_log_age_type == 0 and .file_log_max_size == 1024": lambda d, a: [
+        (d.get("file_log_age"), d.get("file_log_age_type"), d.get("file_log_max_size"))
+        == (7, 0, 1024)
+    ],
     '{name: "wire-connections", userId: $userId, isActive: true}': lambda d, a: [
         {"name": "wire-connections", "userId": a["userId"], "isActive": True}
     ],

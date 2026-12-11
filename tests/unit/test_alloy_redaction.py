@@ -385,14 +385,15 @@ def _jdownloader2_expression(marker: str) -> str:
     [
         ("/jdownloader2logs/1765459200000_x/Download.log.0", "Download"),
         ("/jdownloader2logs/1765459200000_x/Captcha@6b2fad11.log.0", "Captcha"),
+        ("/jdownloader2logs/1765459200000_x/Host@Some.Plugin.log.0", "Host"),
         (
             "/jdownloader2logs/1765459200000_x/jd.controlling.Watchdog.log.0",
             "jd.controlling.Watchdog",
         ),
     ],
 )
-def test_jdownloader2_logfile_is_the_logger_without_its_run_hash(path, logfile):
-    """#669: a restart's new @<hash> does not start a new logfile stream."""
+def test_jdownloader2_logfile_is_the_logger_without_its_run_suffix(path, logfile):
+    """#669: a restart keeps one logfile value per logger."""
     match = re.search(_jdownloader2_expression("(?P<logfile>"), path)
     assert match and match.group("logfile") == logfile
 
