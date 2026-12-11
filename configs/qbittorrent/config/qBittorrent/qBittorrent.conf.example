@@ -1,3 +1,8 @@
+[Application]
+FileLogger\Age=1
+FileLogger\AgeType=1
+FileLogger\MaxSizeBytes=1048576
+
 [AutoRun]
 OnTorrentAdded\Enabled=false
 OnTorrentAdded\Program=

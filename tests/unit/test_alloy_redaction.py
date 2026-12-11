@@ -321,6 +321,7 @@ def test_every_source_goes_through_redaction():
         ("/jellyfinlogs", "/jellyfinlogs/log_*.log"),
         ("/audiobookshelflogs", "/audiobookshelflogs/daily/*.txt"),
         ("/cleanuparrlogs", "/cleanuparrlogs/*.txt"),
+        ("/jdownloader2logs", "/jdownloader2logs/*/*.log.0"),
     ],
 )
 def test_each_app_log_is_mounted_and_tailed(mount, pattern):
@@ -372,6 +373,76 @@ def test_level_label_is_the_level(process, line, level):
     assert match and match.group("level") == level
 
 
+def _jdownloader2_expression(marker: str) -> str:
+    (expression,) = [
+        e for e in re.findall(r"`([^`]+)`", _block("jdownloader2")) if marker in e
+    ]
+    return expression
+
+
+@pytest.mark.parametrize(
+    ("path", "logfile"),
+    [
+        ("/jdownloader2logs/1765459200000_x/Download.log.0", "Download"),
+        ("/jdownloader2logs/1765459200000_x/Captcha@6b2fad11.log.0", "Captcha"),
+        ("/jdownloader2logs/1765459200000_x/Host@Some.Plugin.log.0", "Host"),
+        (
+            "/jdownloader2logs/1765459200000_x/jd.controlling.Watchdog.log.0",
+            "jd.controlling.Watchdog",
+        ),
+    ],
+)
+def test_jdownloader2_logfile_is_the_logger_without_its_run_suffix(path, logfile):
+    """#669: a restart keeps one logfile value per logger."""
+    match = re.search(_jdownloader2_expression("(?P<logfile>"), path)
+    assert match and match.group("logfile") == logfile
+
+
+def test_jdownloader2_entries_keep_their_own_time():
+    entry = "--ID:52TS:1765459200000-12/11/26 - [jd.Launcher] -> started"
+    assert re.search(_jdownloader2_expression(r"TS:\d+-"), entry)
+    match = re.search(_jdownloader2_expression("(?P<ts>"), entry)
+    assert match and match.group("ts") == "1765459200000"
+    assert 'format = "UnixMs"' in _block("jdownloader2")
+    # A stack trace line belongs to the entry above it.
+    assert not re.search(_jdownloader2_expression(r"TS:\d+-"), "\tat jd.Launcher.main")
+
+
+def test_jdownloader2_stack_trace_stays_in_entry():
+    """The drop and multiline stages as Alloy runs them, in that order: a
+    banner goes, and a stack trace joins the entry above it."""
+    block = _block("jdownloader2")
+    drop = re.search(r"stage\.drop \{\s*expression = `([^`]+)`", block)
+    firstline = re.search(r"stage\.multiline \{\s*firstline\s*= `([^`]+)`", block)
+    assert (
+        drop
+        and firstline
+        and block.index("stage.drop") < block.index("stage.multiline")
+    )
+    lines = [
+        "--ID:52TS:1765459200000- [jd.Launcher] -> failed",
+        "java.io.IOException: refused",
+        "\tat jd.Launcher.main(Launcher.java:12)",
+        "------------------------Thread: 53:Worker-----------",
+        "--ID:53TS:1765459201000- [jd.Worker] -> started",
+    ]
+    records: list[list[str]] = []
+    for line in lines:
+        if re.search(drop.group(1), line):
+            continue
+        if re.search(firstline.group(1), line) or not records:
+            records.append([line])
+        else:
+            records[-1].append(line)
+    assert records == [lines[:3], lines[4:]]
+
+
+def test_jdownloader2_thread_banners_are_dropped():
+    drop = _jdownloader2_expression("Thread: ")
+    assert re.search(drop, "------------------------Thread: 52:Main-----------")
+    assert not re.search(drop, "--ID:52TS:1765459200000- Thread: none")
+
+
 # Headers, dicts and values the plain samples above do not cover: each line
 # holds SECRET once, in a form one of the apps (or its HTTP client) writes.
 SECRET = "S3cr" * 6  # pragma: allowlist secret
@@ -383,6 +454,20 @@ MORE = [
     f"X-MediaBrowser-Token: {SECRET}",
     f"ApiKey: {SECRET}",
     f"GET /api?api-key={SECRET}&q=x",
+    # Presigned download URLs, as JDownloader2 logs them (#669).
+    f"--ID:52TS:1765459200000- GET https://b.s3.amazonaws.com/f?X-Amz-Signature={SECRET}&X-Amz-Date=1",
+    f"Download https://b.s3.amazonaws.com/f?X-Amz-Credential={SECRET}&X-Amz-Expires=600",
+    f"https://b.s3.amazonaws.com/f?X-Amz-Security-Token={SECRET}",
+    f"https://cdn.example.com/f?Expires=1&Signature={SECRET}&Key-Pair-Id=K",
+    f"https://acct.blob.core.windows.net/c/f?sv=2024&sig={SECRET}",
+    f'{{"msg":"GET https://acct.blob.core.windows.net/c/f?sv=2024\\u0026sig={SECRET}"}}',
+    f"https://storage.googleapis.com/b/f?X-Goog-Credential=k&X-Goog-Signature={SECRET}",
+    f"https://storage.googleapis.com/b/f?X-Goog-Credential={SECRET}&X-Goog-Date=1",
+    f'<a href="https://b.s3.amazonaws.com/f?X-Amz-Date=1&amp;X-Amz-Signature={SECRET}">',
+    # A JSON logger's escapes inside a base64 signature, at its start and in
+    # its middle.
+    f'{{"url":"https:\\/\\/a.blob.core.windows.net\\/f?sv=1\\u0026sig=\\/{SECRET}"}}',
+    f'{{"url":"https:\\/\\/a.blob.core.windows.net\\/f?sv=1\\u0026sig=ab\\/{SECRET}\\u0026se=2"}}',
     f"Authorization: Token {SECRET}",
     f"Authorization: Basic {SECRET}",
     # Python dict reprs, as Bazarr and LazyLibrarian log them.
@@ -601,3 +686,9 @@ def test_an_escaped_value_ends_at_the_next_escaped_ampersand():
     escaped & that starts the next parameter, which is kept."""
     line = f'{{"msg":"GET /a?b=1\\u0026apikey={ESCAPED_PW_A}\\u002B{ESCAPED_PW_B}\\u0026q=x"}}'
     assert _redact(line) == '{"msg":"GET /a?b=1\\u0026apikey=<redacted>\\u0026q=x"}'
+
+
+def test_a_signature_ends_at_the_next_escaped_ampersand():
+    """#669: the same for a presigned URL's signature, \\/ and all."""
+    line = f'{{"url":"/f?sv=1\\u0026sig=ab\\/{SECRET}\\u0026se=2"}}'
+    assert _redact(line) == '{"url":"/f?sv=1\\u0026sig=<redacted>\\u0026se=2"}'

@@ -449,6 +449,12 @@ paths:
     owner: cleanuparr
     mode: "0750"
     chown_files: true
+  # Alloy mounts this read only (#669), so it is made here for the same
+  # reason as Cleanuparr's.
+  - path: configs/jdownloader2/config/logs
+    owner: jdownloader2
+    mode: "0750"
+    chown_files: true
   - path: configs/whisparr/config
     owner: whisparr
     mode: "0750"

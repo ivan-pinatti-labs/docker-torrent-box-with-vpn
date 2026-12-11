@@ -20,7 +20,9 @@ set -euo pipefail
 # creation needs both and nothing else in this stack sets them up.
 #
 # qBittorrent is also told to trust nginx's services address, and nothing
-# else, as its reverse proxy (see ensure_qbittorrent_reverse_proxy).
+# else, as its reverse proxy (see ensure_qbittorrent_reverse_proxy), and to
+# keep its month of file log in 1 MB files, not 65 KB ones, while it still
+# has the default (see ensure_qbittorrent_log_retention).
 #
 # Cleanuparr gets its login and API key, qBittorrent and every enabled arr
 # app as connections, and its queue cleaner set to clear the downloads
@@ -1835,6 +1837,35 @@ ensure_qbittorrent_reverse_proxy() {
   echo "[qBittorrent] Done."
 }
 
+# qBittorrent's default file log is a month of 65 KB files, about 450 of them
+# (#669). The seed qBittorrent.conf.example keeps the month in 1 MB files,
+# about 32 for the same space; an existing install is given the same here,
+# but only while it still has qBittorrent's defaults, backups and deleting
+# old logs included, so a retention chosen by hand is kept (one that keeps
+# no backups, or never deletes them, as well). The month stays because Loki,
+# which would hold the rest, is
+# off by default. The API gives the size in KiB. Set through the live API, as
+# ensure_qbittorrent_reverse_proxy says.
+# Args: base_url jar preferences
+ensure_qbittorrent_log_retention() {
+  local base_url="$1" jar="$2" preferences="$3"
+  if jq -e '.file_log_backup_enabled == true and .file_log_delete_old == true and .file_log_age == 1 and .file_log_age_type == 1 and .file_log_max_size == 1024' <<<"$preferences" >/dev/null; then
+    echo "[qBittorrent] Already keeps its log in 1 MB files, skipping."
+    return 0
+  elif ! jq -e '.file_log_backup_enabled == true and .file_log_delete_old == true and .file_log_age == 1 and .file_log_age_type == 1 and .file_log_max_size == 65' <<<"$preferences" >/dev/null; then
+    echo "[qBittorrent] Log retention was set by hand, skipping."
+    return 0
+  fi
+  echo "[qBittorrent] Keeping its month of log in 1 MB files, not 65 KB ones..."
+  if ! container_curl qbittorrent -sk --fail -b "$jar" -o /dev/null \
+    --data-urlencode 'json={"file_log_max_size":1024}' \
+    "${base_url}/app/setPreferences"; then
+    echo "[qBittorrent] WARNING: setPreferences failed, so log retention was not set."
+    return 1
+  fi
+  echo "[qBittorrent] Done."
+}
+
 # Mylar never removes the torrents it grabs, with any client (it copies or
 # hardlinks the comic into data/media/comics), so with qBittorrent's default
 # Stop action they would sit in qBittorrent and in data/torrents/comics for
@@ -1902,8 +1933,8 @@ if has("mylar") then (.mylar.share_limit_action // "unsupported") else "none" en
 JQ
 }
 
-# Logs in, reads qBittorrent's preferences, sets reverse proxy trust and
-# mylar's share limit action.
+# Logs in, reads qBittorrent's preferences, sets reverse proxy trust, log
+# retention and mylar's share limit action.
 wire_qbittorrent() {
   if ! podman container exists "$(cname qbittorrent)" 2>/dev/null; then
     echo "[qBittorrent] Container doesn't exist, skipping."
@@ -1918,20 +1949,23 @@ wire_qbittorrent() {
   password=$(<"$QBITTORRENT_PASSWORD_FILE")
   if ! retry 120 "[qBittorrent]" container_curl qbittorrent -sk --fail -c "$jar" -o /dev/null \
     --data-urlencode "username=${username}" --data-urlencode "password=${password}" "${base_url}/auth/login"; then
-    echo "[qBittorrent] Not reachable, skipping reverse proxy trust and mylar's share limit action."
+    echo "[qBittorrent] Not reachable, skipping reverse proxy trust, log retention and mylar's share limit action."
     return 0
   fi
 
   # A refused login still answers 200 (see rotate-passwords.sh), so the
   # session is proven by this read succeeding, not by the login's status.
-  # Reverse proxy trust needs nginx's address; the category does not.
-  if [[ -z "$NGINX_SERVICES_IP" ]]; then
-    echo "[qBittorrent] NGINX_SERVICES_IP is not set, skipping reverse proxy trust."
-  elif ! preferences=$(container_curl qbittorrent -sk --fail -b "$jar" "${base_url}/app/preferences"); then
-    echo "[qBittorrent] WARNING: could not read its preferences, so reverse proxy trust was not checked."
+  # Reverse proxy trust needs nginx's address; the rest does not.
+  if ! preferences=$(container_curl qbittorrent -sk --fail -b "$jar" "${base_url}/app/preferences"); then
+    echo "[qBittorrent] WARNING: could not read its preferences, so reverse proxy trust and log retention were not checked."
     status=1
-  elif ! ensure_qbittorrent_reverse_proxy "$base_url" "$jar" "$preferences"; then
-    status=1
+  else
+    if [[ -z "$NGINX_SERVICES_IP" ]]; then
+      echo "[qBittorrent] NGINX_SERVICES_IP is not set, skipping reverse proxy trust."
+    elif ! ensure_qbittorrent_reverse_proxy "$base_url" "$jar" "$preferences"; then
+      status=1
+    fi
+    ensure_qbittorrent_log_retention "$base_url" "$jar" "$preferences" || status=1
   fi
   ensure_qbittorrent_mylar_share_action "$base_url" "$jar" || status=1
   podman exec "$(cname qbittorrent)" rm -f "$jar"

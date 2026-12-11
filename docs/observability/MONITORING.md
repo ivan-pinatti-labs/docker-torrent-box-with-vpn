@@ -162,9 +162,25 @@ Persistent data lives in `storage/prometheus/data/` (gitignored).
 Alloy tails nginx access/error logs from `${LOGS_FOLDER}/nginx/`, SABnzbd application logs
 from `configs/sabnzbd/config/logs/`, qBittorrent application logs from
 `configs/qbittorrent/config/qBittorrent/logs/`, jDownloader2 application logs from
-`configs/jdownloader2/config/log/`, and Cleanuparr application logs from
+`configs/jdownloader2/config/logs/`, and Cleanuparr application logs from
 `configs/cleanuparr/config/logs/`, then forwards them to Loki. Configuration:
 `configs/alloy/config/config.alloy`.
+
+qBittorrent keeps a month of its own log on disk in 1 MB files, about 32 of them, where its
+default writes 65 KB files, about 450 for the same month. `qBittorrent.conf.example` seeds the
+1 MB size, and `make wire_connections` sets it on an existing install that still has the default,
+leaving a retention chosen in qBittorrent's settings alone. The month stays because Loki, which
+would hold the rest, is off by default.
+
+jDownloader2 starts a folder of Java logs each time it starts, one file per logger,
+`<start>/<logger>.log.0`, and renames older ones `.1`, `.2` before pruning them itself after 2
+days. Alloy reads only the live `.log.0` files, skipping `gc/` (the JVM's GC log),
+`updatehistory/` and `output.log`, which repeats every logger. Each entry keeps its own time,
+from its `--ID:<n>TS:<epoch ms>-` prefix, and a Java stack trace stays in it; the banner lines
+between threads are dropped. Entries carry `job="jdownloader2"` and the logger's name as
+`logfile`, without the per run `@<suffix>` some loggers add, so `{job="jdownloader2",
+logfile="Download"}` finds one logger across restarts. `permissions.yml` creates
+`configs/jdownloader2/config/logs` owned by jDownloader2 before anything starts.
 
 Cleanuparr writes one file a day, `cleanuparr-YYYYMMDD.txt`, and gzips the old ones. Alloy reads
 only the `.txt` files, keeps a .NET stack trace in the entry above it (`stage.multiline`), takes

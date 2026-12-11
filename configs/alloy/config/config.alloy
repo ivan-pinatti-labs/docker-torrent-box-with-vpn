@@ -133,9 +133,19 @@ loki.process "qbittorrent" {
   }
 }
 
-// JDownloader2 application logs
+// JDownloader2 (#669): Java logs, a folder per start under /jdownloader2logs,
+// one file per logger. The live file is <logger>.log.0; JDownloader2 renames
+// it .1, .2 and up and prunes them itself, so only .0 is read, and a renamed
+// file is not read again. gc/ holds the JVM's GC log and updatehistory/ the
+// updater's; output.log, one level up, repeats every logger's lines. Each
+// entry starts --ID:<thread>TS:<epoch ms>-, and a banner line of dashes
+// around "Thread: " marks a change of thread, which is dropped. A Java stack
+// trace follows on lines of its own, and stays in its entry.
 local.file_match "jdownloader2" {
-  path_targets = [{"__path__" = "/jdownloader2logs/*.log"}]
+  path_targets = [{
+    "__path__"         = "/jdownloader2logs/*/*.log.0",
+    "__path_exclude__" = "/jdownloader2logs/{gc,updatehistory}/*",
+  }]
 }
 
 loki.source.file "jdownloader2" {
@@ -153,15 +163,37 @@ loki.process "jdownloader2" {
     }
   }
 
+  // The logger's name, without the per run @<suffix> some loggers carry, so
+  // one logger has one logfile value across restarts (each start's file is
+  // still a stream of its own, by its filename label).
   stage.regex {
     source     = "filename"
-    expression = `.*\/(?P<logfile>[^/]+)\.log`
+    expression = `.*\/(?P<logfile>[^/@]+)(@[^/]*)?\.log\.0$`
   }
 
   stage.labels {
     values = {
       logfile = "",
     }
+  }
+
+  stage.drop {
+    expression = `^-+Thread: `
+  }
+
+  stage.multiline {
+    firstline     = `^--ID:\d+TS:\d+-`
+    max_wait_time = "3s"
+    max_lines     = 1000
+  }
+
+  stage.regex {
+    expression = `^--ID:\d+TS:(?P<ts>\d+)-`
+  }
+
+  stage.timestamp {
+    source = "ts"
+    format = "UnixMs"
   }
 }
 
@@ -583,6 +615,18 @@ loki.process "redact" {
 
   stage.replace {
     expression = `(?i)(?:\b|_|internal|\\u0026)(?:api[-_]?key|access_?token|token|passkey|password|passwd|pass|pwd|secret)=((?:[^&\s"'\\]|\\\\|\\/|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-57-9a-f]))+)`
+    replace    = "<redacted>"
+  }
+
+  // A presigned URL's signature and credential (S3's X-Amz-* ones, Google
+  // Cloud Storage's X-Goog-*, a CDN's Signature, Azure's sig), which
+  // JDownloader2 logs with a download's URL (#669): until it expires, the
+  // URL fetches the file for anyone. The & before one may be escaped, as
+  // backslash u0026 like the rules above, or as &amp; in a link from a page.
+  // The value runs on through a JSON logger's escapes (\/ in base64), as the
+  // key=value rule's does, and stops at an escaped & or quote.
+  stage.replace {
+    expression = `(?i)(?:[?&]|&amp;|\\u0026)(?:x-(?:amz|goog)-(?:signature|credential|security-token)|signature|sig)=((?:[^&\s"'\\]|\\\\|\\/|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-57-9a-f]))+)`
     replace    = "<redacted>"
   }
 
