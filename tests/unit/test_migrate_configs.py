@@ -12,7 +12,12 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-SEEDED = "VPN_SERVICE_PROVIDER=protonvpn\nSERVER_COUNTRIES=Netherlands\n"  # pragma: allowlist secret
+# A file seeded before either added setting.
+BEFORE_BOTH = "VPN_SERVICE_PROVIDER=protonvpn\nSERVER_COUNTRIES=Netherlands\n"  # pragma: allowlist secret
+LOG_OFF = "HTTP_CONTROL_SERVER_LOG=off\n"
+# The tests below that are about HEALTH_TARGET_ADDRESSES start from a file
+# where it is the only one missing.
+SEEDED = BEFORE_BOTH + LOG_OFF
 DEFAULT = "HEALTH_TARGET_ADDRESSES=1.1.1.1:443,8.8.8.8:443\n"
 EXAMPLE = Path(__file__).resolve().parents[2] / "configs/gluetun/.env.example"
 
@@ -149,10 +154,12 @@ def test_ends_an_unterminated_last_line_first(migrate, gluetun_env):
     )
 
 
-def test_an_empty_file_gains_the_setting(migrate, gluetun_env):
+def test_an_empty_file_gains_the_settings(migrate, gluetun_env):
     gluetun_env.write_text("")
     migrate.main([])
-    assert gluetun_env.read_text().endswith(DEFAULT)
+    lines = gluetun_env.read_text().splitlines()
+    assert DEFAULT.strip() in lines
+    assert LOG_OFF.strip() in lines
 
 
 def test_check_changes_nothing(migrate, gluetun_env, capsys):
@@ -192,11 +199,98 @@ def test_a_failed_write_leaves_the_file_whole(migrate, gluetun_env, monkeypatch)
     assert left == [".env"]
 
 
-def test_the_appended_value_is_the_examples(migrate):
+def test_the_appended_values_are_the_examples(migrate):
     """What it appends is the example's own setting, so the two cannot drift."""
-    [added] = migrate.ADDED
-    assert (added.service, added.name) == ("gluetun", "HEALTH_TARGET_ADDRESSES")
-    assert added.lines()[-1] in EXAMPLE.read_text().splitlines()
+    assert [(added.service, added.name) for added in migrate.ADDED] == [
+        ("gluetun", "HEALTH_TARGET_ADDRESSES"),
+        ("gluetun", "HTTP_CONTROL_SERVER_LOG"),
+    ]
+    for added in migrate.ADDED:
+        assert added.lines()[-1] in EXAMPLE.read_text().splitlines()
+
+
+LOG_ADDED = (
+    "\n### CONTROL SERVER LOG\n"
+    "# Added by scripts/migrate-configs.py (make start, make update); see\n"
+    "# configs/gluetun/.env.example for why (#667).\n" + LOG_OFF
+)
+
+
+def test_a_file_seeded_before_the_log_setting_gains_it(migrate, gluetun_env, capsys):
+    """An install seeded between #607 and #667 has the health targets only."""
+    gluetun_env.write_text(BEFORE_BOTH + DEFAULT)
+    migrate.main([])
+    assert gluetun_env.read_text() == BEFORE_BOTH + DEFAULT + LOG_ADDED
+    assert "added HTTP_CONTROL_SERVER_LOG;" in capsys.readouterr().out
+
+
+def test_a_file_seeded_before_both_gains_both_in_one_write(
+    migrate, gluetun_env, capsys
+):
+    gluetun_env.write_text(BEFORE_BOTH)
+    migrate.main([])
+    text = gluetun_env.read_text()
+    assert text.index(DEFAULT) < text.index(LOG_OFF)
+    assert text.endswith(LOG_OFF)
+    [backup] = backups(gluetun_env)
+    assert backup.read_text() == BEFORE_BOTH
+    assert (
+        "added HEALTH_TARGET_ADDRESSES, HTTP_CONTROL_SERVER_LOG;"
+        in capsys.readouterr().out
+    )
+
+
+@pytest.mark.parametrize(
+    "line", ["HTTP_CONTROL_SERVER_LOG=on", "HTTP_CONTROL_SERVER_LOG=off"]
+)
+def test_a_log_setting_already_there_is_kept(migrate, gluetun_env, line, capsys):
+    gluetun_env.write_text(BEFORE_BOTH + DEFAULT + line + "\n")
+    migrate.main([])
+    assert gluetun_env.read_text() == BEFORE_BOTH + DEFAULT + line + "\n"
+    assert backups(gluetun_env) == []
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize(
+    ("root", "kept"),
+    [
+        ("HTTP_CONTROL_SERVER_LOG=on\n", True),
+        ("export HTTP_CONTROL_SERVER_LOG=off\n", True),
+        ("HTTP_CONTROL_SERVER_LOG=\n", False),
+        ("# HTTP_CONTROL_SERVER_LOG=on\n", False),
+    ],
+)
+def test_a_value_in_the_root_env_is_not_overridden(
+    migrate, gluetun_env, tmp_path, root, kept
+):
+    """gluetun reads the root .env before its own, so an append would win."""
+    (tmp_path / ".env").write_text(root)
+    gluetun_env.write_text(BEFORE_BOTH + DEFAULT)
+    migrate.main([])
+    text = gluetun_env.read_text()
+    assert (text == BEFORE_BOTH + DEFAULT) is kept
+    assert text.endswith(DEFAULT if kept else LOG_ADDED)
+
+
+def test_an_empty_value_in_its_own_file_beats_the_root_env(
+    migrate, gluetun_env, tmp_path
+):
+    """Its own file is read second, so its empty value is what gluetun gets,
+    and the root's value does not stop the append that fills it."""
+    (tmp_path / ".env").write_text("HEALTH_TARGET_ADDRESSES=9.9.9.9:443\n")
+    gluetun_env.write_text(SEEDED + "HEALTH_TARGET_ADDRESSES=\n")
+    migrate.main([])
+    assert gluetun_env.read_text().endswith(DEFAULT)
+
+
+def test_check_names_every_missing_setting(migrate, gluetun_env, capsys):
+    gluetun_env.write_text(BEFORE_BOTH)
+    assert migrate.main(["--check"]) == 0
+    assert gluetun_env.read_text() == BEFORE_BOTH
+    assert (
+        "lacks HEALTH_TARGET_ADDRESSES, HTTP_CONTROL_SERVER_LOG;"
+        in capsys.readouterr().out
+    )
 
 
 @pytest.mark.parametrize(
