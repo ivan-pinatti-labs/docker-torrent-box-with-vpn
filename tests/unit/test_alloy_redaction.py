@@ -408,6 +408,35 @@ def test_jdownloader2_entries_keep_their_own_time():
     assert not re.search(_jdownloader2_expression(r"TS:\d+-"), "\tat jd.Launcher.main")
 
 
+def test_jdownloader2_stack_trace_stays_in_entry():
+    """The drop and multiline stages as Alloy runs them, in that order: a
+    banner goes, and a stack trace joins the entry above it."""
+    block = _block("jdownloader2")
+    drop = re.search(r"stage\.drop \{\s*expression = `([^`]+)`", block)
+    firstline = re.search(r"stage\.multiline \{\s*firstline\s*= `([^`]+)`", block)
+    assert (
+        drop
+        and firstline
+        and block.index("stage.drop") < block.index("stage.multiline")
+    )
+    lines = [
+        "--ID:52TS:1765459200000- [jd.Launcher] -> failed",
+        "java.io.IOException: refused",
+        "\tat jd.Launcher.main(Launcher.java:12)",
+        "------------------------Thread: 53:Worker-----------",
+        "--ID:53TS:1765459201000- [jd.Worker] -> started",
+    ]
+    records: list[list[str]] = []
+    for line in lines:
+        if re.search(drop.group(1), line):
+            continue
+        if re.search(firstline.group(1), line) or not records:
+            records.append([line])
+        else:
+            records[-1].append(line)
+    assert records == [lines[:3], lines[4:]]
+
+
 def test_jdownloader2_thread_banners_are_dropped():
     drop = _jdownloader2_expression("Thread: ")
     assert re.search(drop, "------------------------Thread: 52:Main-----------")
@@ -435,6 +464,10 @@ MORE = [
     f"https://storage.googleapis.com/b/f?X-Goog-Credential=k&X-Goog-Signature={SECRET}",
     f"https://storage.googleapis.com/b/f?X-Goog-Credential={SECRET}&X-Goog-Date=1",
     f'<a href="https://b.s3.amazonaws.com/f?X-Amz-Date=1&amp;X-Amz-Signature={SECRET}">',
+    # A JSON logger's escapes inside a base64 signature, at its start and in
+    # its middle.
+    f'{{"url":"https:\\/\\/a.blob.core.windows.net\\/f?sv=1\\u0026sig=\\/{SECRET}"}}',
+    f'{{"url":"https:\\/\\/a.blob.core.windows.net\\/f?sv=1\\u0026sig=ab\\/{SECRET}\\u0026se=2"}}',
     f"Authorization: Token {SECRET}",
     f"Authorization: Basic {SECRET}",
     # Python dict reprs, as Bazarr and LazyLibrarian log them.
@@ -653,3 +686,9 @@ def test_an_escaped_value_ends_at_the_next_escaped_ampersand():
     escaped & that starts the next parameter, which is kept."""
     line = f'{{"msg":"GET /a?b=1\\u0026apikey={ESCAPED_PW_A}\\u002B{ESCAPED_PW_B}\\u0026q=x"}}'
     assert _redact(line) == '{"msg":"GET /a?b=1\\u0026apikey=<redacted>\\u0026q=x"}'
+
+
+def test_a_signature_ends_at_the_next_escaped_ampersand():
+    """#669: the same for a presigned URL's signature, \\/ and all."""
+    line = f'{{"url":"/f?sv=1\\u0026sig=ab\\/{SECRET}\\u0026se=2"}}'
+    assert _redact(line) == '{"url":"/f?sv=1\\u0026sig=<redacted>\\u0026se=2"}'

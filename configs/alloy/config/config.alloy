@@ -623,8 +623,10 @@ loki.process "redact" {
   // JDownloader2 logs with a download's URL (#669): until it expires, the
   // URL fetches the file for anyone. The & before one may be escaped, as
   // backslash u0026 like the rules above, or as &amp; in a link from a page.
+  // The value runs on through a JSON logger's escapes (\/ in base64), as the
+  // key=value rule's does, and stops at an escaped & or quote.
   stage.replace {
-    expression = `(?i)(?:[?&]|&amp;|\\u0026)(?:x-(?:amz|goog)-(?:signature|credential|security-token)|signature|sig)=([^&\s"'\\]+)`
+    expression = `(?i)(?:[?&]|&amp;|\\u0026)(?:x-(?:amz|goog)-(?:signature|credential|security-token)|signature|sig)=((?:[^&\s"'\\]|\\\\|\\/|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-57-9a-f]))+)`
     replace    = "<redacted>"
   }
 
