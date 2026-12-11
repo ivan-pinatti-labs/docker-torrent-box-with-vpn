@@ -1840,18 +1840,19 @@ ensure_qbittorrent_reverse_proxy() {
 # qBittorrent's default file log is a month of 65 KB files, about 450 of them
 # (#669). The seed qBittorrent.conf.example keeps the month in 1 MB files,
 # about 32 for the same space; an existing install is given the same here,
-# but only while it still has qBittorrent's defaults, deleting old logs
-# included, so a retention chosen by hand is kept (one that never deletes
-# them as well). The month stays because Loki, which would hold the rest, is
+# but only while it still has qBittorrent's defaults, backups and deleting
+# old logs included, so a retention chosen by hand is kept (one that keeps
+# no backups, or never deletes them, as well). The month stays because Loki,
+# which would hold the rest, is
 # off by default. The API gives the size in KiB. Set through the live API, as
 # ensure_qbittorrent_reverse_proxy says.
 # Args: base_url jar preferences
 ensure_qbittorrent_log_retention() {
   local base_url="$1" jar="$2" preferences="$3"
-  if jq -e '.file_log_delete_old == true and .file_log_age == 1 and .file_log_age_type == 1 and .file_log_max_size == 1024' <<<"$preferences" >/dev/null; then
+  if jq -e '.file_log_backup_enabled == true and .file_log_delete_old == true and .file_log_age == 1 and .file_log_age_type == 1 and .file_log_max_size == 1024' <<<"$preferences" >/dev/null; then
     echo "[qBittorrent] Already keeps its log in 1 MB files, skipping."
     return 0
-  elif ! jq -e '.file_log_delete_old == true and .file_log_age == 1 and .file_log_age_type == 1 and .file_log_max_size == 65' <<<"$preferences" >/dev/null; then
+  elif ! jq -e '.file_log_backup_enabled == true and .file_log_delete_old == true and .file_log_age == 1 and .file_log_age_type == 1 and .file_log_max_size == 65' <<<"$preferences" >/dev/null; then
     echo "[qBittorrent] Log retention was set by hand, skipping."
     return 0
   fi

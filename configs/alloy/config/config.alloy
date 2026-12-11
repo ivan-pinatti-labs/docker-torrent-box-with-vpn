@@ -622,9 +622,9 @@ loki.process "redact" {
   // Cloud Storage's X-Goog-*, a CDN's Signature, Azure's sig), which
   // JDownloader2 logs with a download's URL (#669): until it expires, the
   // URL fetches the file for anyone. The & before one may be escaped, as
-  // backslash u0026, like the rules above.
+  // backslash u0026 like the rules above, or as &amp; in a link from a page.
   stage.replace {
-    expression = `(?i)(?:[?&]|\\u0026)(?:x-(?:amz|goog)-(?:signature|credential|security-token)|signature|sig)=([^&\s"'\\]+)`
+    expression = `(?i)(?:[?&]|&amp;|\\u0026)(?:x-(?:amz|goog)-(?:signature|credential|security-token)|signature|sig)=([^&\s"'\\]+)`
     replace    = "<redacted>"
   }
 
