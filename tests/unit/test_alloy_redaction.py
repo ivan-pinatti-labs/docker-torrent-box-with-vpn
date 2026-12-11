@@ -464,6 +464,7 @@ MORE = [
     f"https://storage.googleapis.com/b/f?X-Goog-Credential=k&X-Goog-Signature={SECRET}",
     f"https://storage.googleapis.com/b/f?X-Goog-Credential={SECRET}&X-Goog-Date=1",
     f'<a href="https://b.s3.amazonaws.com/f?X-Amz-Date=1&amp;X-Amz-Signature={SECRET}">',
+    f"https://a.blob.core.windows.net/f?sv=1&amp;amp;sig={SECRET}",
     # A JSON logger's escapes inside a base64 signature, at its start and in
     # its middle.
     f'{{"url":"https:\\/\\/a.blob.core.windows.net\\/f?sv=1\\u0026sig=\\/{SECRET}"}}',
@@ -535,6 +536,31 @@ def test_quoted_cookie_inside_json_message():
 def test_secrets_in_headers_dicts_and_quotes(line):
     redacted = _redact(line)
     assert SECRET not in redacted, redacted
+
+
+@pytest.mark.parametrize("separator", ["&amp;", "&amp;amp;"])
+def test_a_signature_after_an_escaped_html_ampersand(separator):
+    """An HTML escaped link in a JSON log line whose logger escapes & as
+    \\u0026, so its separator reads \\u0026amp; (#685): the signature goes,
+    and the line is still JSON with the link's closing quote."""
+    link = f'<a href="https://a.blob.core.windows.net/f?sv=1{separator}sig={SECRET}">'
+    line = json.dumps({"msg": link, "level": 1}).replace("&", "\\u0026")
+    assert "\\u0026amp;" in line
+    redacted = _redact(line)
+    assert SECRET not in redacted, redacted
+    entry = json.loads(redacted)
+    assert entry["level"] == 1
+    assert entry["msg"].endswith('">'), entry["msg"]
+
+
+def test_a_signature_stops_at_an_escaped_apostrophe():
+    """A .NET logger escapes an href's single quotes as \\u0027 too: the
+    signature ends there, and the rest of the link stays (#685)."""
+    link = f"<a href='https://cdn.example/f?Key-Pair-Id=K&amp;Signature={SECRET}'>Download</a>"
+    line = json.dumps({"msg": link}).replace("&", "\\u0026").replace("'", "\\u0027")
+    redacted = _redact(line)
+    assert SECRET not in redacted, redacted
+    assert json.loads(redacted)["msg"].endswith("'>Download</a>"), redacted
 
 
 def test_escaped_json_stays_valid_json():
