@@ -794,15 +794,29 @@ def test_calibre_content_takes_a_book_upload():
     # Calibre replies once the book is added, after the server's 180 s.
     assert directives["proxy_read_timeout"] == ["600s;"]
     # Nothing else raises a limit: not the http block, and in the template
-    # only Jellyfin's own 20M (its server and its location) besides this one.
+    # only Jellyfin's own 20M (its location, and its own server) besides
+    # this one. Each is listed with the server and location it sits in.
     nginx_conf = (REPO_ROOT / "configs/nginx/nginx.conf").read_text()
     assert "client_max_body_size" not in nginx_conf
-    limits = sorted(
-        line.split()[1]
-        for line in template.splitlines()
-        if line.split()[:1] == ["client_max_body_size"]
-    )
-    assert limits == ["20M;", "20M;", "256M;"]
+    limits, server, where = [], "", None
+    for line in template.splitlines():
+        words = line.split()
+        if line.startswith("server {"):
+            server, where = "", None
+        elif words[:1] == ["server_name"]:
+            server = words[1].rstrip(";")
+        elif line.startswith("  location "):
+            where = words[1]
+        elif line == "  }":
+            where = None
+        elif words[:1] == ["client_max_body_size"]:
+            limits.append((server, where, words[1]))
+    assert limits == [
+        # The main HTTPS server, which names no server_name of its own.
+        ("", "/jellyfin/", "20M;"),
+        ("", "/calibre_content/", "256M;"),
+        ("${JELLYFIN_PROXY_DOMAIN}", None, "20M;"),
+    ]
 
 
 def test_lazylibrarian_seed_generic_provider_hosts_blanked():
