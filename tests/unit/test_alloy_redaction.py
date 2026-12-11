@@ -464,6 +464,8 @@ MORE = [
     f"https://storage.googleapis.com/b/f?X-Goog-Credential=k&X-Goog-Signature={SECRET}",
     f"https://storage.googleapis.com/b/f?X-Goog-Credential={SECRET}&X-Goog-Date=1",
     f'<a href="https://b.s3.amazonaws.com/f?X-Amz-Date=1&amp;X-Amz-Signature={SECRET}">',
+    # An HTML escaped link inside a JSON log line (#685).
+    f'{{"msg":"<a href="https:\\/\\/a.blob.core.windows.net\\/f?sv=1\\u0026amp;sig={SECRET}">"}}',
     # A JSON logger's escapes inside a base64 signature, at its start and in
     # its middle.
     f'{{"url":"https:\\/\\/a.blob.core.windows.net\\/f?sv=1\\u0026sig=\\/{SECRET}"}}',
