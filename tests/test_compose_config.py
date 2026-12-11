@@ -769,6 +769,56 @@ def test_calibre_content_server_answers_under_the_prefix_its_clients_use():
     assert not [d for d in directives if d[0] == "rewrite"]
 
 
+def test_calibre_content_takes_a_book_upload():
+    """Uploads to the content server pass nginx (#678).
+
+    With no client_max_body_size in the location, nginx's 1 MB default
+    refused any upload over 1 MB (most EPUBs, and most PDFs and comics)
+    with a 413 before Calibre saw it. The limit is raised there only, so
+    the rest of the server keeps its own.
+    """
+    template = NGINX_TEMPLATE.read_text()
+    # The block ends at the first line holding only its closing brace.
+    location = template.split("location /calibre_content/ {\n", 1)[1].split(
+        "\n  }\n", 1
+    )[0]
+    directives = {
+        words[0]: words[1:]
+        for words in (line.split() for line in location.splitlines())
+        if words and not words[0].startswith("#")
+    }
+    assert directives["client_max_body_size"] == ["256M;"]
+    # Streamed to Calibre, which checks the login, rather than spooled to
+    # the proxy's disk first, so unauthenticated uploads cannot fill it.
+    assert directives["proxy_request_buffering"] == ["off;"]
+    # Calibre replies once the book is added, after the server's 180 s.
+    assert directives["proxy_read_timeout"] == ["600s;"]
+    # Nothing else raises a limit: not the http block, and in the template
+    # only Jellyfin's own 20M (its location, and its own server) besides
+    # this one. Each is listed with the server and location it sits in.
+    nginx_conf = (REPO_ROOT / "configs/nginx/nginx.conf").read_text()
+    assert "client_max_body_size" not in nginx_conf
+    limits, server, where = [], "", None
+    for line in template.splitlines():
+        words = line.split()
+        if line.startswith("server {"):
+            server, where = "", None
+        elif words[:1] == ["server_name"]:
+            server = words[1].rstrip(";")
+        elif line.startswith("  location "):
+            where = words[1]
+        elif line == "  }":
+            where = None
+        elif words[:1] == ["client_max_body_size"]:
+            limits.append((server, where, words[1]))
+    assert limits == [
+        # The main HTTPS server, which names no server_name of its own.
+        ("", "/jellyfin/", "20M;"),
+        ("", "/calibre_content/", "256M;"),
+        ("${JELLYFIN_PROXY_DOMAIN}", None, "20M;"),
+    ]
+
+
 def test_lazylibrarian_seed_generic_provider_hosts_blanked():
     """KAT/TPB/TDL/SLSK are LazyLibrarian's own hardcoded provider defaults.
 
