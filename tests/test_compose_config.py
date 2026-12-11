@@ -778,18 +778,26 @@ def test_calibre_content_takes_a_book_upload():
     the default.
     """
     template = NGINX_TEMPLATE.read_text()
-    location = template.split("location /calibre_content/ {", 1)[1].split("}", 1)[0]
-    sizes = [
-        line.split()[1]
-        for line in location.splitlines()
-        if line.split()[:1] == ["client_max_body_size"]
-    ]
-    assert sizes == ["256M;"]
-    https = template.split("listen ${NGINX_HTTPS_PORT} ssl;", 2)[1]
+    # The block ends at the first line holding only its closing brace.
+    location = template.split("location /calibre_content/ {\n", 1)[1].split(
+        "\n  }\n", 1
+    )[0]
+    directives = {
+        words[0]: words[1:]
+        for words in (line.split() for line in location.splitlines())
+        if words and not words[0].startswith("#")
+    }
+    assert directives["client_max_body_size"] == ["256M;"]
+    # Calibre replies once the book is added, after the server's 180 s.
+    assert directives["proxy_read_timeout"] == ["600s;"]
+    # Nothing raises the limit for the whole http block, or the main server.
+    nginx_conf = (REPO_ROOT / "configs/nginx/nginx.conf").read_text()
+    assert "client_max_body_size" not in nginx_conf
+    main_server = template.split("listen ${NGINX_HTTPS_PORT} ssl;", 2)[1]
     server_level = [
         line
-        for line in https.split("location ", 1)[0].splitlines()
-        if "client_max_body_size" in line
+        for line in main_server.split("\n  location ", 1)[0].splitlines()
+        if line.split()[:1] == ["client_max_body_size"]
     ]
     assert server_level == []
 

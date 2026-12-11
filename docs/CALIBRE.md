@@ -77,6 +77,21 @@ select books, then right-click > Edit metadata > **Edit metadata in bulk** (Ctrl
 
 ---
 
+## Uploading books through the content server
+
+The content server's **Add books** and `calibredb add` through the proxy
+(`/calibre_content/`) take a book of up to 256 MB. nginx refuses a larger one with
+`413 Request Entity Too Large` before Calibre sees it; Calibre's own cap
+(`max_request_body_size`, 500 MB by default) is above that. The limit is
+`client_max_body_size` in the `/calibre_content/` location of
+`configs/nginx/templates/default.conf.template`.
+
+A large book can sit in Calibre's memory more than once while it is added. An install whose
+`.env` still has `CALIBRE_MEMORY=1gb`, the default before #621, should raise it to `2gb`
+(docs/CONTAINER_LIMITS.md) before uploading large comics.
+
+---
+
 ## KOReader wireless sync
 
 KOReader connects to Calibre using the SMART_DEVICE_APP wireless driver. Calibre's general
