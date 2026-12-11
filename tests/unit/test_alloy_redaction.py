@@ -553,6 +553,16 @@ def test_a_signature_after_an_escaped_html_ampersand(separator):
     assert entry["msg"].endswith('">'), entry["msg"]
 
 
+def test_a_signature_stops_at_an_escaped_apostrophe():
+    """A .NET logger escapes an href's single quotes as \\u0027 too: the
+    signature ends there, and the rest of the link stays (#685)."""
+    link = f"<a href='https://cdn.example/f?Key-Pair-Id=K&amp;Signature={SECRET}'>Download</a>"
+    line = json.dumps({"msg": link}).replace("&", "\\u0026").replace("'", "\\u0027")
+    redacted = _redact(line)
+    assert SECRET not in redacted, redacted
+    assert json.loads(redacted)["msg"].endswith("'>Download</a>"), redacted
+
+
 def test_escaped_json_stays_valid_json():
     """Redacting inside an Audiobookshelf message must not eat its quotes."""
     line = json.dumps(

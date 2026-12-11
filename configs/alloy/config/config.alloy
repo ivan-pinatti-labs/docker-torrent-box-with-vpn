@@ -626,9 +626,10 @@ loki.process "redact" {
   // (escaped again, &amp;amp;, by a template), or both, when a JSON logger
   // escapes the & of an &amp; (#685).
   // The value runs on through a JSON logger's escapes (\/ in base64), as the
-  // key=value rule's does, and stops at an escaped & or quote.
+  // key=value rule's does, and stops at an escaped &, quote or apostrophe
+  // (an href in single quotes), none of which a signature holds.
   stage.replace {
-    expression = `(?i)(?:[?&]|&(?:amp;)+|\\u0026(?:amp;)*)(?:x-(?:amz|goog)-(?:signature|credential|security-token)|signature|sig)=((?:[^&\s"'\\]|\\\\|\\/|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-57-9a-f]))+)`
+    expression = `(?i)(?:[?&]|&(?:amp;)+|\\u0026(?:amp;)*)(?:x-(?:amz|goog)-(?:signature|credential|security-token)|signature|sig)=((?:[^&\s"'\\]|\\\\|\\/|\\u(?:[1-9a-f][0-9a-f]{3}|0[1-9a-f][0-9a-f]{2}|00[013-9a-f][0-9a-f]|002[013-589a-f]))+)`
     replace    = "<redacted>"
   }
 
