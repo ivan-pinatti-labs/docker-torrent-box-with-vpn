@@ -754,6 +754,12 @@ server {
   }
 
   location /calibre_content/ {
+    # Book uploads (the web UI's Add books, calibredb add) past nginx's 1 MB
+    # default; Calibre caps a request itself (max_request_body_size, 500 MB).
+    # 256 MB fits large comics and stays well under the 2 GB CALIBRE_MEMORY
+    # default, since a large request can sit in Calibre's memory more than
+    # once (#621).
+    client_max_body_size        256M;
     proxy_pass                  $calibre_content_upstream;
     proxy_redirect              off;
     proxy_http_version          1.1;

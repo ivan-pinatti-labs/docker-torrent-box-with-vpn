@@ -769,6 +769,31 @@ def test_calibre_content_server_answers_under_the_prefix_its_clients_use():
     assert not [d for d in directives if d[0] == "rewrite"]
 
 
+def test_calibre_content_takes_a_book_upload():
+    """Uploads to the content server pass nginx (#678).
+
+    With no client_max_body_size in the location, nginx's 1 MB default
+    refused most EPUBs, and every PDF or comic, with a 413 before Calibre
+    saw them. The limit is set there only, so the rest of the server keeps
+    the default.
+    """
+    template = NGINX_TEMPLATE.read_text()
+    location = template.split("location /calibre_content/ {", 1)[1].split("}", 1)[0]
+    sizes = [
+        line.split()[1]
+        for line in location.splitlines()
+        if line.split()[:1] == ["client_max_body_size"]
+    ]
+    assert sizes == ["256M;"]
+    https = template.split("listen ${NGINX_HTTPS_PORT} ssl;", 2)[1]
+    server_level = [
+        line
+        for line in https.split("location ", 1)[0].splitlines()
+        if "client_max_body_size" in line
+    ]
+    assert server_level == []
+
+
 def test_lazylibrarian_seed_generic_provider_hosts_blanked():
     """KAT/TPB/TDL/SLSK are LazyLibrarian's own hardcoded provider defaults.
 
