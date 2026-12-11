@@ -773,9 +773,9 @@ def test_calibre_content_takes_a_book_upload():
     """Uploads to the content server pass nginx (#678).
 
     With no client_max_body_size in the location, nginx's 1 MB default
-    refused most EPUBs, and every PDF or comic, with a 413 before Calibre
-    saw them. The limit is set there only, so the rest of the server keeps
-    the default.
+    refused any upload over 1 MB (most EPUBs, and most PDFs and comics)
+    with a 413 before Calibre saw it. The limit is raised there only, so
+    the rest of the server keeps its own.
     """
     template = NGINX_TEMPLATE.read_text()
     # The block ends at the first line holding only its closing brace.
@@ -788,18 +788,21 @@ def test_calibre_content_takes_a_book_upload():
         if words and not words[0].startswith("#")
     }
     assert directives["client_max_body_size"] == ["256M;"]
+    # Streamed to Calibre, which checks the login, rather than spooled to
+    # the proxy's disk first, so unauthenticated uploads cannot fill it.
+    assert directives["proxy_request_buffering"] == ["off;"]
     # Calibre replies once the book is added, after the server's 180 s.
     assert directives["proxy_read_timeout"] == ["600s;"]
-    # Nothing raises the limit for the whole http block, or the main server.
+    # Nothing else raises a limit: not the http block, and in the template
+    # only Jellyfin's own 20M (its server and its location) besides this one.
     nginx_conf = (REPO_ROOT / "configs/nginx/nginx.conf").read_text()
     assert "client_max_body_size" not in nginx_conf
-    main_server = template.split("listen ${NGINX_HTTPS_PORT} ssl;", 2)[1]
-    server_level = [
-        line
-        for line in main_server.split("\n  location ", 1)[0].splitlines()
+    limits = sorted(
+        line.split()[1]
+        for line in template.splitlines()
         if line.split()[:1] == ["client_max_body_size"]
-    ]
-    assert server_level == []
+    )
+    assert limits == ["20M;", "20M;", "256M;"]
 
 
 def test_lazylibrarian_seed_generic_provider_hosts_blanked():

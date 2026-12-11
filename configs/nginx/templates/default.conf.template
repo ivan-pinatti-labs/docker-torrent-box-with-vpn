@@ -759,8 +759,11 @@ server {
     # 256 MB fits large comics and stays well under the 2 GB CALIBRE_MEMORY
     # default, since a large request can sit in Calibre's memory more than
     # once (#621). Calibre answers only once the book is added, so a large one
-    # gets longer than the server's 180 s to reply.
+    # gets longer than the server's 180 s to reply. The body is streamed to
+    # Calibre, which checks the login, rather than spooled to this proxy's
+    # disk first, so uploads without one cannot fill it.
     client_max_body_size        256M;
+    proxy_request_buffering     off;
     proxy_read_timeout          600s;
     proxy_pass                  $calibre_content_upstream;
     proxy_redirect              off;
