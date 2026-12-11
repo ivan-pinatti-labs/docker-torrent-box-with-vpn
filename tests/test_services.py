@@ -338,11 +338,14 @@ def test_qbittorrent_has_no_webtorrent_stun_server(running_containers):
 
 
 def test_qbittorrent_writes_with_pread_pwrite(running_containers):
-    """qBittorrent runs with the disk IO mode its seed sets (#643).
+    """qBittorrent holds the disk IO mode its seed sets (#643).
 
-    Read live, as test_qbittorrent_queueing is. A qBittorrent built against
-    a libtorrent older than 2.1 has no such mode and falls back to its
-    default, which this catches too.
+    Read live, as test_qbittorrent_queueing is. This is the setting, which
+    a session takes when it starts: the API does not say which mode the
+    running session uses, so a change made in the WebUI passes here before
+    qBittorrent restarts. A qBittorrent built against a libtorrent older
+    than 2.1 has no such mode and falls back to its default, which this
+    catches.
     test_qbittorrent_seed_writes_with_pread_pwrite checks the seed.
     """
     if not is_enabled("qbittorrent"):
