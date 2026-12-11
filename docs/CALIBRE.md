@@ -82,8 +82,8 @@ select books, then right-click > Edit metadata > **Edit metadata in bulk** (Ctrl
 The content server's **Add books** and `calibredb add` through the proxy
 (`/calibre_content/`) take a request of up to 256 MB, so a book a little smaller than
 that (the request carries more than the file). nginx refuses a larger one with
-`413 Request Entity Too Large` (one sent in chunks, with no length up front, partway
-through, once Calibre has received the start of it); Calibre's own cap
+`413 Request Entity Too Large` (one sent in chunks, with no length up front, when it
+gets past the limit, so Calibre may have received the start of it); Calibre's own cap
 (`max_request_body_size`, 500 MB by default) is above that. The limit is
 `client_max_body_size` in the `/calibre_content/` location of
 `configs/nginx/templates/default.conf.template`.
