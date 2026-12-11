@@ -297,14 +297,14 @@ Every write to the share is a network round trip, so how many of them there
 are matters more than their size. Two settings keep that number down.
 
 qBittorrent's seed pins libtorrent's disk IO to pread/pwrite
-(`Session\DiskIOType=PreadPwrite`, Options, Advanced, "Disk IO type"). In the
-POSIX compliant mode libtorrent does all disk work on one thread with no cache
-and writes each 16 KiB block on its own: hundreds of small writes a second,
-and qBittorrent hung for seconds at a time, so the WebUI timed out and the
-\*arr apps marked it unavailable (#643). With pread/pwrite it was a few writes
-a second of a megabyte or more. The seed only reaches new installs; an
-existing one sets it in the WebUI, and qBittorrent applies it on its next
-start.
+(`Session\DiskIOType=PreadPwrite`, Options, Advanced, "Disk IO type"), which
+is also what the default picks on Linux with libtorrent 2.1. An install found
+in the POSIX compliant mode instead (#643) wrote hundreds of blocks of about
+16 KiB a second, and qBittorrent hung for seconds at a time, so the WebUI
+timed out and the \*arr apps marked it unavailable; switched to pread/pwrite,
+the same install wrote a few times a second, a megabyte or more each time.
+The seed only reaches new installs; on an existing one, check the setting in
+the WebUI, and qBittorrent applies a change on its next start.
 
 On the server, check the `sync` setting of the dataset or volume behind the
 share (`zfs get sync` on ZFS, or the NAS's own equivalent). With

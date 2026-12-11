@@ -769,11 +769,11 @@ QBITTORRENT_QUEUEING = [
 
 # How libtorrent writes to disk (#643), as (seed key, seed value, WebUI
 # preference, its value there): the seed names the mode, app/preferences gives
-# its number. qBittorrent's default lets libtorrent pick, and the POSIX
-# compliant mode does all disk work on one thread with no cache, writing each
-# 16 KiB block on its own; over a network share that made every write a round
-# trip, and qBittorrent hung for seconds at a time. pread/pwrite (libtorrent
-# 2.1 and later) batches them.
+# its number. qBittorrent's default lets libtorrent pick, which on Linux with
+# libtorrent 2.1 is pread/pwrite already; the pin keeps it there, since an
+# install found in the POSIX compliant mode, which wrote block by block, hung
+# for seconds at a time over a network share. The live test reads the pin, so
+# it fails on an install seeded before it until the mode is set in the WebUI.
 QBITTORRENT_DISK_IO = ("Session\\DiskIOType", "PreadPwrite", "disk_io_type", 4)
 
 # The caps, same shape. The seed holds these values exactly; a running

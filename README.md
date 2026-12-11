@@ -459,7 +459,10 @@ a default does not change them here:
 
 At 2 KiB/s, torrents trickling at 30 to 110 KiB/s counted as active and held
 all five download slots while healthy ones stayed queued (#643). At 200 they
-keep downloading, but stop counting once the timer runs out.
+keep downloading, but stop counting once the timer runs out. On a link slower
+than about 1 MB/s, or with the alternative speed limit on, healthy torrents
+fall under 200 KiB/s too, so the download limit stops holding anything back
+and only the total of 25 does; lower the threshold there.
 
 The integration suite reads these settings back from the running qBittorrent
 (`test_qbittorrent_queueing`), since a change made in the WebUI is written over
