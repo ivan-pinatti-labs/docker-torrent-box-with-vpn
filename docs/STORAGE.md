@@ -293,8 +293,9 @@ concern.
 
 ### Slow Writes
 
-Every write to the share is a network round trip, so how many of them there
-are matters more than their size. Two settings keep that number down.
+Writes to the share cross the network, so many small ones cost more than a
+few large ones, even though the client cache (`cache=strict`) can gather
+some of them. Two settings keep the number down.
 
 qBittorrent's seed pins libtorrent's disk IO to pread/pwrite
 (`Session\DiskIOType=PreadPwrite`, Options, Advanced, "Disk IO type"), which
