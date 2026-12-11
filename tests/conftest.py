@@ -746,10 +746,13 @@ def container_http(
 # with the queue itself on. They still count toward the total (below).
 #
 # The three thresholds that decide what counts as slow are pinned rather than
-# left to qBittorrent's defaults (#126). They are pinned at those defaults
-# (2 KiB/s down, 2 KiB/s up, 60 seconds, unchanged through 5.2.4), so
-# behaviour stays as it was, but a release that changes a default no longer
-# changes it here unannounced.
+# left to qBittorrent's defaults (#126), so a release that changes a default
+# does not change them here unannounced. The upload rate and the timer sit at
+# those defaults (2 KiB/s, 60 seconds, unchanged through 5.3.0). The download
+# rate is 200 KiB/s, not the default 2 (#643): at 2, torrents trickling at 30
+# to 110 KiB/s counted as active and held all five download slots, so healthy
+# ones stayed queued. At 200 they keep downloading, but stop counting once the
+# timer runs out.
 #
 # The slow torrent exemption covers the download and upload caps only. The
 # total cap is libtorrent's active_limit, which counts slow torrents too, so
@@ -759,10 +762,19 @@ def container_http(
 QBITTORRENT_QUEUEING = [
     ("Session\\QueueingSystemEnabled", "queueing_enabled", True),
     ("Session\\IgnoreSlowTorrentsForQueueing", "dont_count_slow_torrents", True),
-    ("Session\\SlowTorrentsDownloadRate", "slow_torrent_dl_rate_threshold", 2),
+    ("Session\\SlowTorrentsDownloadRate", "slow_torrent_dl_rate_threshold", 200),
     ("Session\\SlowTorrentsUploadRate", "slow_torrent_ul_rate_threshold", 2),
     ("Session\\SlowTorrentsInactivityTimer", "slow_torrent_inactive_timer", 60),
 ]
+
+# How libtorrent writes to disk (#643), as (seed key, seed value, WebUI
+# preference, its value there): the seed names the mode, app/preferences gives
+# its number. qBittorrent's default lets libtorrent pick, and the POSIX
+# compliant mode does all disk work on one thread with no cache, writing each
+# 16 KiB block on its own; over a network share that made every write a round
+# trip, and qBittorrent hung for seconds at a time. pread/pwrite (libtorrent
+# 2.1 and later) batches them.
+QBITTORRENT_DISK_IO = ("Session\\DiskIOType", "PreadPwrite", "disk_io_type", 4)
 
 # The caps, same shape. The seed holds these values exactly; a running
 # qBittorrent only has to keep the total above the other two together, since

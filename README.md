@@ -450,12 +450,16 @@ the torrent and its files), or by Cleanuparr's stalled and metadata strikes,
 which ship off (see [Cleanuparr](docs/CONNECTIONS.md#cleanuparr)). The seed
 config only reaches new installs; an existing one raises the limits in the
 WebUI, under Options, BitTorrent, Torrent Queueing. A torrent counts as slow
-below these thresholds, which the seed config pins at qBittorrent's own
-defaults so a release that changes a default does not change them here:
+below these thresholds, which the seed config pins so a release that changes
+a default does not change them here:
 
-- **Download Rate**: 2 KiB/s
+- **Download Rate**: 200 KiB/s (qBittorrent's default is 2)
 - **Upload Rate**: 2 KiB/s
 - **Inactivity Timer**: 60 seconds
+
+At 2 KiB/s, torrents trickling at 30 to 110 KiB/s counted as active and held
+all five download slots while healthy ones stayed queued (#643). At 200 they
+keep downloading, but stop counting once the timer runs out.
 
 The integration suite reads these settings back from the running qBittorrent
 (`test_qbittorrent_queueing`), since a change made in the WebUI is written over

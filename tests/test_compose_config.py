@@ -17,6 +17,7 @@ from dotenv import dotenv_values
 from conftest import (
     NGINX_TEMPLATE,
     NOT_IN_SERVICES,
+    QBITTORRENT_DISK_IO,
     QBITTORRENT_EXCLUDED_FILE_NAMES,
     QBITTORRENT_QUEUE_CAPS,
     QBITTORRENT_QUEUEING,
@@ -593,6 +594,20 @@ def test_qbittorrent_seed_sets_no_webtorrent_stun_server():
         ).read_text()
     )
     key, _, value = QBITTORRENT_WEBTORRENT_STUN
+    assert parser.get("BitTorrent", key) == value
+
+
+def test_qbittorrent_seed_writes_with_pread_pwrite():
+    """The seed pins libtorrent's disk IO to pread/pwrite (#643)."""
+    parser = configparser.ConfigParser(strict=False, interpolation=None)
+    parser.optionxform = str
+    parser.read_string(
+        (
+            REPO_ROOT
+            / "configs/qbittorrent/config/qBittorrent/qBittorrent.conf.example"
+        ).read_text()
+    )
+    key, value, _, _ = QBITTORRENT_DISK_IO
     assert parser.get("BitTorrent", key) == value
 
 

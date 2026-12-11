@@ -291,6 +291,27 @@ tradeoff on `actimeo` is that changes made directly on the server take that
 long to become visible to the stack, which for a media library is not a
 concern.
 
+### Slow Writes
+
+Every write to the share is a network round trip, so how many of them there
+are matters more than their size. Two settings keep that number down.
+
+qBittorrent's seed pins libtorrent's disk IO to pread/pwrite
+(`Session\DiskIOType=PreadPwrite`, Options, Advanced, "Disk IO type"). In the
+POSIX compliant mode libtorrent does all disk work on one thread with no cache
+and writes each 16 KiB block on its own: hundreds of small writes a second,
+and qBittorrent hung for seconds at a time, so the WebUI timed out and the
+\*arr apps marked it unavailable (#643). With pread/pwrite it was a few writes
+a second of a megabyte or more. The seed only reaches new installs; an
+existing one sets it in the WebUI, and qBittorrent applies it on its next
+start.
+
+On the server, check the `sync` setting of the dataset or volume behind the
+share (`zfs get sync` on ZFS, or the NAS's own equivalent). With
+`sync=always` every small write waits for the log device; `sync=standard` is
+enough for `data/`, since no database lives on the share (see above), and
+Samba still flushes whenever a client asks it to.
+
 ## Surviving a Reboot
 
 `make storage_install_boot` appends one `/etc/fstab` entry, after printing the
