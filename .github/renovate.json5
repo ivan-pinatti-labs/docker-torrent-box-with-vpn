@@ -83,7 +83,7 @@
   // catch that class of problem, because the config is valid, it just does
   // the wrong thing; an issue here would have shown it. The cost is one
   // standing issue that never closes on its own, taken deliberately.
-  dependencyDashboard: true,
+  dependencyDashboard: { enabled: true },
 
   // Off by default upstream, "not supported by the pre-commit maintainers or
   // community" per the manager's own warning, which is a statement about

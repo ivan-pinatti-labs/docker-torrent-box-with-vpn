@@ -534,7 +534,7 @@ jobs:
         # a WARN by default and the command still exits 0, so without it this
         # job would pass on exactly the drift it exists to catch. Confirmed
         # against the pre-migration file: exit 1 with --strict, 0 without.
-        run: npx --yes --ignore-scripts --package renovate@42.99.0 renovate-config-validator --strict
+        run: npx --yes --ignore-scripts --package renovate@45.16.2 renovate-config-validator --strict
 
   docs_only_waiver:
     name: Docs Only Waiver
