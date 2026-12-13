@@ -486,6 +486,27 @@ def test_pytest_9_2_comes_with_xdist_3_9(path):
         )
 
 
+def test_unit_tier_pins_pytest_and_xdist_like_the_suite():
+    """tests/unit/test_xdist_groups.py measures the grouping hook under the
+    unit tier's pytest and pytest-xdist, which only says something about the
+    rotation tier while the integration suite pins the same pair."""
+    pins = {
+        path.relative_to(REPO_ROOT).as_posix(): tuple(
+            re.findall(
+                r"^(?:pytest|pytest-xdist)\s*==\s*([^\s;\\]+)",
+                path.read_text(),
+                re.MULTILINE,
+            )
+        )
+        for path in (
+            REPO_ROOT / "tests" / "requirements.txt",
+            REPO_ROOT / "tests" / "unit" / "requirements.in",
+            REPO_ROOT / "tests" / "unit" / "requirements.txt",
+        )
+    }
+    assert len(set(pins.values())) == 1, pins
+
+
 @pytest.mark.parametrize("package", _package_rule_names())
 def test_package_rule_names_a_real_dependency(package):
     """A packageRules entry has to name a package some annotation declares, or

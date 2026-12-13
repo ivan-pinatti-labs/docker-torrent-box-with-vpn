@@ -89,7 +89,17 @@ def cases(tmp_path_factory) -> list[dict[str, str]]:
             "test_cases.py",
         ],
         cwd=work,
-        env={**os.environ, "PYTHONPATH": str(TESTS_DIR), "XDIST_GROUPS_LOG": str(log)},
+        # Without the outer run's own xdist and pytest settings, so a worker
+        # id recorded here can only come from this run's workers.
+        env={
+            **{
+                name: value
+                for name, value in os.environ.items()
+                if not name.startswith(("PYTEST_XDIST_", "PYTEST_ADDOPTS"))
+            },
+            "PYTHONPATH": str(TESTS_DIR),
+            "XDIST_GROUPS_LOG": str(log),
+        },
         capture_output=True,
         text=True,
         timeout=120,
@@ -98,7 +108,11 @@ def cases(tmp_path_factory) -> list[dict[str, str]]:
     assert result.returncode == 0, result.stdout + result.stderr
     found = [json.loads(line) for line in log.read_text().splitlines()]
     assert len(found) == 18, found
-    assert all(case["worker"] for case in found), found
+    workers = {case["worker"] for case in found}
+    assert workers <= {"gw0", "gw1", "gw2", "gw3"}, found
+    # More than one worker took cases, so one group per worker below is
+    # xdist honouring the groups, not everything running on one worker.
+    assert len(workers) > 1, found
     return found
 
 
