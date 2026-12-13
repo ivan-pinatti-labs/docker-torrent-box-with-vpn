@@ -459,6 +459,7 @@ def _version(text: str) -> tuple[int, ...]:
     [
         REPO_ROOT / "tests" / "requirements.txt",
         REPO_ROOT / "tests" / "unit" / "requirements.in",
+        REPO_ROOT / "tests" / "unit" / "requirements.txt",
     ],
     ids=lambda path: path.relative_to(REPO_ROOT).as_posix(),
 )
@@ -467,12 +468,17 @@ def test_pytest_9_2_comes_with_xdist_3_9(path):
     mark under --dist loadgroup, so the rotation tier's same app cases spread
     across workers again (#446). pytest-xdist 3.9.0 carries the fix
     (pytest-dev/pytest-xdist#1388). Renovate groups both packages, but a
-    revert or a hand edit can still split them."""
-    pins = dict(
-        re.findall(
-            r"^(pytest|pytest-xdist)\s*==\s*(\S+)", path.read_text(), re.MULTILINE
-        )
+    revert or a hand edit can still split them. The lock is read too, since it
+    is what the unit tier installs. Each package must be pinned once, so a
+    second, marker qualified pin cannot hide the one that applies."""
+    found = re.findall(
+        r"^(pytest|pytest-xdist)\s*==\s*([^\s;\\]+)", path.read_text(), re.MULTILINE
     )
+    names = [name for name, _ in found]
+    assert sorted(names) == ["pytest", "pytest-xdist"], (
+        f"{path.name} pins {names}, not pytest and pytest-xdist once each"
+    )
+    pins = dict(found)
     if _version(pins["pytest"]) >= (9, 2):
         assert _version(pins["pytest-xdist"]) >= (3, 9), (
             f"{path.name} pins pytest {pins['pytest']} with pytest-xdist "
