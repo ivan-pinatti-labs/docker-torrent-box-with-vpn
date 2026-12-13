@@ -314,7 +314,7 @@ def _package_rule_names() -> list[str]:
 
 
 # The Python requirements Renovate's pip managers update, where a package is
-# named by its pin (`pytest==9.1.1`) rather than by an annotation: the
+# named by its pin (`pytest==9.2.0`) rather than by an annotation: the
 # integration file pip_requirements reads, and the `.in` files pip-compile
 # reads (their locks also list transitive packages, which nothing updates).
 PIP_REQUIREMENTS = [
@@ -447,6 +447,36 @@ def test_renovate_regex_matches_every_annotation():
         f"annotated, so the regex is reading something else: "
         f"{sorted(captured - declared)}."
     )
+
+
+def _version(text: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in text.split(".")[:3])
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        REPO_ROOT / "tests" / "requirements.txt",
+        REPO_ROOT / "tests" / "unit" / "requirements.in",
+    ],
+    ids=lambda path: path.relative_to(REPO_ROOT).as_posix(),
+)
+def test_pytest_9_2_comes_with_xdist_3_9(path):
+    """pytest 9.2 with pytest-xdist older than 3.9 ignores every xdist_group
+    mark under --dist loadgroup, so the rotation tier's same app cases spread
+    across workers again (#446). pytest-xdist 3.9.0 carries the fix
+    (pytest-dev/pytest-xdist#1388). Renovate groups both packages, but a
+    revert or a hand edit can still split them."""
+    pins = dict(
+        re.findall(
+            r"^(pytest|pytest-xdist)\s*==\s*(\S+)", path.read_text(), re.MULTILINE
+        )
+    )
+    if _version(pins["pytest"]) >= (9, 2):
+        assert _version(pins["pytest-xdist"]) >= (3, 9), (
+            f"{path.name} pins pytest {pins['pytest']} with pytest-xdist "
+            f"{pins['pytest-xdist']}"
+        )
 
 
 @pytest.mark.parametrize("package", _package_rule_names())
