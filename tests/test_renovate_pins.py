@@ -450,7 +450,8 @@ def test_renovate_regex_matches_every_annotation():
 
 
 def _version(text: str) -> tuple[int, ...]:
-    return tuple(int(part) for part in text.split(".")[:3])
+    """Major and minor of a pin, so a pre-release such as 9.2.1rc1 reads as 9.2."""
+    return tuple(int(part) for part in re.findall(r"\d+", text)[:2])
 
 
 @pytest.mark.parametrize(
