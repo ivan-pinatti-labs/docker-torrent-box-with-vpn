@@ -17,15 +17,16 @@
 # grade, so it withholds approval and the pull request sits green but
 # unapproved. #94 is exactly that.
 #
-# Pinned to what `>=` was already resolving to, so this is a lockfile of
-# current behavior rather than a change of versions, and every one of these
-# releases is more than seven days old as of 2026-09-03. Dependabot maintains
-# them from here, under the cooldown, and the suite is what clears them.
+# First pinned on 2026-09-03 to what `>=` was already resolving to, every
+# release then more than seven days old. Renovate maintains them now, under
+# its seven day `minimumReleaseAge`, and the suite is what clears them. A pin
+# moved by hand inside that window says so in its commit: pytest-xdist 3.9.0
+# was, for the loadgroup fix pytest 9.2 needs (#446).
 docker==7.2.0
 json5==0.17.3
-pytest==9.1.1
+pytest==9.2.0
 pytest-testinfra==10.2.2
-pytest-xdist==3.8.0
+pytest-xdist==3.9.0
 python-dotenv==1.2.4
 pyyaml==6.0.4
 requests==2.34.2

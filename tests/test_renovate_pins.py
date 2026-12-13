@@ -314,7 +314,7 @@ def _package_rule_names() -> list[str]:
 
 
 # The Python requirements Renovate's pip managers update, where a package is
-# named by its pin (`pytest==9.1.1`) rather than by an annotation: the
+# named by its pin (`pytest==9.2.0`) rather than by an annotation: the
 # integration file pip_requirements reads, and the `.in` files pip-compile
 # reads (their locks also list transitive packages, which nothing updates).
 PIP_REQUIREMENTS = [
@@ -449,25 +449,62 @@ def test_renovate_regex_matches_every_annotation():
     )
 
 
-def test_pytest_is_held_below_9_2():
-    """pytest 9.2.0 breaks pytest-xdist 3.8.0's --dist loadgroup, which the
-    rotation tier relies on (#446), so Renovate holds pytest below 9.2, and the
-    pins stay there. Lift both together, with the pytest-xdist release that
-    carries pytest-dev/pytest-xdist#1388."""
-    holds = [
-        rule.get("allowedVersions")
-        for rule in _renovate_config().get("packageRules", [])
-        if "pytest" in rule.get("matchPackageNames", []) and "allowedVersions" in rule
-    ]
-    assert holds == ["<9.2"]
-    for path in (
+def _version(text: str) -> tuple[int, ...]:
+    """Major and minor of a pin, so a pre-release such as 9.2.1rc1 reads as 9.2."""
+    return tuple(int(part) for part in re.findall(r"\d+", text)[:2])
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
         REPO_ROOT / "tests" / "requirements.txt",
         REPO_ROOT / "tests" / "unit" / "requirements.in",
-    ):
-        [version] = re.findall(r"^pytest\s*==\s*(\S+)", path.read_text(), re.MULTILINE)
-        assert tuple(int(part) for part in version.split(".")[:2]) < (9, 2), (
-            f"{path.name} pins pytest {version}"
+        REPO_ROOT / "tests" / "unit" / "requirements.txt",
+    ],
+    ids=lambda path: path.relative_to(REPO_ROOT).as_posix(),
+)
+def test_pytest_9_2_comes_with_xdist_3_9(path):
+    """pytest 9.2 with pytest-xdist older than 3.9 ignores every xdist_group
+    mark under --dist loadgroup, so the rotation tier's same app cases spread
+    across workers again (#446). pytest-xdist 3.9.0 carries the fix
+    (pytest-dev/pytest-xdist#1388). Renovate groups both packages, but a
+    revert or a hand edit can still split them. The lock is read too, since it
+    is what the unit tier installs. Each package must be pinned once, so a
+    second, marker qualified pin cannot hide the one that applies."""
+    found = re.findall(
+        r"^(pytest|pytest-xdist)\s*==\s*([^\s;\\]+)", path.read_text(), re.MULTILINE
+    )
+    names = [name for name, _ in found]
+    assert sorted(names) == ["pytest", "pytest-xdist"], (
+        f"{path.name} pins {names}, not pytest and pytest-xdist once each"
+    )
+    pins = dict(found)
+    if _version(pins["pytest"]) >= (9, 2):
+        assert _version(pins["pytest-xdist"]) >= (3, 9), (
+            f"{path.name} pins pytest {pins['pytest']} with pytest-xdist "
+            f"{pins['pytest-xdist']}"
         )
+
+
+def test_unit_tier_pins_pytest_and_xdist_like_the_suite():
+    """tests/unit/test_xdist_groups.py measures the grouping hook under the
+    unit tier's pytest and pytest-xdist, which only says something about the
+    rotation tier while the integration suite pins the same pair."""
+    pins = {
+        path.relative_to(REPO_ROOT).as_posix(): tuple(
+            re.findall(
+                r"^(?:pytest|pytest-xdist)\s*==\s*([^\s;\\]+)",
+                path.read_text(),
+                re.MULTILINE,
+            )
+        )
+        for path in (
+            REPO_ROOT / "tests" / "requirements.txt",
+            REPO_ROOT / "tests" / "unit" / "requirements.in",
+            REPO_ROOT / "tests" / "unit" / "requirements.txt",
+        )
+    }
+    assert len(set(pins.values())) == 1, pins
 
 
 @pytest.mark.parametrize("package", _package_rule_names())
