@@ -127,7 +127,7 @@ jobs:
     # proposes nothing and the pin never moves. Every other pinned `uses:` in
     # this organization carries the same shape.
     # yamllint disable-line rule:line-length
-    uses: ivan-pinatti-labs/gh-actions/.github/workflows/reusable-coderabbit-gate.yml@7be24ecf06fc7dc48337427aeeadf28ccbdc6f84 # v0.12.27
+    uses: ivan-pinatti-labs/gh-actions/.github/workflows/reusable-coderabbit-gate.yml@f13e1c15184c93c92d44146943ce2aa79cd27211 # v0.12.28
     permissions:
       contents: read
       pull-requests: read
