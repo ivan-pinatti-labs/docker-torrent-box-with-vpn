@@ -1045,7 +1045,7 @@ RECREATE_VPN_ON_DIFFERS := $(strip $(filter-out $(VPN_ON_LIST),$(RECREATE_STARTE
 RECREATE_VPN_ON_CHANGED := $(if $(filter command line,$(origin VPN_ON)),$(RECREATE_VPN_ON_DIFFERS))
 RECREATE_VPN_ON_DRIFT := $(if $(filter command line,$(origin VPN_ON)),,$(RECREATE_VPN_ON_DIFFERS))
 RECREATE_COMPOSE_FILES := $(if $(ROUTE_FILES_SET),$(COMPOSE_FILES),--file docker-compose.yml $(foreach route_file,$(call vpn_route_files,$(RECREATE_STARTED_LIST)),--file $(route_file)))
-RECREATE_STEPS := storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases permissions_repair gluetun_auth nginx_disabled_apps
+RECREATE_STEPS := storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases permissions_repair gluetun_auth nginx_disabled_apps homepage_services
 recreate:
 	@case "$$SERVICE" in \
 		'' | *[!a-z0-9_-]*) echo "Usage: make recreate SERVICE=<service> (a compose service name, such as calibre)" >&2; exit 1 ;; \
@@ -1227,6 +1227,16 @@ nginx_disabled_apps: gluetun_auth
 			|| echo "WARNING: nginx refused to reload and kept its previous configuration; see '$(RUNTIME) logs $(CONTAINER_PREFIX)nginx'."; \
 	fi
 
+# Homepage's services.yaml, from its template and .env's profiles. A recreate
+# runs it as well as a start, so a template change pulled with an image bump
+# (Jellyfin 12's widget needs `version: 2`) reaches the dashboard after
+# `make recreate SERVICE=jellyfin` too; Homepage reads the file again without
+# a restart of its own.
+.PHONY: homepage_services
+homepage_services:
+	@echo "Generating Homepage's services.yaml for the currently enabled profiles..."
+	@./scripts/generate-homepage-services.py
+
 # log_rotator was renamed cron_log_rotator (#577). Compose no longer knows the
 # old container, so it would keep rotating the same logs beside the new one.
 # Only this project's: matched by its compose project label as well as by name.
@@ -1246,8 +1256,7 @@ start: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_
 	@# Adds a setting a seeded configs/<service>/.env lacks that its example
 	@# gained, so a pull and a start get it without `make update` (#607).
 	@./scripts/migrate-configs.py
-	@echo "Generating Homepage's services.yaml for the currently enabled profiles..."
-	@./scripts/generate-homepage-services.py
+	@$(MAKE) --no-print-directory homepage_services
 	@if [ "$(RUNTIME)" = "podman" ]; then \
 		stopping=$$(podman ps -a --format "{{.ID}} {{.State}}" | awk '/stopping/{print $$1}'); \
 		if [ -n "$$stopping" ]; then \

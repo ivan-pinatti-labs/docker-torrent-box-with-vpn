@@ -169,6 +169,7 @@ def test_the_target_is_phony() -> None:
         "permissions_repair",
         "gluetun_auth",
         "nginx_disabled_apps",
+        "homepage_services",
     ],
 )
 def test_the_guards_and_files_make_start_needs_run_first(step: str) -> None:

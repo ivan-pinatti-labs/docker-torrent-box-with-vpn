@@ -991,7 +991,8 @@ def qbittorrent_preferences(timeout: int = 30) -> dict:
 # Homepage resolves HOMEPAGE_VAR_* credentials only at container creation and
 # proxies every widget through /api/services/proxy. Probing that proxy
 # exercises the full chain: env loaded, credential valid, upstream reachable.
-# One probe per widget type, using an endpoint from the widget's allowlist.
+# One probe per widget type, using an endpoint from the widget's allowlist,
+# and one per endpoint for a widget whose dashboard tile needs two (Jellyfin).
 # ---------------------------------------------------------------------------
 
 HOMEPAGE_WIDGET_PROBES = [
