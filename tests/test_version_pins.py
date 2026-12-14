@@ -119,8 +119,9 @@ BASE = base_url(https=True)
 # The leading run of dot-separated digits in a string, wherever it starts.
 # Matches "5.2.2" inside "v5.2.2" and "4.0.19" inside "4.0.19.2979"; stops at
 # the first non-digit, non-dot character, so "0.4.19-nightly" yields
-# "0.4.19" and a LinuxServer suffix like "_v2.0.13-ls465" is never reached
-# because the digest/tag is split off before this runs.
+# "0.4.19". A LinuxServer build tag (#700) is read the same way: its
+# version comes first and the libtorrent, base or `-ls` build that follows is
+# never reached ("5.3.0_v2.1.3-ls489" yields "5.3.0").
 _LEADING_VERSION = re.compile(r"\d+(?:\.\d+)*")
 
 
@@ -131,6 +132,8 @@ def _components(raw: str) -> tuple:
     "v5.2.2"                   -> (5, 2, 2)
     "4.0.19.2979"               -> (4, 0, 19, 2979)
     "0.4.19-nightly"            -> (0, 4, 19)
+    "4.0.20.3014-ls8"           -> (4, 0, 20, 3014)
+    "10.11.11ubu2604-ls47"      -> (10, 11, 11)
     """
     tag = raw.split("@", 1)[0]
     match = _LEADING_VERSION.search(tag)

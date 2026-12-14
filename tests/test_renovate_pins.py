@@ -973,6 +973,16 @@ KNOWN_DECOYS = [
     ("docker.io/linuxserver/calibre-web", "2021.12.16"),
     ("docker.io/linuxserver/calibre-web", "5.33.2"),
     ("docker.io/linuxserver/nzbget", "2021.11.25"),
+    # The plain version tags LinuxServer pushes again with every build (#700),
+    # and builds of another line.
+    ("docker.io/linuxserver/qbittorrent", "5.3.1"),
+    ("docker.io/linuxserver/qbittorrent", "5.3.1-libtorrentv1"),
+    ("docker.io/linuxserver/qbittorrent", "libtorrentv1-5.3.1_v1.2.20-ls149"),
+    ("docker.io/linuxserver/sonarr", "4.0.20"),
+    ("docker.io/linuxserver/bazarr", "v1.6.3"),
+    ("docker.io/linuxserver/nzbget", "26.2.20260821"),
+    # From before sonarr's build counter restarted, older than ls3 to ls9.
+    *[("docker.io/linuxserver/sonarr", f"4.0.20.3014-ls{n}") for n in range(325, 330)],
 ]
 
 
@@ -1024,7 +1034,8 @@ def test_tag_shape_admits_the_next_release(variable):
 
     The pin's tag with each number after the first moved on in turn: a minor,
     a patch, a rebuild. The first number is left alone, since a shape may cap
-    it on purpose to shut out a decoy line above the real one.
+    it on purpose to shut out a decoy line above the real one. A known decoy
+    is stepped over: the release after it is the one that has to pass.
     """
     package = _annotations()[variable]
     tag = _pins()[variable].split("@", 1)[0]
@@ -1032,8 +1043,14 @@ def test_tag_shape_admits_the_next_release(variable):
         assert tag == FIXED_ALIASES[variable], f"{variable} no longer follows an alias"
         pytest.skip(f"{package} follows the {tag} alias")
     shape = _tag_shape(package)
+    decoys = {t for p, t in KNOWN_DECOYS if p == package}
     for number in list(re.finditer(r"\d+", tag))[1:]:
-        newer = f"{tag[: number.start()]}{int(number.group()) + 1}{tag[number.end() :]}"
+        step = 1
+        while True:
+            newer = f"{tag[: number.start()]}{int(number.group()) + step}{tag[number.end() :]}"
+            if newer not in decoys:
+                break
+            step += 1
         assert shape.fullmatch(newer), (
             f"the tag shape {package} has in {RENOVATE_CONFIG.name} refuses "
             f"{newer}, a release after {variable}={tag}, so the pin would not move."
@@ -1076,6 +1093,21 @@ def test_known_decoy_is_refused(package, tag):
     )
 
 
+# Real releases a shape once refused: each must keep being admitted.
+KNOWN_RELEASES = [
+    ("docker.io/linuxserver/jellyfin", "12.0ubu2604-ls48"),  # two numbers since 12
+    ("docker.io/linuxserver/jellyfin", "12.4ubu2604-ls63"),
+]
+
+
+@pytest.mark.parametrize(("package", "tag"), KNOWN_RELEASES)
+def test_known_release_is_admitted(package, tag):
+    assert _tag_shape(package).fullmatch(tag), (
+        f"{tag} is a real release of {package}, and its tag shape in "
+        f"{RENOVATE_CONFIG.name} refuses it, so Renovate never offers it."
+    )
+
+
 def test_lazylibrarian_build_bump_is_a_patch_update():
     """A newer LazyLibrarian build is a patch update, not a major one.
 
@@ -1104,3 +1136,109 @@ def test_lazylibrarian_build_bump_is_a_patch_update():
     newer = release("4e8f22d9-ls405")
     assert newer[:2] == current[:2], "a newer build is not a patch update"
     assert newer[2] > current[2], "a newer build does not order above the pin"
+
+
+# LinuxServer pins that are not on a build tag, each for a reason of its own:
+# lazylibrarian's composite tag has a regex of its own, mylar3 and wireguard
+# tags carry the `ls` number already and order under their own versioning.
+LINUXSERVER_OWN_VERSIONING = {
+    "docker.io/linuxserver/lazylibrarian",
+    "docker.io/linuxserver/mylar3",
+    "docker.io/linuxserver/wireguard",
+}
+
+
+def _build_tag_schemes() -> dict[str, str]:
+    """The regex versioning packageRules give each LinuxServer image, by
+    package, the last rule naming it winning as it does in Renovate."""
+    schemes = {}
+    for rule in _renovate_config().get("packageRules", []):
+        scheme = rule.get("versioning", "")
+        if scheme.startswith("regex:"):
+            for name in rule.get("matchPackageNames", []):
+                if name.startswith("docker.io/linuxserver/"):
+                    schemes[name] = scheme[len("regex:") :]
+    return schemes
+
+
+def _build_release(package: str, tag: str) -> tuple[int, ...]:
+    """A build tag as Renovate's regex versioning orders it.
+
+    Renovate reads major, minor and patch (0 when not captured), then
+    `build` when captured, then `revision` only after a `build`: a
+    `revision` without one is dropped. Compared, the shorter release is
+    padded with 0, which the five numbers returned here do the same.
+    """
+    scheme = re.compile(_to_python_regex(_build_tag_schemes()[package]))
+    match = scheme.fullmatch(tag)
+    assert match, f"{tag} is not a build tag the versioning of {package} reads"
+    groups = match.groupdict()
+    release = [int(groups.get(name) or 0) for name in ("major", "minor", "patch")]
+    if groups.get("build"):
+        release.append(int(groups["build"]))
+        if groups.get("revision"):
+            release.append(int(groups["revision"]))
+    return tuple(release + [0] * (5 - len(release)))
+
+
+def _build_tag_pins() -> dict[str, str]:
+    """The build tag of every pin under one of those rules, by package."""
+    schemes = _build_tag_schemes()
+    return {
+        package: _pins()[variable].split("@", 1)[0]
+        for variable, package in _annotations().items()
+        if package in schemes
+    }
+
+
+def test_every_linuxserver_pin_is_on_a_build_tag():
+    """A LinuxServer image pinned by its plain version tag never leaves the
+    release age window (#700), since every rebuild pushes that tag again."""
+    linuxserver = {
+        package
+        for package in _annotations().values()
+        if package.startswith("docker.io/linuxserver/")
+        and package not in LINUXSERVER_OWN_VERSIONING
+    }
+    assert linuxserver == set(_build_tag_schemes())
+
+
+@pytest.mark.parametrize(("package", "tag"), sorted(_build_tag_pins().items()))
+def test_a_rebuild_orders_above_the_pin(package, tag):
+    """The pin's tag with its `ls` number moved on, the next build of the
+    same version, is newer and changes nothing above `patch`, so it merges
+    unattended like a patch. A counter Renovate drops would make every
+    build of one version compare equal, and no rebuild would be offered."""
+    number = list(re.finditer(r"\d+", tag))[-1]
+    rebuild = f"{tag[: number.start()]}{int(number.group()) + 1}"
+    before, after = _build_release(package, tag), _build_release(package, rebuild)
+    assert after > before, f"{rebuild} does not order above {tag}"
+    assert after[:2] == before[:2], f"{tag} to {rebuild} is not a patch update"
+
+
+@pytest.mark.parametrize(
+    ("package", "current", "newer"),
+    [
+        ("qbittorrent", "5.3.0_v2.1.3-ls489", "5.3.1_v2.1.3-ls490"),
+        ("calibre", "v9.19.0-ls436", "v9.20.0-ls436"),  # one ls number, two versions
+        ("sonarr", "4.0.20.3014-ls8", "4.0.21.3020-ls10"),
+        ("radarr", "6.4.4.10685-ls327", "7.0.3.10918-ls328"),
+        ("nzbget", "v24.8-ls196", "v26.3-ls276"),
+        ("jellyfin", "10.11.11ubu2404-ls42", "10.11.11ubu2604-ls43"),  # a new base
+        ("jellyfin", "10.11.11ubu2604-ls47", "12.0ubu2604-ls48"),  # two numbers
+    ],
+)
+def test_a_new_build_orders_above_the_pin(package, current, newer):
+    package = f"docker.io/linuxserver/{package}"
+    assert _build_release(package, newer) > _build_release(package, current)
+
+
+def test_sonarr_shape_refuses_only_the_old_run():
+    """sonarr 4.0.20.3014 refuses `ls325` to `ls329`, the run from before
+    its counter restarted, and takes every other build of that version, so
+    the pin keeps moving past `ls99` (`test_tag_shape_admits_the_next_release`
+    checks only the build after the pin of the day)."""
+    shape = _tag_shape("docker.io/linuxserver/sonarr")
+    for n in range(1, 1200):
+        tag = f"4.0.20.3014-ls{n}"
+        assert bool(shape.fullmatch(tag)) is not (325 <= n <= 329), tag
