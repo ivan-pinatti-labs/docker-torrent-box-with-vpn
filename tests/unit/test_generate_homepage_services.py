@@ -165,6 +165,33 @@ def test_main_drops_disabled_apps_and_empty_sections(homepage, tmp_path):
     assert output.stat().st_mode & 0o777 == 0o644
 
 
+def test_main_leaves_the_previous_file_when_the_template_does_not_expand(
+    homepage, tmp_path
+):
+    (tmp_path / ".env").write_text("SONARR_PROFILE=enabled\n")
+    (tmp_path / "services.yaml.template").write_text(TEMPLATE)
+    (tmp_path / "services.yaml").write_text("previous\n")
+    with pytest.raises(SystemExit):
+        homepage.main()
+    assert (tmp_path / "services.yaml").read_text() == "previous\n"
+
+
+def test_main_leaves_the_previous_file_when_rendering_fails(
+    homepage, tmp_path, monkeypatch
+):
+    (tmp_path / ".env").write_text("GLUETUN_IP=10.0.0.2\n")
+    (tmp_path / "services.yaml.template").write_text(TEMPLATE)
+    (tmp_path / "services.yaml").write_text("previous\n")
+
+    def fail(*args, **kwargs):
+        raise yaml.YAMLError("cannot represent")
+
+    monkeypatch.setattr(homepage.yaml, "dump", fail)
+    with pytest.raises(yaml.YAMLError):
+        homepage.main()
+    assert (tmp_path / "services.yaml").read_text() == "previous\n"
+
+
 def test_main_tolerates_a_chmod_it_is_not_allowed(homepage, tmp_path, monkeypatch):
     (tmp_path / ".env").write_text("GLUETUN_IP=10.0.0.2\n")
     (tmp_path / "services.yaml.template").write_text(TEMPLATE)
