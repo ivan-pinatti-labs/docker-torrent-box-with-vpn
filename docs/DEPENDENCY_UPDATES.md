@@ -505,6 +505,67 @@ dates from GitHub's Packages API, prototyped in 2026-08, no pull request yet) an
 through the registry API, which would cover quay.io and gcr.io). When either ships, drop the
 images it covers from the held list and let the window do the work.
 
+### The dashboard's `timestamp-optional` warning
+
+The Dependency Dashboard (#24) lists, under "Repository Problems", "Some release(s) did not
+have a releaseTimestamp, but as we're running with minimumReleaseAgeBehaviour=timestamp-optional,
+proceeding." That is the two exemptions `.github/renovate.json5` makes on purpose, and nothing
+else: the organization's own GHCR images (`ghcr.io/ivan-pinatti-labs/**`), whose digests have
+no date and are aged upstream instead, and kcov's `latest` (docs/HARDENING.md). Every other
+image keeps `timestamp-required`, so an update with no date is held, as described above. The
+warning goes only if both exemptions go.
+
+## LinuxServer build tags
+
+LinuxServer rebuilds every image about once a week and pushes the plain version tag (`5.3.1`)
+again with each build. Renovate ages a Docker Hub tag from its `tag_last_pushed` date, so a pin
+on the plain tag had its window restarted by every rebuild, and with builds five to seven days
+apart it rarely ran out (#700). On 2026-12-13 qbittorrent 5.3.1, prowlarr 3.1.0, radarr 7 and
+nzbhydra2 9.4.0, first built 12 to 27 days before, were all still under "Pending Status
+Checks".
+
+Every LinuxServer image is now pinned by its build tag instead, which is pushed once and keeps
+its own date:
+
+| Tag form | Images |
+| --- | --- |
+| `v1.6.2-ls374` | bazarr, calibre, jackett, nzbhydra2 |
+| `0.6.26-ls393` | calibre-web, sabnzbd |
+| `3.1.6.5079-ls50` | lidarr, prowlarr, radarr, sonarr |
+| `5.3.0_v2.1.3-ls489` (libtorrent in the middle) | qbittorrent |
+| `10.11.11ubu2604-ls47` (base release in the middle) | jellyfin |
+| `v24.8-ls196` | nzbget |
+
+lazylibrarian, mylar3 and wireguard were on tags of this kind already, each with its own
+versioning (above, and in `.github/renovate.json5`).
+
+Jellyfin went from 10.11 to 12.0 in September 2026, and its versions have two numbers since
+(`12.4ubu2604-ls63`). The tag shape before this change wanted three, so Jellyfin 12 was never
+offered. Its shape now takes either, and 12 arrives as a major, which waits for a person.
+
+One `versioning: "regex:..."` rule in `.github/renovate.json5` orders them all: the version first,
+then the `ls` number, LinuxServer's build counter. The middle part of a qbittorrent or jellyfin
+tag is not compared, so a rebuild on a new libtorrent or base is ordered by its `ls` number. A
+change in the build counter, or in the fourth number of an arr version, is a `patch` update to
+Renovate, so a rebuild of the pinned version merges unattended like any patch, after the same
+seven days. The tag shapes (`allowedVersions`) take the build tag's form, so the plain tag is
+never offered in its place.
+
+The counter orders builds inside one version only:
+
+- It is shared across versions. calibre 9.19.0 and 9.20.0 were both built as `ls436`, which is
+  why the version is compared first.
+- It has restarted at least once. sonarr 4.0.20.3014 has `ls325` to `ls329`, built in September
+  and October 2026, and `ls3` to `ls9`, built from November on. Ordered by the counter, the old
+  run would replace the pin with an older build, and unattended. sonarr's tag shape takes
+  4.0.20.3014 with a one or two digit counter, or any later version, and can go back to the
+  prowlarr and radarr shape once the pin moves past 4.0.20.3014.
+
+`tests/test_renovate_pins.py` checks that every LinuxServer pin outside those three is on a
+build tag the rule reads, that a newer version or build orders above the pin, and that a rebuild
+is a patch update. The tags here were matched to the digests already pinned, so the change
+moved no image.
+
 ### Moved to Docker Hub
 
 Moved on 2026-10-19. Each project's own workflow pushes the image to both registries from one

@@ -396,6 +396,51 @@
       ],
       enabled: false,
     },
+    // LinuxServer images are pinned by their build tag, never by the plain
+    // version tag (#700). LinuxServer rebuilds every image about weekly and
+    // pushes the plain tag (`5.3.1`) again with each build, and Renovate ages
+    // a Docker Hub tag from its last push. With builds five to seven days
+    // apart the seven day window above never ran out: on 2026-12-13
+    // qbittorrent 5.3.1, prowlarr 3.1.0, radarr 7 and nzbhydra2 9.4.0, first
+    // built 12 to 27 days before, were all still under "Pending Status
+    // Checks" on the dashboard. A build tag (`5.3.1_v2.1.3-ls493`) is pushed once and keeps
+    // its date, so the window ages it, as it does lazylibrarian's composite
+    // tag above.
+    //
+    // The regex orders a build tag by its version first, then by the `ls`
+    // number, LinuxServer's build counter. The version is two to four numbers
+    // (`v24.8`, `1.6.2`, `3.1.6.5079`); the fourth is captured as `build`.
+    // The infix some images carry between the two, jellyfin's base release
+    // (`ubu2604`) and qbittorrent's libtorrent (`_v2.1.3`), is matched but not
+    // compared, so a rebuild on a new base or libtorrent is ordered by its
+    // `ls` number alone. Renovate gives a change in `build` or `revision` the
+    // update type `patch`, so a rebuild of the pinned version merges
+    // unattended like any patch, after the same seven days.
+    //
+    // The `ls` number orders builds inside one version only. It is shared
+    // across versions (calibre 9.19.0 and 9.20.0 were both `ls436`), which is
+    // why the version is compared first, and it has restarted at least once:
+    // sonarr 4.0.20.3014 has `ls325` to `ls329` from September and October
+    // 2026 and `ls3` to `ls9` from November on. The sonarr tag shape below
+    // shuts out the old run, which would otherwise outrank the current one.
+    {
+      matchPackageNames: [
+        "docker.io/linuxserver/bazarr",
+        "docker.io/linuxserver/calibre",
+        "docker.io/linuxserver/calibre-web",
+        "docker.io/linuxserver/jackett",
+        "docker.io/linuxserver/jellyfin",
+        "docker.io/linuxserver/lidarr",
+        "docker.io/linuxserver/nzbget",
+        "docker.io/linuxserver/nzbhydra2",
+        "docker.io/linuxserver/prowlarr",
+        "docker.io/linuxserver/qbittorrent",
+        "docker.io/linuxserver/radarr",
+        "docker.io/linuxserver/sabnzbd",
+        "docker.io/linuxserver/sonarr",
+      ],
+      versioning: "regex:^v?(?<major>\\d+)\\.(?<minor>\\d+)(?:\\.(?<patch>\\d+))?(?:\\.(?<build>\\d+))?(?:ubu\\d{4}|_v\\d+\\.\\d+\\.\\d+)?-ls(?<revision>\\d+)$",
+    },
     // Two images whose tag history contains a decoy that outranks their real
     // version line under Renovate's default docker versioning, found the hard
     // way rather than by audit.
@@ -465,17 +510,6 @@
         "docker.io/advplyr/audiobookshelf",
         "docker.io/grafana/grafana-oss",
         "docker.io/grafana/loki",
-        "docker.io/linuxserver/bazarr",
-        "docker.io/linuxserver/calibre",
-        "docker.io/linuxserver/calibre-web",
-        "docker.io/linuxserver/jackett",
-        "docker.io/linuxserver/jellyfin",
-        "docker.io/linuxserver/nzbget",
-        "docker.io/linuxserver/nzbhydra2",
-        "docker.io/linuxserver/prowlarr",
-        "docker.io/linuxserver/radarr",
-        "docker.io/linuxserver/sabnzbd",
-        "docker.io/linuxserver/sonarr",
         "docker.io/msroest/sabnzbd_exporter",
         "docker.io/nginx/nginx-prometheus-exporter",
         "docker.io/recyclarr/recyclarr",
@@ -524,19 +558,63 @@
       matchPackageNames: ["ghcr.io/hotio/whisparr"],
       allowedVersions: "/^v3$/",
     },
+    // The LinuxServer build tags (#700, the versioning rule above). The shape
+    // is the build tag's, so the plain version tag, which LinuxServer pushes
+    // again with every build, is never offered in its place.
+    {
+      matchPackageNames: [
+        "docker.io/linuxserver/bazarr",
+        "docker.io/linuxserver/calibre",
+        "docker.io/linuxserver/jackett",
+        "docker.io/linuxserver/nzbhydra2",
+      ],
+      allowedVersions: "/^v\\d{1,2}\\.\\d+\\.\\d+-ls\\d+$/",
+    },
+    {
+      matchPackageNames: ["docker.io/linuxserver/sabnzbd"],
+      allowedVersions: "/^\\d{1,2}\\.\\d+\\.\\d+-ls\\d+$/",
+    },
+    {
+      matchPackageNames: ["docker.io/linuxserver/nzbget"],
+      allowedVersions: "/^v\\d{1,2}\\.\\d+-ls\\d+$/",
+    },
+    // Jellyfin went from 10.11 to 12.0 in September 2026 and has two numbers
+    // since (`12.4ubu2604-ls63`). Under the shape before #700, which wanted
+    // three, 12 was never offered; it is a major, so it waits for a person.
+    {
+      matchPackageNames: ["docker.io/linuxserver/jellyfin"],
+      allowedVersions: "/^\\d{1,2}\\.\\d+(?:\\.\\d+)?(?:ubu\\d{4})?-ls\\d+$/",
+    },
+    {
+      matchPackageNames: [
+        "docker.io/linuxserver/prowlarr",
+        "docker.io/linuxserver/radarr",
+      ],
+      allowedVersions: "/^\\d{1,2}\\.\\d+\\.\\d+\\.\\d+-ls\\d+$/",
+    },
+    // `ls325` to `ls329` of 4.0.20.3014 are from before sonarr's build counter
+    // restarted, older than the `ls3` to `ls9` that followed. The shape takes
+    // 4.0.20.3014 with a one or two digit `ls` number, or any later version,
+    // spelled out number by number since Renovate's regex engine has no
+    // lookahead. It can go back to the prowlarr and radarr shape once the pin
+    // moves past 4.0.20.3014.
+    {
+      matchPackageNames: ["docker.io/linuxserver/sonarr"],
+      allowedVersions: "/^4\\.0\\.20\\.3014-ls\\d{1,2}$|^(?:[5-9]|\\d{2})\\.\\d+\\.\\d+\\.\\d+-ls\\d+$|^4\\.(?:[1-9]|\\d{2,})\\.\\d+\\.\\d+-ls\\d+$|^4\\.0\\.(?:2[1-9]|[3-9]\\d|\\d{3,})\\.\\d+-ls\\d+$|^4\\.0\\.20\\.(?:301[5-9]|30[2-9]\\d|3[1-9]\\d{2}|[4-9]\\d{3}|\\d{5,})-ls\\d+$/",
+    },
     {
       matchPackageNames: ["docker.io/linuxserver/qbittorrent"],
-      allowedVersions: "/^[1-9]\\.\\d+\\.\\d+$/",
+      allowedVersions: "/^[1-9]\\.\\d+\\.\\d+_v\\d+\\.\\d+\\.\\d+-ls\\d+$/",
     },
     {
       matchPackageNames: ["docker.io/linuxserver/lidarr"],
-      allowedVersions: "/^[1-7]\\.\\d+\\.\\d+$/",
+      allowedVersions: "/^[1-7]\\.\\d+\\.\\d+\\.\\d+-ls\\d+$/",
     },
     // calibre-web's history also carries `5.29.0` to `5.33.2`, calibre's own
     // version numbers on a few builds, against calibre-web's real 0.6 line.
     {
       matchPackageNames: ["docker.io/linuxserver/calibre-web"],
-      allowedVersions: "/^[0-4]\\.\\d+\\.\\d+$/",
+      allowedVersions: "/^[0-4]\\.\\d+\\.\\d+-ls\\d+$/",
     },
     // nzbget is not part of the default stack: `NZBGET_PROFILE=disabled` in
     // .env.example, and SABnzbd (`SABNZBD_PROFILE=enabled`) is the usenet

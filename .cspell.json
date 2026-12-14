@@ -522,6 +522,7 @@
     "libgen",
     "libpod",
     "libtorrent",
+    "libtorrentv",
     "lidarr",
     "lifecycles",
     "linkgrabberv",
