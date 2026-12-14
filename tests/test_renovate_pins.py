@@ -982,8 +982,7 @@ KNOWN_DECOYS = [
     ("docker.io/linuxserver/bazarr", "v1.6.3"),
     ("docker.io/linuxserver/nzbget", "26.2.20260821"),
     # From before sonarr's build counter restarted, older than ls3 to ls9.
-    ("docker.io/linuxserver/sonarr", "4.0.20.3014-ls329"),
-    ("docker.io/linuxserver/sonarr", "4.0.20.3014-ls325"),
+    *[("docker.io/linuxserver/sonarr", f"4.0.20.3014-ls{n}") for n in range(325, 330)],
 ]
 
 
@@ -1035,7 +1034,8 @@ def test_tag_shape_admits_the_next_release(variable):
 
     The pin's tag with each number after the first moved on in turn: a minor,
     a patch, a rebuild. The first number is left alone, since a shape may cap
-    it on purpose to shut out a decoy line above the real one.
+    it on purpose to shut out a decoy line above the real one. A known decoy
+    is stepped over: the release after it is the one that has to pass.
     """
     package = _annotations()[variable]
     tag = _pins()[variable].split("@", 1)[0]
@@ -1043,8 +1043,14 @@ def test_tag_shape_admits_the_next_release(variable):
         assert tag == FIXED_ALIASES[variable], f"{variable} no longer follows an alias"
         pytest.skip(f"{package} follows the {tag} alias")
     shape = _tag_shape(package)
+    decoys = {t for p, t in KNOWN_DECOYS if p == package}
     for number in list(re.finditer(r"\d+", tag))[1:]:
-        newer = f"{tag[: number.start()]}{int(number.group()) + 1}{tag[number.end() :]}"
+        step = 1
+        while True:
+            newer = f"{tag[: number.start()]}{int(number.group()) + step}{tag[number.end() :]}"
+            if newer not in decoys:
+                break
+            step += 1
         assert shape.fullmatch(newer), (
             f"the tag shape {package} has in {RENOVATE_CONFIG.name} refuses "
             f"{newer}, a release after {variable}={tag}, so the pin would not move."

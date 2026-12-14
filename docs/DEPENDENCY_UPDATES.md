@@ -545,8 +545,11 @@ its refresh can still be held when the tag is pushed again, as before.
 
 Minor and patch updates share one branch, Renovate's default, so when a new version clears the
 window it takes the branch over from a rebuild of the pinned one. If that version then fails the
-suite, the rebuild waits with it. Before this change the rebuild had a digest lane of its own,
-but it never cleared the window, so nothing is lost.
+suite, the rebuild waits with it. Before this change the rebuild had a digest lane of its own.
+While LinuxServer kept rebuilding that version the lane never cleared the window, but the last
+build of a version, once nothing pushed its tag again, could clear it seven days later and merge
+there while the new version failed. That case now waits for the new version, or for a person.
+Splitting the lanes (`separateMinorPatch`) would bring it back at the cost of more branches.
 
 Jellyfin went from 10.11 to 12.0 in September 2026, and its versions have two numbers since
 (`12.4ubu2604-ls63`). The tag shape before this change wanted three, so Jellyfin 12 was never
