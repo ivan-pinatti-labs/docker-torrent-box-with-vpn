@@ -549,7 +549,9 @@ suite, the rebuild waits with it. Before this change the rebuild had a digest la
 While LinuxServer kept rebuilding that version the lane never cleared the window, but the last
 build of a version, once nothing pushed its tag again, could clear it seven days later and merge
 there while the new version failed. That case now waits for the new version, or for a person.
-Splitting the lanes (`separateMinorPatch`) would bring it back at the cost of more branches.
+Splitting the lanes (`separateMinorPatch`) would bring it back against a new minor version
+only, at the cost of more branches: a new patch version (`5.3.1_v2.1.3-ls491`) and a rebuild
+(`5.3.0_v2.1.3-ls490`) are both patch updates and would still share a branch.
 
 Jellyfin went from 10.11 to 12.0 in September 2026, and its versions have two numbers since
 (`12.4ubu2604-ls63`). The tag shape before this change wanted three, so Jellyfin 12 was never
