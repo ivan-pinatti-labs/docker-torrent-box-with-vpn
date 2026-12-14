@@ -1005,7 +1005,10 @@ HOMEPAGE_WIDGET_PROBES = [
     ("prowlarr", "Indexers & Downloaders", "Prowlarr", "indexerstats"),
     ("sabnzbd", "Indexers & Downloaders", "SABnzbd", "queue"),
     ("qbittorrent", "Indexers & Downloaders", "qBittorrent", "torrents"),
-    ("jellyfin", "Media & Library", "Jellyfin", "Sessions"),
+    # The widget's version 2 endpoints (Jellyfin 12), as the dashboard calls
+    # them: the sessions, and the counts its blocks show.
+    ("jellyfin", "Media & Library", "Jellyfin", "SessionsV2"),
+    ("jellyfin", "Media & Library", "Jellyfin", "CountV2"),
     ("audiobookshelf", "Media & Library", "Audiobookshelf", "libraries"),
     ("calibreweb", "Media & Library", "Calibre Web", "stats"),
     ("grafana", "Observability", "Grafana", "stats"),

@@ -123,6 +123,10 @@
           type: jellyfin
           url: http://jellyfin:8096/jellyfin
           key: "{{HOMEPAGE_FILE_JELLYFIN_KEY}}"
+          # Jellyfin 12 serves no emby/ paths and takes no api_key query, which
+          # the default (version 1) widget calls; version 2 calls the plain
+          # paths with the key in the Authorization header.
+          version: 2
           enableBlocks: true
 
     - Audiobookshelf:
