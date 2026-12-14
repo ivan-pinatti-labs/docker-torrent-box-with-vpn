@@ -1227,13 +1227,16 @@ nginx_disabled_apps: gluetun_auth
 			|| echo "WARNING: nginx refused to reload and kept its previous configuration; see '$(RUNTIME) logs $(CONTAINER_PREFIX)nginx'."; \
 	fi
 
-# Homepage's services.yaml, from its template and .env's profiles. A recreate
-# runs it as well as a start, so a template change pulled with an image bump
-# (Jellyfin 12's widget needs `version: 2`) reaches the dashboard after
-# `make recreate SERVICE=jellyfin` too; Homepage reads the file again without
-# a restart of its own.
+# Homepage's services.yaml, from its template and .env's profiles, which
+# `make start` writes in its recipe. The partial starts and a recreate run it
+# too, so a template change pulled with an image bump (Jellyfin 12's widget
+# needs `version: 2`) reaches the dashboard after `make start_library` or
+# `make recreate SERVICE=jellyfin` as well;
+# Homepage reads the file again without a restart of its own. After
+# permissions_repair, even under `make -j`, which sets the config folder's
+# modes and ACLs while it runs and could refuse the write midway.
 .PHONY: homepage_services
-homepage_services:
+homepage_services: permissions_repair
 	@echo "Generating Homepage's services.yaml for the currently enabled profiles..."
 	@./scripts/generate-homepage-services.py
 
@@ -1256,7 +1259,8 @@ start: storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_
 	@# Adds a setting a seeded configs/<service>/.env lacks that its example
 	@# gained, so a pull and a start get it without `make update` (#607).
 	@./scripts/migrate-configs.py
-	@$(MAKE) --no-print-directory homepage_services
+	@echo "Generating Homepage's services.yaml for the currently enabled profiles..."
+	@./scripts/generate-homepage-services.py
 	@if [ "$(RUNTIME)" = "podman" ]; then \
 		stopping=$$(podman ps -a --format "{{.ID}} {{.State}}" | awk '/stopping/{print $$1}'); \
 		if [ -n "$$stopping" ]; then \
@@ -1345,7 +1349,7 @@ recyclarr_url_bases:
 			echo "ERROR: could not add the Sonarr and Radarr URL bases to $(RECYCLARR_SECRETS_FILE)."; exit 1; }; \
 		echo "Added the Sonarr and Radarr URL bases to $(RECYCLARR_SECRETS_FILE), which Recyclarr 9 needs."; }
 
-start_library: storage_guard calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases permissions_repair gluetun_auth nginx_disabled_apps
+start_library: storage_guard calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases permissions_repair gluetun_auth nginx_disabled_apps homepage_services
 	@echo "Starting Media Library containers..."
 	@./scripts/check-network-subnets.sh
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_apps || $(RUNTIME) network create --subnet ${APPS_SUBNET} --ip-range ${APPS_DYNAMIC_IP_RANGE} $(COMPOSE_PROJECT_NAME)_apps
@@ -1357,7 +1361,7 @@ start_library: storage_guard calibre_library calibre_checker_secret recyclarr_ap
 	@$(COMPOSE) --file docker-compose.yml --file docker-compose-media-library.yml --profile enabled up --detach --no-recreate
 	@$(call arm_health_restart,--file docker-compose.yml --file docker-compose-media-library.yml)
 
-start_observability: storage_guard podman_userns_guard permissions_repair gluetun_auth nginx_disabled_apps remove_legacy_log_rotator
+start_observability: storage_guard podman_userns_guard permissions_repair gluetun_auth nginx_disabled_apps remove_legacy_log_rotator homepage_services
 	@echo "Starting Observability containers..."
 	@./scripts/check-network-subnets.sh
 	@$(RUNTIME) network exists $(COMPOSE_PROJECT_NAME)_apps || $(RUNTIME) network create --subnet ${APPS_SUBNET} --ip-range ${APPS_DYNAMIC_IP_RANGE} $(COMPOSE_PROJECT_NAME)_apps

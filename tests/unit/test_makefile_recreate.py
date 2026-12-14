@@ -183,6 +183,12 @@ def test_the_guards_and_files_make_start_needs_run_first(step: str) -> None:
     assert step in line.split(":=", 1)[1].split()
 
 
+def test_the_homepage_services_wait_for_the_permission_repair() -> None:
+    """Under `make -j` the steps run side by side, and the repair changes the
+    config folder's modes while the generator would write into it."""
+    assert "homepage_services: permissions_repair" in MAKEFILE.read_text().splitlines()
+
+
 def test_they_are_no_prerequisites_so_a_bad_name_runs_none_of_them() -> None:
     """Prerequisites would run before the recipe checks SERVICE."""
     assert _rule() == "recreate:"
