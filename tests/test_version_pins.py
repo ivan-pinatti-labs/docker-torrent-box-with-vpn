@@ -134,6 +134,7 @@ def _components(raw: str) -> tuple:
     "0.4.19-nightly"            -> (0, 4, 19)
     "4.0.20.3014-ls8"           -> (4, 0, 20, 3014)
     "10.11.11ubu2604-ls47"      -> (10, 11, 11)
+    "12.4ubu2604-ls62"          -> (12, 4)
     """
     tag = raw.split("@", 1)[0]
     match = _LEADING_VERSION.search(tag)

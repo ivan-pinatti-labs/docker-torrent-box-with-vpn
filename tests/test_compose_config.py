@@ -391,6 +391,22 @@ def test_homepage_whisparr_uses_radarr_widget():
     assert whisparr["widget"]["type"] == "radarr"
 
 
+def test_homepage_jellyfin_widget_calls_the_version_2_api():
+    # Jellyfin 12 answers 404 on the emby/ paths version 1 of the widget calls.
+    services = yaml.safe_load(
+        (REPO_ROOT / "configs/homepage/config/services.yaml.template").read_text()
+    )
+    media_group = next(
+        group["Media & Library"] for group in services if "Media & Library" in group
+    )
+    jellyfin = next(
+        service["Jellyfin"] for service in media_group if "Jellyfin" in service
+    )
+
+    assert jellyfin["widget"]["type"] == "jellyfin"
+    assert jellyfin["widget"]["version"] == 2
+
+
 def test_homepage_calibreweb_widget_and_cadvisor_link():
     services = yaml.safe_load(
         (REPO_ROOT / "configs/homepage/config/services.yaml.template").read_text()

@@ -1045,7 +1045,7 @@ RECREATE_VPN_ON_DIFFERS := $(strip $(filter-out $(VPN_ON_LIST),$(RECREATE_STARTE
 RECREATE_VPN_ON_CHANGED := $(if $(filter command line,$(origin VPN_ON)),$(RECREATE_VPN_ON_DIFFERS))
 RECREATE_VPN_ON_DRIFT := $(if $(filter command line,$(origin VPN_ON)),,$(RECREATE_VPN_ON_DIFFERS))
 RECREATE_COMPOSE_FILES := $(if $(ROUTE_FILES_SET),$(COMPOSE_FILES),--file docker-compose.yml $(foreach route_file,$(call vpn_route_files,$(RECREATE_STARTED_LIST)),--file $(route_file)))
-RECREATE_STEPS := storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases permissions_repair gluetun_auth nginx_disabled_apps
+RECREATE_STEPS := storage_guard podman_userns_guard seed_flaresolverr_chromedriver calibre_library calibre_checker_secret recyclarr_api_key_secret recyclarr_url_bases permissions_repair gluetun_auth nginx_disabled_apps homepage_services
 recreate:
 	@case "$$SERVICE" in \
 		'' | *[!a-z0-9_-]*) echo "Usage: make recreate SERVICE=<service> (a compose service name, such as calibre)" >&2; exit 1 ;; \
@@ -1226,6 +1226,22 @@ nginx_disabled_apps: gluetun_auth
 		$(RUNTIME) exec $(CONTAINER_PREFIX)nginx nginx -s reload >/dev/null 2>&1 \
 			|| echo "WARNING: nginx refused to reload and kept its previous configuration; see '$(RUNTIME) logs $(CONTAINER_PREFIX)nginx'."; \
 	fi
+
+# Homepage's services.yaml, from its template and .env's profiles, which
+# `make start` writes in its recipe. A recreate runs it too, so a template
+# change pulled with an image bump (Jellyfin 12's widget needs `version: 2`)
+# reaches the dashboard after `make recreate SERVICE=jellyfin` as well;
+# Homepage reads the file again without a restart of its own. After
+# permissions_repair, even under `make -j`, which sets the config folder's
+# modes and ACLs while it runs and could refuse the write midway. A failure
+# is a warning, not the end of the recreate: the generator reads .env alone,
+# so a setting given only in the shell, which compose would take, stops it,
+# and the dashboard is no reason to skip recreating a container.
+.PHONY: homepage_services
+homepage_services: permissions_repair
+	@echo "Generating Homepage's services.yaml for the currently enabled profiles..."
+	@./scripts/generate-homepage-services.py || \
+		echo "WARNING: Homepage's services.yaml was not regenerated (above). Unless writing it failed, the dashboard keeps its previous one until 'make start'."
 
 # log_rotator was renamed cron_log_rotator (#577). Compose no longer knows the
 # old container, so it would keep rotating the same logs beside the new one.

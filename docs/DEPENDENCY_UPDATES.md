@@ -535,7 +535,7 @@ pushed once and keeps its own date:
 | `0.6.26-ls393` | calibre-web, sabnzbd |
 | `3.1.6.5079-ls50` | lidarr, prowlarr, radarr, sonarr |
 | `5.3.0_v2.1.3-ls489` (libtorrent in the middle) | qbittorrent |
-| `10.11.11ubu2604-ls47` (base release in the middle) | jellyfin |
+| `12.4ubu2604-ls62` (base release in the middle) | jellyfin |
 | `v24.8-ls196` | nzbget |
 
 lazylibrarian, mylar3 and wireguard were on tags of this kind already, each with its own

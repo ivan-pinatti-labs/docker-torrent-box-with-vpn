@@ -306,10 +306,9 @@ def test_legacy_jellyfin_header_matcher(line, sends):
 def test_no_legacy_jellyfin_auth_headers():
     """Scripts authenticate to Jellyfin with the Authorization header.
 
-    Jellyfin 12 turns EnableLegacyAuthorization off and refuses the legacy
-    X-Emby-Authorization and X-Emby-Token headers, while 10.11 accepts both
-    forms, so a legacy header works on the pinned image and breaks on the
-    first 12.x bump (#537). A comment may name them.
+    Jellyfin 12, the pinned image, turns EnableLegacyAuthorization off and
+    refuses the legacy X-Emby-Authorization and X-Emby-Token headers (#537),
+    so a script sending one fails against the stack. A comment may name them.
     """
     # -z keeps paths exactly as they are; without it git quotes unusual ones.
     result = run(["git", "-C", str(REPO_ROOT), "ls-files", "-z", "scripts", "Makefile"])

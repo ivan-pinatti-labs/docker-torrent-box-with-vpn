@@ -169,6 +169,7 @@ def test_the_target_is_phony() -> None:
         "permissions_repair",
         "gluetun_auth",
         "nginx_disabled_apps",
+        "homepage_services",
     ],
 )
 def test_the_guards_and_files_make_start_needs_run_first(step: str) -> None:
@@ -180,6 +181,53 @@ def test_the_guards_and_files_make_start_needs_run_first(step: str) -> None:
         if line.startswith("RECREATE_STEPS := ")
     )
     assert step in line.split(":=", 1)[1].split()
+
+
+def test_the_homepage_services_wait_for_the_permission_repair() -> None:
+    """Under `make -j` the steps run side by side, and the repair changes the
+    config folder's modes while the generator would write into it."""
+    assert "homepage_services: permissions_repair" in MAKEFILE.read_text().splitlines()
+
+
+def _homepage_services_recipe() -> list[str]:
+    lines = MAKEFILE.read_text().splitlines()
+    start = lines.index("homepage_services: permissions_repair")
+    recipe = []
+    for line in lines[start + 1 :]:
+        if not line.startswith("\t"):
+            break
+        recipe.append(line)
+    return recipe
+
+
+def test_the_homepage_services_run_the_generator() -> None:
+    """Without it a recreate leaves services.yaml as the last start wrote it."""
+    assert any(
+        "./scripts/generate-homepage-services.py" in line
+        for line in _homepage_services_recipe()
+    )
+
+
+def test_a_failed_generation_warns_rather_than_ending_the_recreate(
+    tmp_path: Path,
+) -> None:
+    """The generator reads .env alone; a setting compose takes from the shell
+    would stop it, and the dashboard is no reason to skip the recreate."""
+    (tmp_path / "scripts").mkdir()
+    _stub(tmp_path / "scripts/generate-homepage-services.py", "exit 1")
+    script = "\n".join(
+        line.strip().removeprefix("@").removesuffix("\\")
+        for line in _homepage_services_recipe()
+    ).replace("|| \n", "|| ")
+    result = subprocess.run(  # noqa: S603 - sh with the recipe, in tmp_path
+        ["sh", "-c", script],  # noqa: S607
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "WARNING: Homepage's services.yaml was not regenerated" in result.stdout
 
 
 def test_they_are_no_prerequisites_so_a_bad_name_runs_none_of_them() -> None:
