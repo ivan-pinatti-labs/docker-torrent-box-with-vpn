@@ -1233,11 +1233,15 @@ nginx_disabled_apps: gluetun_auth
 # reaches the dashboard after `make recreate SERVICE=jellyfin` as well;
 # Homepage reads the file again without a restart of its own. After
 # permissions_repair, even under `make -j`, which sets the config folder's
-# modes and ACLs while it runs and could refuse the write midway.
+# modes and ACLs while it runs and could refuse the write midway. A failure
+# is a warning, not the end of the recreate: the generator reads .env alone,
+# so a setting given only in the shell, which compose would take, stops it,
+# and the dashboard is no reason to skip recreating a container.
 .PHONY: homepage_services
 homepage_services: permissions_repair
 	@echo "Generating Homepage's services.yaml for the currently enabled profiles..."
-	@./scripts/generate-homepage-services.py
+	@./scripts/generate-homepage-services.py || \
+		echo "WARNING: Homepage's services.yaml was not regenerated (above); the dashboard keeps its previous one until 'make start'."
 
 # log_rotator was renamed cron_log_rotator (#577). Compose no longer knows the
 # old container, so it would keep rotating the same logs beside the new one.
