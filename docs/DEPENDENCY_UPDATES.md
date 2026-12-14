@@ -511,7 +511,9 @@ The Dependency Dashboard (#24) lists, under "Repository Problems", "Some release
 have a releaseTimestamp, but as we're running with minimumReleaseAgeBehaviour=timestamp-optional,
 proceeding." That is the two exemptions `.github/renovate.json5` makes on purpose, and nothing
 else: the organization's own GHCR images (`ghcr.io/ivan-pinatti-labs/**`), whose digests have
-no date and are aged upstream instead, and kcov's `latest` (docs/HARDENING.md). Every other
+no date (devcontainer-airlock ages its own Renovate managed inputs, but the distribution
+packages a rebuild installs, and so the digest itself, are not aged by anything), and kcov's
+`latest` (docs/HARDENING.md). Every other
 image keeps `timestamp-required`, so an update with no date is held, as described above. The
 warning goes only if both exemptions go.
 
@@ -554,11 +556,13 @@ fourth number of an arr version, is a `patch` update to Renovate, so a rebuild o
 version merges unattended like any patch, after the same seven days. The tag shapes
 (`allowedVersions`) take the build tag's form, so the plain tag is never offered in its place.
 
-Each weekly rebuild is now a pull request where it used to be a digest refresh in the shared
-"docker digests" group: one for the arr suite, one for the library group (calibre and
-calibre-web), and one each for the images kept on a branch of their own (qbittorrent, nzbhydra2,
-jellyfin, jackett). That is about six a week against `prConcurrentLimit: 3`. If it crowds out
-other updates, group the LinuxServer patch updates.
+Each weekly rebuild is now a patch update of the build tag where it used to be a digest refresh.
+The arr suite, calibre, calibre-web and jackett used to share the "docker digests" group and now
+open one pull request each week for the arr suite, one for the library group (calibre and
+calibre-web) and one for jackett. qbittorrent, nzbhydra2 and jellyfin kept a digest branch each
+and now keep a patch branch each instead. sabnzbd and nzbget open nothing while they stay
+`enabled: false`. That is about six pull requests a week against `prConcurrentLimit: 3`. If it
+crowds out other updates, group the LinuxServer patch updates.
 
 The counter orders builds inside one version only:
 
@@ -567,7 +571,7 @@ The counter orders builds inside one version only:
 - It has restarted at least once. sonarr 4.0.20.3014 has `ls325` to `ls329`, built in September
   and October 2026, and `ls3` to `ls9`, built from November on. Ordered by the counter, the old
   run would replace the pin with an older build, and unattended. sonarr's tag shape takes
-  4.0.20.3014 with a one or two digit counter, or any later version, and can go back to the
+  4.0.20.3014 with any counter but `ls325` to `ls329`, or any later version, and can go back to the
   prowlarr and radarr shape once the pin moves past 4.0.20.3014.
 
 `tests/test_renovate_pins.py` checks that every LinuxServer pin outside those three is on a

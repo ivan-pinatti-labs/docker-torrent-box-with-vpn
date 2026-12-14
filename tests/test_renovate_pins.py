@@ -983,7 +983,7 @@ KNOWN_DECOYS = [
     ("docker.io/linuxserver/nzbget", "26.2.20260821"),
     # From before sonarr's build counter restarted, older than ls3 to ls9.
     ("docker.io/linuxserver/sonarr", "4.0.20.3014-ls329"),
-    ("docker.io/linuxserver/sonarr", "4.0.20.3014-ls100"),
+    ("docker.io/linuxserver/sonarr", "4.0.20.3014-ls325"),
 ]
 
 
@@ -1210,3 +1210,14 @@ def test_a_rebuild_orders_above_the_pin(package, tag):
 def test_a_new_build_orders_above_the_pin(package, current, newer):
     package = f"docker.io/linuxserver/{package}"
     assert _build_release(package, newer) > _build_release(package, current)
+
+
+def test_sonarr_shape_refuses_only_the_old_run():
+    """sonarr 4.0.20.3014 refuses `ls325` to `ls329`, the run from before
+    its counter restarted, and takes every other build of that version, so
+    the pin keeps moving past `ls99` (`test_tag_shape_admits_the_next_release`
+    checks only the build after the pin of the day)."""
+    shape = _tag_shape("docker.io/linuxserver/sonarr")
+    for n in range(1, 1200):
+        tag = f"4.0.20.3014-ls{n}"
+        assert bool(shape.fullmatch(tag)) is not (325 <= n <= 329), tag

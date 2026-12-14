@@ -604,14 +604,13 @@
     },
     // `ls325` to `ls329` of 4.0.20.3014 are from before sonarr's build counter
     // restarted, older than the `ls3` to `ls9` that followed. The shape takes
-    // 4.0.20.3014 with a one or two digit `ls` number, or any later version,
+    // 4.0.20.3014 with any `ls` number but those five, or any later version,
     // spelled out number by number since Renovate's regex engine has no
     // lookahead. It can go back to the prowlarr and radarr shape once the pin
-    // moves past 4.0.20.3014. Until then a rebuild numbered `ls100` or above
-    // is refused too, which at one build a week is about two years off.
+    // moves past 4.0.20.3014.
     {
       matchPackageNames: ["docker.io/linuxserver/sonarr"],
-      allowedVersions: "/^4\\.0\\.20\\.3014-ls\\d{1,2}$|^(?:[5-9]|\\d{2})\\.\\d+\\.\\d+\\.\\d+-ls\\d+$|^4\\.(?:[1-9]|\\d{2,})\\.\\d+\\.\\d+-ls\\d+$|^4\\.0\\.(?:2[1-9]|[3-9]\\d|\\d{3,})\\.\\d+-ls\\d+$|^4\\.0\\.20\\.(?:301[5-9]|30[2-9]\\d|3[1-9]\\d{2}|[4-9]\\d{3}|\\d{5,})-ls\\d+$/",
+      allowedVersions: "/^4\\.0\\.20\\.3014-ls(?:\\d{1,2}|[12]\\d{2}|3[01]\\d|32[0-4]|3[3-9]\\d|[4-9]\\d{2}|\\d{4,})$|^(?:[5-9]|\\d{2})\\.\\d+\\.\\d+\\.\\d+-ls\\d+$|^4\\.(?:[1-9]|\\d{2,})\\.\\d+\\.\\d+-ls\\d+$|^4\\.0\\.(?:2[1-9]|[3-9]\\d|\\d{3,})\\.\\d+-ls\\d+$|^4\\.0\\.20\\.(?:301[5-9]|30[2-9]\\d|3[1-9]\\d{2}|[4-9]\\d{3}|\\d{5,})-ls\\d+$/",
     },
     {
       matchPackageNames: ["docker.io/linuxserver/qbittorrent"],
