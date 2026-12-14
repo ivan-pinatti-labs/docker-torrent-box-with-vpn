@@ -543,13 +543,22 @@ Jellyfin went from 10.11 to 12.0 in September 2026, and its versions have two nu
 (`12.4ubu2604-ls63`). The tag shape before this change wanted three, so Jellyfin 12 was never
 offered. Its shape now takes either, and 12 arrives as a major, which waits for a person.
 
-One `versioning: "regex:..."` rule in `.github/renovate.json5` orders them all: the version first,
-then the `ls` number, LinuxServer's build counter. The middle part of a qbittorrent or jellyfin
-tag is not compared, so a rebuild on a new libtorrent or base is ordered by its `ls` number. A
-change in the build counter, or in the fourth number of an arr version, is a `patch` update to
-Renovate, so a rebuild of the pinned version merges unattended like any patch, after the same
-seven days. The tag shapes (`allowedVersions`) take the build tag's form, so the plain tag is
-never offered in its place.
+Two `versioning: "regex:..."` rules in `.github/renovate.json5` order them: the version first,
+then the `ls` number, LinuxServer's build counter. There are two because Renovate's regex
+versioning compares `revision` only after a `build`: the arr images capture the fourth number
+of their version as `build` and the counter as `revision`, the rest capture the counter as
+`build`. Captured as `revision` alone, the counter would be dropped and no rebuild would ever
+be offered. The middle part of a qbittorrent or jellyfin tag is not compared, so a rebuild on a
+new libtorrent or base is ordered by its `ls` number. A change in the build counter, or in the
+fourth number of an arr version, is a `patch` update to Renovate, so a rebuild of the pinned
+version merges unattended like any patch, after the same seven days. The tag shapes
+(`allowedVersions`) take the build tag's form, so the plain tag is never offered in its place.
+
+Each weekly rebuild is now a pull request where it used to be a digest refresh in the shared
+"docker digests" group: one for the arr suite, one for the library group (calibre and
+calibre-web), and one each for the images kept on a branch of their own (qbittorrent, nzbhydra2,
+jellyfin, jackett). That is about six a week against `prConcurrentLimit: 3`. If it crowds out
+other updates, group the LinuxServer patch updates.
 
 The counter orders builds inside one version only:
 

@@ -977,6 +977,7 @@ KNOWN_DECOYS = [
     # and builds of another line.
     ("docker.io/linuxserver/qbittorrent", "5.3.1"),
     ("docker.io/linuxserver/qbittorrent", "5.3.1-libtorrentv1"),
+    ("docker.io/linuxserver/qbittorrent", "libtorrentv1-5.3.1_v1.2.20-ls149"),
     ("docker.io/linuxserver/sonarr", "4.0.20"),
     ("docker.io/linuxserver/bazarr", "v1.6.3"),
     ("docker.io/linuxserver/nzbget", "26.2.20260821"),
@@ -1126,30 +1127,47 @@ LINUXSERVER_OWN_VERSIONING = {
 }
 
 
-def _build_tag_rule() -> dict:
-    """The packageRules entry giving LinuxServer build tags their versioning."""
-    rules = [
-        rule
-        for rule in _renovate_config().get("packageRules", [])
-        if rule.get("versioning", "").startswith("regex:")
-        and "docker.io/linuxserver/qbittorrent" in rule.get("matchPackageNames", [])
-    ]
-    assert len(rules) == 1, (
-        f"expected one build tag versioning rule, found {len(rules)}"
-    )
-    return rules[0]
+def _build_tag_schemes() -> dict[str, str]:
+    """The regex versioning packageRules give each LinuxServer image, by
+    package, the last rule naming it winning as it does in Renovate."""
+    schemes = {}
+    for rule in _renovate_config().get("packageRules", []):
+        scheme = rule.get("versioning", "")
+        if scheme.startswith("regex:"):
+            for name in rule.get("matchPackageNames", []):
+                if name.startswith("docker.io/linuxserver/"):
+                    schemes[name] = scheme[len("regex:") :]
+    return schemes
 
 
-def _build_release(tag: str) -> tuple[int, ...]:
-    """A build tag as Renovate's regex versioning orders it: major, minor,
-    patch, build, revision, with a group that is not captured read as 0."""
-    scheme = re.compile(
-        _to_python_regex(_build_tag_rule()["versioning"][len("regex:") :])
-    )
+def _build_release(package: str, tag: str) -> tuple[int, ...]:
+    """A build tag as Renovate's regex versioning orders it.
+
+    Renovate reads major, minor and patch (0 when not captured), then
+    `build` when captured, then `revision` only after a `build`: a
+    `revision` without one is dropped. Compared, the shorter release is
+    padded with 0, which the five numbers returned here do the same.
+    """
+    scheme = re.compile(_to_python_regex(_build_tag_schemes()[package]))
     match = scheme.fullmatch(tag)
-    assert match, f"{tag} is not a LinuxServer build tag the versioning reads"
-    names = ("major", "minor", "patch", "build", "revision")
-    return tuple(int(match[name] or 0) for name in names)
+    assert match, f"{tag} is not a build tag the versioning of {package} reads"
+    groups = match.groupdict()
+    release = [int(groups.get(name) or 0) for name in ("major", "minor", "patch")]
+    if groups.get("build"):
+        release.append(int(groups["build"]))
+        if groups.get("revision"):
+            release.append(int(groups["revision"]))
+    return tuple(release + [0] * (5 - len(release)))
+
+
+def _build_tag_pins() -> dict[str, str]:
+    """The build tag of every pin under one of those rules, by package."""
+    schemes = _build_tag_schemes()
+    return {
+        package: _pins()[variable].split("@", 1)[0]
+        for variable, package in _annotations().items()
+        if package in schemes
+    }
 
 
 def test_every_linuxserver_pin_is_on_a_build_tag():
@@ -1161,46 +1179,34 @@ def test_every_linuxserver_pin_is_on_a_build_tag():
         if package.startswith("docker.io/linuxserver/")
         and package not in LINUXSERVER_OWN_VERSIONING
     }
-    assert linuxserver == set(_build_tag_rule()["matchPackageNames"])
+    assert linuxserver == set(_build_tag_schemes())
+
+
+@pytest.mark.parametrize(("package", "tag"), sorted(_build_tag_pins().items()))
+def test_a_rebuild_orders_above_the_pin(package, tag):
+    """The pin's tag with its `ls` number moved on, the next build of the
+    same version, is newer and changes nothing above `patch`, so it merges
+    unattended like a patch. A counter Renovate drops would make every
+    build of one version compare equal, and no rebuild would be offered."""
+    number = list(re.finditer(r"\d+", tag))[-1]
+    rebuild = f"{tag[: number.start()]}{int(number.group()) + 1}"
+    before, after = _build_release(package, tag), _build_release(package, rebuild)
+    assert after > before, f"{rebuild} does not order above {tag}"
+    assert after[:2] == before[:2], f"{tag} to {rebuild} is not a patch update"
 
 
 @pytest.mark.parametrize(
-    "variable",
-    sorted(
-        v
-        for v, p in _annotations().items()
-        if p in _build_tag_rule()["matchPackageNames"]
-    ),
-)
-def test_build_tag_pin_parses(variable):
-    _build_release(_pins()[variable].split("@", 1)[0])
-
-
-@pytest.mark.parametrize(
-    ("current", "newer"),
+    ("package", "current", "newer"),
     [
-        ("5.3.0_v2.1.3-ls489", "5.3.1_v2.1.3-ls490"),  # qbittorrent
-        ("v9.19.0-ls436", "v9.20.0-ls436"),  # calibre: one ls number, two versions
-        ("4.0.20.3014-ls8", "4.0.21.3020-ls10"),  # sonarr
-        ("6.4.4.10685-ls327", "7.0.3.10918-ls328"),  # radarr
-        ("v24.8-ls196", "v26.3-ls276"),  # nzbget
-        ("10.11.11ubu2404-ls42", "10.11.11ubu2604-ls43"),  # jellyfin, a new base
+        ("qbittorrent", "5.3.0_v2.1.3-ls489", "5.3.1_v2.1.3-ls490"),
+        ("calibre", "v9.19.0-ls436", "v9.20.0-ls436"),  # one ls number, two versions
+        ("sonarr", "4.0.20.3014-ls8", "4.0.21.3020-ls10"),
+        ("radarr", "6.4.4.10685-ls327", "7.0.3.10918-ls328"),
+        ("nzbget", "v24.8-ls196", "v26.3-ls276"),
+        ("jellyfin", "10.11.11ubu2404-ls42", "10.11.11ubu2604-ls43"),  # a new base
+        ("jellyfin", "10.11.11ubu2604-ls47", "12.0ubu2604-ls48"),  # two numbers
     ],
 )
-def test_a_new_build_orders_above_the_pin(current, newer):
-    assert _build_release(newer) > _build_release(current)
-
-
-@pytest.mark.parametrize(
-    ("current", "rebuild"),
-    [
-        ("5.3.1_v2.1.3-ls493", "5.3.1_v2.1.3-ls494"),
-        ("3.1.6.5079-ls50", "3.1.6.5079-ls52"),
-        ("v1.6.2-ls374", "v1.6.2-ls376"),
-    ],
-)
-def test_a_rebuild_is_a_patch_update(current, rebuild):
-    """A rebuild of the pinned version changes nothing above `patch`, so it
-    merges unattended like a patch, after the same seven days."""
-    before, after = _build_release(current), _build_release(rebuild)
-    assert after[:2] == before[:2] and after > before
+def test_a_new_build_orders_above_the_pin(package, current, newer):
+    package = f"docker.io/linuxserver/{package}"
+    assert _build_release(package, newer) > _build_release(package, current)
