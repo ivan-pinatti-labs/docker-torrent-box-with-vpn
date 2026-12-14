@@ -1087,6 +1087,21 @@ def test_known_decoy_is_refused(package, tag):
     )
 
 
+# Real releases a shape once refused: each must keep being admitted.
+KNOWN_RELEASES = [
+    ("docker.io/linuxserver/jellyfin", "12.0ubu2604-ls48"),  # two numbers since 12
+    ("docker.io/linuxserver/jellyfin", "12.4ubu2604-ls63"),
+]
+
+
+@pytest.mark.parametrize(("package", "tag"), KNOWN_RELEASES)
+def test_known_release_is_admitted(package, tag):
+    assert _tag_shape(package).fullmatch(tag), (
+        f"{tag} is a real release of {package}, and its tag shape in "
+        f"{RENOVATE_CONFIG.name} refuses it, so Renovate never offers it."
+    )
+
+
 def test_lazylibrarian_build_bump_is_a_patch_update():
     """A newer LazyLibrarian build is a patch update, not a major one.
 

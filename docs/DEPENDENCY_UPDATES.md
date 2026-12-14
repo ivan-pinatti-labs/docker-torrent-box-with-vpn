@@ -526,8 +526,8 @@ apart it rarely ran out (#700). On 2026-12-13 qbittorrent 5.3.1, prowlarr 3.1.0,
 nzbhydra2 9.4.0, first built 12 to 27 days before, were all still under "Pending Status
 Checks".
 
-Every LinuxServer image is now pinned by its build tag instead, which is pushed once and keeps
-its own date:
+Every LinuxServer image pinned in `versions.env` is now pinned by its build tag instead, which is
+pushed once and keeps its own date:
 
 | Tag form | Images |
 | --- | --- |
@@ -539,7 +539,14 @@ its own date:
 | `v24.8-ls196` | nzbget |
 
 lazylibrarian, mylar3 and wireguard were on tags of this kind already, each with its own
-versioning (above, and in `.github/renovate.json5`).
+versioning (above, and in `.github/renovate.json5`). `linuxserver/mods:universal-calibre`, in
+`build/lazylibrarian/Dockerfile`, is not: that tag has no build form, so it moves by digest and
+its refresh can still be held when the tag is pushed again, as before.
+
+Minor and patch updates share one branch, Renovate's default, so when a new version clears the
+window it takes the branch over from a rebuild of the pinned one. If that version then fails the
+suite, the rebuild waits with it. Before this change the rebuild had a digest lane of its own,
+but it never cleared the window, so nothing is lost.
 
 Jellyfin went from 10.11 to 12.0 in September 2026, and its versions have two numbers since
 (`12.4ubu2604-ls63`). The tag shape before this change wanted three, so Jellyfin 12 was never
