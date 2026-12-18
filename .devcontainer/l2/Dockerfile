@@ -6,7 +6,7 @@
 #
 # The stack and the integration suite do not run in L2; they run on the host
 # against the host's podman (.devcontainer/README.md says why).
-ARG L2_IMAGE=ghcr.io/ivan-pinatti-labs/airlock-l2@sha256:edee7334d711ea972ce6c4056e51c368460e238814e686973fdaf4d802bce8de
+ARG L2_IMAGE=ghcr.io/ivan-pinatti-labs/airlock-l2@sha256:2a6c2405155e345cacefc37e1bdb96186dedece462f7b8b1ade3cdd5ca0c1c26
 # hadolint ignore=DL3006
 FROM ${L2_IMAGE}
 USER 1000:1000
