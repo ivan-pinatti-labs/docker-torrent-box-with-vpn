@@ -1460,7 +1460,7 @@ update_pre_commit:
 # image declares anonymous volumes that only -v removes.
 #
 # renovate: datasource=docker depName=ghcr.io/ivan-pinatti-labs/airlock-podman-nested
-NESTED_IMAGE ?= ghcr.io/ivan-pinatti-labs/airlock-podman-nested:latest@sha256:be2c851c372e0f015eda27efa262f9a6aba893181e5784d23e7e6c1cf11b03ae
+NESTED_IMAGE ?= ghcr.io/ivan-pinatti-labs/airlock-podman-nested:latest@sha256:8c2de17f9fc289a8a80c5b6e9313e0cf2c4c62662b76c1fbfb84fcc52ff8bc45
 NESTED_RUNTIME ?= podman
 NESTED_MEMORY ?= 8g
 NESTED_LABEL ?= type:container_engine_t
