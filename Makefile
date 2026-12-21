@@ -1460,7 +1460,7 @@ update_pre_commit:
 # image declares anonymous volumes that only -v removes.
 #
 # renovate: datasource=docker depName=ghcr.io/ivan-pinatti-labs/airlock-podman-nested
-NESTED_IMAGE ?= ghcr.io/ivan-pinatti-labs/airlock-podman-nested:latest@sha256:8c2de17f9fc289a8a80c5b6e9313e0cf2c4c62662b76c1fbfb84fcc52ff8bc45
+NESTED_IMAGE ?= ghcr.io/ivan-pinatti-labs/airlock-podman-nested:latest@sha256:a5781f08cafbc06594d4f6a810effb287e6283595aaa10793f4fac7e38d5433b
 NESTED_RUNTIME ?= podman
 NESTED_MEMORY ?= 8g
 NESTED_LABEL ?= type:container_engine_t
@@ -1651,7 +1651,7 @@ COVERAGE_RUNTIME ?= $(if $(CONTAINER_HOST),podman-remote,podman)
 # renovate: datasource=docker depName=docker.io/library/python
 COVERAGE_PYTHON_IMAGE ?= docker.io/library/python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 # renovate: datasource=docker depName=docker.io/kcov/kcov
-COVERAGE_KCOV_IMAGE ?= docker.io/kcov/kcov:latest@sha256:328f4a26c7332eeb9939c43183115d53335f1e0062a2b5b0cf0333f3e1970d41
+COVERAGE_KCOV_IMAGE ?= docker.io/kcov/kcov:latest@sha256:1d45a45c3ed4b3e5ed58b5014af00d59c6c6d500f268e0beccd3f65341f662bb
 # renovate: datasource=docker depName=docker.io/library/node
 COVERAGE_NODE_IMAGE ?= docker.io/library/node:24-trixie@sha256:49393d610466875753327931c2ec7828aafb81a6c4b143b92a0c3cda929ea0be
 # How a shell script is found: a file git would commit (tracked, plus new ones
